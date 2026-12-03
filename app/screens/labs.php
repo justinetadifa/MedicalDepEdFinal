@@ -7,22 +7,296 @@
  * - 'report':  Report details, printable view link (after approval), and separate paper-original receipt.
  */
 if ($page === 'reports'): ?>
-    <div class="page-heading">
-        <div><h1><?= $clinic ? 'Laboratory reports' : 'My lab reports' ?></h1>
-            <p><?= $clinic ? 'Find employee reports by name, report number, test, or value.' : 'Track uploads and open your clinic-reviewed results.' ?></p></div>
-        <?php button('intake', '+ Upload lab report', [], true); ?>
-    </div>
-    <section class="card">
-        <div class="report-tools">
-            <?php filter_field('reports', $search, ['status' => $status], $clinic ? 'Search employee, report, or test' : 'Search your reports'); ?>
-            <nav class="filters" aria-label="Digital report status">
-                <?php foreach (['all' => 'All reports', 'needs_review' => 'Pending', 'reviewed' => 'Submitted'] as $key => $name): ?>
-                    <a class="filter <?= $status === $key ? 'selected' : '' ?>" href="<?= h(url('reports', ['status' => $key, 'q' => $search])) ?>"><?= h($name) ?></a>
-                <?php endforeach; ?>
-            </nav>
+    <?php if ($clinic): ?>
+        <?php
+        $reportUrl = static function (array $overrides = []) use ($status, $search, $selectedDivision, $selectedOffice): string {
+            $params = array_merge([
+                'status' => $status,
+                'q' => $search,
+                'division' => $selectedDivision,
+                'office' => $selectedOffice,
+            ], $overrides);
+            $clean = [];
+            foreach ($params as $k => $v) {
+                if ($v === '' || ($k === 'status' && $v === 'all')) {
+                    continue;
+                }
+                $clean[$k] = $v;
+            }
+            return url('reports', $clean);
+        };
+        $totalAcrossDivs = array_sum(array_column($reportDivisionPills, 'total'));
+        $hasActiveFilters = $selectedDivision !== '' || $selectedOffice !== '' || $search !== '';
+        $paperPendingTotal = max(0, $reportKpis['paper_tracked'] - $reportKpis['paper_in']);
+        ?>
+        <div class="page-heading">
+            <div>
+                <h1>Clinical reports</h1>
+                <p>Categorized by DepEd RO I division and office so clinic staff can triage queues cleanly by unit.</p>
+            </div>
+            <?php button('intake', 'Upload report', [], true); ?>
         </div>
-        <?php reports_table($reports, $clinic); ?>
-    </section>
+
+        <!-- Tactile Swiss MedTech KPI Strip (4-col desktop, 2x2 mobile) -->
+        <div class="consult-kpi-strip" role="region" aria-label="Clinical reports summary">
+            <a class="consult-kpi is-obsidian<?= $status === 'all' ? ' is-selected' : '' ?>" href="<?= h($reportUrl(['status' => 'all'])) ?>">
+                <span class="consult-kpi-kicker"><?= $selectedOffice !== '' ? 'Office reports' : ($selectedDivision !== '' ? 'Division reports' : 'Total reports') ?></span>
+                <strong class="numeric"><?= (int)$reportKpis['total'] ?></strong>
+                <small><?= (int)$reportKpis['divisions'] ?> <?= $reportKpis['divisions'] === 1 ? 'division' : 'divisions' ?> with records</small>
+            </a>
+            <a class="consult-kpi is-gold-card<?= $status === 'needs_review' ? ' is-selected' : '' ?>" href="<?= h($reportUrl(['status' => 'needs_review'])) ?>">
+                <span class="consult-kpi-kicker"><i class="consult-kpi-dot is-wait"></i>Pending review</span>
+                <strong class="numeric"><?= (int)$reportKpis['pending'] ?></strong>
+                <small>Awaiting clinic approval</small>
+            </a>
+            <a class="consult-kpi<?= $status === 'reviewed' ? ' is-selected' : '' ?>" href="<?= h($reportUrl(['status' => 'reviewed'])) ?>">
+                <span class="consult-kpi-kicker"><i class="consult-kpi-dot is-ok"></i>Submitted</span>
+                <strong class="numeric"><?= (int)$reportKpis['reviewed'] ?></strong>
+                <small>Clinic-approved results</small>
+            </a>
+            <div class="consult-kpi">
+                <span class="consult-kpi-kicker"><i class="consult-kpi-dot is-doc"></i>Paper originals</span>
+                <strong class="numeric"><?= (int)$reportKpis['paper_in'] ?> / <?= (int)$reportKpis['paper_tracked'] ?></strong>
+                <small><?= $paperPendingTotal ?> awaiting hard copy</small>
+            </div>
+        </div>
+
+        <!-- Search, Office/Unit Selector, Status Tabs, and Division Category Pills -->
+        <section class="card reports-console">
+            <form method="get" class="reports-search-form">
+                <input type="hidden" name="page" value="reports">
+                <?php if ($status !== 'all'): ?>
+                    <input type="hidden" name="status" value="<?= h($status) ?>">
+                <?php endif; ?>
+                <div class="search-input">
+                    <?php ui_icon('search'); ?>
+                    <input class="search-field" type="search" aria-label="Search employee, office, report, or test" name="q"
+                           maxlength="100" value="<?= h($search) ?>" placeholder="Search employee, office, report, or test">
+                </div>
+                <select class="reports-office-select" name="office" aria-label="Filter by office or unit">
+                    <option value="">All offices &amp; divisions</option>
+                    <?php foreach ($officeSelectorGroups as $dGroup): ?>
+                        <optgroup label="<?= h($dGroup['name']) ?> (<?= (int)$dGroup['total'] ?>)">
+                            <?php foreach ($dGroup['offices'] as $oBucket): ?>
+                                <option value="<?= h($oBucket['office']) ?>" <?= $selectedOffice === $oBucket['office'] ? 'selected' : '' ?>>
+                                    <?= h($oBucket['office']) ?> (<?= (int)$oBucket['total'] ?><?= $oBucket['pending'] > 0 ? ' · ' . (int)$oBucket['pending'] . ' pending' : '' ?>)
+                                </option>
+                            <?php endforeach; ?>
+                        </optgroup>
+                    <?php endforeach; ?>
+                </select>
+                <button type="submit" class="button secondary">Filter</button>
+                <?php if ($hasActiveFilters): ?>
+                    <a class="quiet reports-reset-link" href="<?= h(url('reports', $status !== 'all' ? ['status' => $status] : [])) ?>">Reset</a>
+                <?php endif; ?>
+            </form>
+
+            <div class="reports-status-row">
+                <nav class="consult-filter-pills" aria-label="Digital report status">
+                    <?php
+                    $statusTabs = [
+                        'all' => ['All reports', (int)$reportKpis['total']],
+                        'needs_review' => ['Pending', (int)$reportKpis['pending']],
+                        'reviewed' => ['Submitted', (int)$reportKpis['reviewed']],
+                    ];
+                    foreach ($statusTabs as $sKey => [$sLabel, $sCount]): ?>
+                        <a class="consult-fpill <?= $status === $sKey ? 'is-active' : '' ?>" href="<?= h($reportUrl(['status' => $sKey])) ?>">
+                            <span><?= h($sLabel) ?></span>
+                            <strong><?= $sCount ?></strong>
+                        </a>
+                    <?php endforeach; ?>
+                </nav>
+                <?php if (count($visibleDivisionGroups) > 1): ?>
+                    <button type="button" class="reports-collapse-btn" data-toggle-divisions="collapse">Collapse all</button>
+                <?php endif; ?>
+            </div>
+
+            <!-- Division Category Pills Rail -->
+            <div class="division-rail-wrap">
+                <span class="division-rail-label">Divisions</span>
+                <nav class="division-pills-rail" aria-label="Filter clinical reports by DepEd division">
+                    <a class="division-pill <?= $selectedDivision === '' && $selectedOffice === '' ? 'is-active' : '' ?>"
+                       href="<?= h($reportUrl(['division' => '', 'office' => ''])) ?>">
+                        <span>All divisions</span>
+                        <strong><?= (int)$totalAcrossDivs ?></strong>
+                    </a>
+                    <?php foreach ($reportDivisionPills as $dKey => $dPill): ?>
+                        <a class="division-pill <?= $selectedDivision === $dKey ? 'is-active' : '' ?><?= $dPill['pending'] > 0 ? ' has-pending' : '' ?>"
+                           href="<?= h($reportUrl(['division' => $dKey, 'office' => ''])) ?>">
+                            <span><?= h($dPill['short']) ?></span>
+                            <strong><?= (int)$dPill['total'] ?></strong>
+                            <?php if ($dPill['pending'] > 0 && $status !== 'reviewed'): ?>
+                                <em class="division-pill-pend" title="<?= (int)$dPill['pending'] ?> pending review"><?= (int)$dPill['pending'] ?></em>
+                            <?php endif; ?>
+                        </a>
+                    <?php endforeach; ?>
+                </nav>
+            </div>
+
+            <?php if ($hasActiveFilters): ?>
+                <div class="reports-active-bar">
+                    <span class="reports-active-label">Showing:</span>
+                    <?php if ($selectedDivision !== ''): ?>
+                        <a class="reports-active-chip" href="<?= h($reportUrl(['division' => '', 'office' => ''])) ?>">
+                            <span>Division: <?= h(DEPED_DIVISIONS[$selectedDivision]['name']) ?></span>
+                            <strong aria-hidden="true">×</strong>
+                        </a>
+                    <?php endif; ?>
+                    <?php if ($selectedOffice !== ''): ?>
+                        <a class="reports-active-chip" href="<?= h($reportUrl(['office' => ''])) ?>">
+                            <span>Office: <?= h($selectedOffice) ?></span>
+                            <strong aria-hidden="true">×</strong>
+                        </a>
+                    <?php endif; ?>
+                    <?php if ($search !== ''): ?>
+                        <a class="reports-active-chip" href="<?= h($reportUrl(['q' => ''])) ?>">
+                            <span>Search: “<?= h($search) ?>”</span>
+                            <strong aria-hidden="true">×</strong>
+                        </a>
+                    <?php endif; ?>
+                </div>
+            <?php endif; ?>
+        </section>
+
+        <!-- Categorized Division & Office Queue Cards -->
+        <?php if ($visibleDivisionGroups): ?>
+            <div class="division-groups-stack" data-division-accordion-group>
+                <?php foreach ($visibleDivisionGroups as $divGroup):
+                    $officeCount = count($divGroup['offices']);
+                    $unitPreview = implode(', ', array_slice(array_column($divGroup['offices'], 'unit'), 0, 3));
+                    if ($officeCount > 3) {
+                        $unitPreview .= ' +' . ($officeCount - 3) . ' more';
+                    }
+                    $isDivFocused = $selectedDivision === $divGroup['key'] && $selectedOffice === '';
+                ?>
+                    <details class="card division-group<?= $divGroup['pending'] > 0 ? ' has-pending' : '' ?>" open>
+                        <summary class="division-group-head">
+                            <span class="division-code-badge<?= $divGroup['pending'] > 0 ? ' is-pending' : '' ?>" aria-hidden="true"><?= h($divGroup['code']) ?></span>
+                            <div class="division-head-copy">
+                                <h2><?= h($divGroup['name']) ?></h2>
+                                <small><?= $officeCount ?> <?= $officeCount === 1 ? 'office' : 'offices' ?> · <?= h($unitPreview) ?></small>
+                            </div>
+                            <div class="division-head-stats">
+                                <?php if ($divGroup['pending'] > 0): ?>
+                                    <span class="div-stat-pill is-pending"><?= (int)$divGroup['pending'] ?> pending</span>
+                                <?php endif; ?>
+                                <?php if ($divGroup['reviewed'] > 0): ?>
+                                    <span class="div-stat-pill is-reviewed"><?= (int)$divGroup['reviewed'] ?> submitted</span>
+                                <?php endif; ?>
+                                <span class="div-stat-total"><?= (int)$divGroup['total'] ?> <?= $divGroup['total'] === 1 ? 'report' : 'reports' ?></span>
+                                <span class="division-chevron" aria-hidden="true">▾</span>
+                            </div>
+                        </summary>
+
+                        <div class="division-group-body">
+                            <?php foreach ($divGroup['offices'] as $officeBucket):
+                                $isOfficeFocused = $selectedOffice === $officeBucket['office'];
+                                $showOfficeHeader = $officeCount > 1 || strcasecmp($officeBucket['office'], $divGroup['name']) !== 0;
+                            ?>
+                                <?php if ($showOfficeHeader): ?>
+                                    <div class="office-subbar">
+                                        <div class="office-subbar-copy">
+                                            <span class="office-subbar-dot<?= $officeBucket['pending'] > 0 ? ' is-pending' : '' ?>" aria-hidden="true"></span>
+                                            <strong><?= h($officeBucket['office']) ?></strong>
+                                            <small>
+                                                <?= (int)$officeBucket['total'] ?> <?= $officeBucket['total'] === 1 ? 'report' : 'reports' ?>
+                                                <?php if ($officeBucket['pending'] > 0): ?> · <?= (int)$officeBucket['pending'] ?> pending<?php endif; ?>
+                                            </small>
+                                        </div>
+                                        <?php if ($isOfficeFocused): ?>
+                                            <a class="office-focus-link" href="<?= h($reportUrl(['division' => $divGroup['key'], 'office' => ''])) ?>">← All <?= h($divGroup['short']) ?></a>
+                                        <?php else: ?>
+                                            <a class="office-focus-link" href="<?= h($reportUrl(['division' => $divGroup['key'], 'office' => $officeBucket['office']])) ?>">Only this office →</a>
+                                        <?php endif; ?>
+                                    </div>
+                                <?php elseif (!$isDivFocused): ?>
+                                    <div class="office-subbar is-subtle">
+                                        <div class="office-subbar-copy">
+                                            <span class="office-subbar-dot<?= $officeBucket['pending'] > 0 ? ' is-pending' : '' ?>" aria-hidden="true"></span>
+                                            <small><?= h($officeBucket['office']) ?></small>
+                                        </div>
+                                        <a class="office-focus-link" href="<?= h($reportUrl(['division' => $divGroup['key'], 'office' => ''])) ?>">Focus division →</a>
+                                    </div>
+                                <?php endif; ?>
+
+                                <div class="table-scroll">
+                                    <table class="report-table division-report-table">
+                                        <thead>
+                                            <tr>
+                                                <th>Employee / report</th>
+                                                <th>Result date</th>
+                                                <th>Digital status</th>
+                                                <th>Paper original</th>
+                                                <th></th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <?php foreach ($officeBucket['reports'] as $report):
+                                                $label = $report['report_no'] ?: 'Report #' . $report['id'];
+                                                $isPendingRow = $report['review_status'] === 'needs_review';
+                                            ?>
+                                                <tr class="<?= $isPendingRow ? 'is-pending-row' : '' ?>">
+                                                    <td>
+                                                        <strong><?= h($report['full_name']) ?></strong>
+                                                        <small><?= h($label) ?><?= !empty($report['laboratory']) ? ' · ' . h($report['laboratory']) : '' ?></small>
+                                                    </td>
+                                                    <td class="date" data-label="Result date"><?= h(date_label($report['report_date'])) ?></td>
+                                                    <td data-label="Digital status">
+                                                        <?php status_badge($report['review_status']); ?>
+                                                        <?php if (($report['document_type'] ?? 'laboratory') !== 'laboratory'): ?>
+                                                            <small><?= h(DOCUMENT_TYPES[$report['document_type']]) ?></small>
+                                                            <?php if ($isPendingRow): ?><small>Attachment review</small><?php endif; ?>
+                                                        <?php elseif ($isPendingRow && ($report['document_check'] ?? '') === 'manual_review'): ?>
+                                                            <small>Manual review</small>
+                                                        <?php endif; ?>
+                                                    </td>
+                                                    <td data-label="Paper original"><?= !$report['storage_key'] ? '—' : ($report['paper_received_at'] ? 'Received' : 'To submit') ?></td>
+                                                    <td>
+                                                        <a class="report-row-cta <?= $isPendingRow ? 'is-review' : 'is-open' ?>"
+                                                           href="<?= h(url($isPendingRow ? 'review' : 'report', ['id' => $report['id']])) ?>">
+                                                            <?= $isPendingRow ? 'Review' : 'Open' ?><span class="sr-only"> <?= h($label) ?></span>
+                                                        </a>
+                                                    </td>
+                                                </tr>
+                                            <?php endforeach; ?>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            <?php endforeach; ?>
+                        </div>
+                    </details>
+                <?php endforeach; ?>
+            </div>
+        <?php else: ?>
+            <section class="card consult-inbox-shell">
+                <div class="consult-empty-box">
+                    <span class="consult-empty-orb" aria-hidden="true"><?php ui_icon('report'); ?></span>
+                    <h3>No reports match this view</h3>
+                    <p>No clinical reports match the selected division, office, or search term.</p>
+                    <a class="consult-empty-cta" href="<?= h(url('reports')) ?>">Show all divisions →</a>
+                </div>
+            </section>
+        <?php endif; ?>
+    <?php else: ?>
+        <div class="page-heading">
+            <div>
+                <h1>My reports</h1>
+                <p>Track uploads and open your clinic-reviewed results.</p>
+            </div>
+            <?php button('intake', 'Upload report', [], true); ?>
+        </div>
+        <section class="card">
+            <div class="report-tools">
+                <?php filter_field('reports', $search, ['status' => $status], 'Search your reports'); ?>
+                <nav class="filters" aria-label="Digital report status">
+                    <?php foreach (['all' => 'All reports', 'needs_review' => 'Pending', 'reviewed' => 'Submitted'] as $key => $name): ?>
+                        <a class="filter <?= $status === $key ? 'selected' : '' ?>" href="<?= h(url('reports', ['status' => $key, 'q' => $search])) ?>"><?= h($name) ?></a>
+                    <?php endforeach; ?>
+                </nav>
+            </div>
+            <?php reports_table($reports, false); ?>
+        </section>
+    <?php endif; ?>
 <?php elseif ($page === 'intake'): ?>
     <?php
     // Restore employee & APE year after a failed/retake upload (keeps blank APE year intact for clinic non-APE reports).
@@ -39,22 +313,23 @@ if ($page === 'reports'): ?>
         $intakeYear = (string)$year;
     }
     ?>
-    <a class="text-link" href="<?= h(url('reports')) ?>">← Laboratory reports</a>
-    <div class="page-heading"><div><h1>Upload laboratory report</h1><p>Choose a PDF, JPG, or PNG from a flatbed scanner or capture the full page with a built-in or USB document camera.</p></div></div>
+    <a class="text-link" href="<?= h(url('reports')) ?>">← Reports</a>
+    <div class="page-heading"><div><h1>Upload report</h1><p>Choose a PDF, JPG, or PNG from a flatbed scanner or capture the full page with a built-in or USB document camera.</p></div></div>
     <div class="intake-layout">
         <section class="card panel">
             <h2>Attach a report</h2>
             <form method="post" enctype="multipart/form-data" class="stack" data-upload-form>
                 <?= form_action('upload') ?>
                 <?php if ($clinic) employee_select($employees, $selectedEmployee); ?>
-                <label>APE year <?= $clinic ? '(leave blank for a non-APE report)' : '' ?>
-                    <input type="number" name="ape_year" min="1900" max="2099" value="<?= h($intakeYear) ?>" <?= $clinic ? '' : 'required' ?>>
+                <?php document_type_field($intakeOld['document_type'] ?? 'laboratory'); ?>
+                <label>APE year <?= $clinic ? '(leave blank for a non-APE report)' : '(required for laboratory reports)' ?>
+                    <input type="number" name="ape_year" min="1900" max="2099" value="<?= h($intakeYear) ?>">
                 </label>
                 <div class="actions">
                     <button type="button" class="button secondary" data-upload-trigger>Upload file</button>
                     <button type="button" class="button secondary" data-camera-open>Use camera</button>
                 </div>
-                <label class="upload-field">Laboratory file
+                <label class="upload-field">Report file
                     <input type="file" name="report_file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" required>
                     <small>PDF, JPG, or PNG · up to 8 MB · up to 5 pages for OCR</small>
                     <span class="file-summary" data-file-summary hidden></span>
@@ -114,14 +389,17 @@ if ($page === 'reports'): ?>
     $warnings = json_decode($report['extraction_note'] ?? '[]', true) ?: [];
     $methodLabel = match ($report['extraction_method'] ?? 'manual') {
         'pdf-text' => 'Digital PDF text',
+        'rapidocr' => 'Image OCR (RapidOCR)',
         'tesseract' => 'Image OCR (Tesseract)',
         'paddleocr' => 'Image OCR (PaddleOCR)',
         'sample' => 'Practice sample',
         'demo' => 'Demo record',
         default => 'Manual entry',
     };
+    // Source-identity mismatch warning is hidden in demo_mode (so testing real sample scans
+    // against fictional demo employees stays clean) and activates automatically when demo_mode = false.
     $identityMismatch = false;
-    if (!empty($report['source_identity'])) {
+    if (!$config['demo_mode'] && !empty($report['source_identity'])) {
         $identityLower = strtolower($report['source_identity']);
         $empNoMatch = $report['employee_no'] !== '' && str_contains($identityLower, strtolower($report['employee_no']));
         $nameTokens = array_filter(preg_split('/\s+/', strtolower($report['full_name'])) ?: [], static fn(string $t): bool => strlen($t) >= 2);
@@ -129,14 +407,20 @@ if ($page === 'reports'): ?>
         $identityMismatch = !$empNoMatch && !$nameMatch;
     }
     $flagMissing = (bool)$report['storage_key'] || (bool)$warnings;
+    $attachment = $report['document_type'] !== 'laboratory';
+    $unitlessTests = ['specific gravity', 'sp. gravity', 'sp gravity', 'spgravity', 'ph',
+        'hematocrit', 'segmenters', 'neutrophil', 'neutrophils', 'lymphocyte', 'lymphocytes',
+        'monocyte', 'monocytes', 'eosinophil', 'eosinophils', 'basophil', 'basophils'];
     ?>
-    <a class="text-link" href="<?= h(url('reports')) ?>">← Laboratory reports</a>
+    <a class="text-link" href="<?= h(url('reports')) ?>">← Reports</a>
     <div class="page-heading">
-        <div><h1>Review laboratory report</h1><p><?= h($report['full_name']) ?> · <?= h($report['employee_no']) ?> · <?= h($report['office']) ?></p></div>
-        <div class="actions"><?php status_badge($report['review_status']); button('report', 'Open details', ['id' => $report['id']]); ?></div>
+        <div><h1><?= $attachment ? 'Attachment review' : 'Review laboratory report' ?></h1><p><?= h($report['full_name']) ?> · <?= h($report['employee_no']) ?> · <?= h($report['office']) ?></p></div>
+        <div class="actions"><?php status_badge($report['review_status']);
+            button('chart', 'Employee chart', ['id' => $report['employee_id']]);
+            button('report', 'Open details', ['id' => $report['id']]); ?></div>
     </div>
     <div class="review-layout">
-        <section class="card original">
+        <section class="card original review-original-sticky">
             <div class="panel-title">
                 <h2>Original report</h2>
                 <?php if ($report['storage_key']): ?><a class="text-link" href="<?= h(url('source', ['id' => $report['id'], 'inline' => '1'])) ?>" target="_blank" rel="noopener">Open original</a><?php endif; ?>
@@ -155,52 +439,131 @@ if ($page === 'reports'): ?>
             <?php elseif ($report['storage_key']): ?>
                 <p class="empty">Open the original file to compare pages and confirm the results.</p>
             <?php else: ?><p class="empty">No source file is attached. Compare your entries with the paper report.</p><?php endif; ?>
-            <?php if ($report['source_identity'] || $report['storage_key']): ?>
+            <?php if ((!$config['demo_mode'] && $report['source_identity']) || $report['storage_key']): ?>
                 <div class="card-foot">
-                    <?php if ($report['source_identity']): ?><span>Name / ID read from source: <strong><?= h($report['source_identity']) ?></strong></span><?php endif; ?>
+                    <?php if (!$config['demo_mode'] && $report['source_identity']): ?><span>Read from source: <strong><?= h($report['source_identity']) ?></strong></span><?php endif; ?>
                     <?php if ($report['storage_key']): ?><span>Paper original: <strong><?= $report['paper_received_at'] ? 'Received ' . h(date_label($report['paper_received_at'])) : 'Due at clinic' ?></strong></span><?php endif; ?>
                 </div>
             <?php endif; ?>
         </section>
-        <section class="card panel">
-            <div class="split-title">
-                <h2>Editable results</h2>
-                <span class="status neutral"><?= h($methodLabel) ?></span>
+        <section class="card panel review-editor-card">
+            <div class="split-title review-editor-head">
+                <div>
+                    <h2><?= $attachment ? 'Attachment details' : 'Extracted results' ?></h2>
+                    <small class="review-editor-sub">Compare each row with the original scan on the left before approving.</small>
+                </div>
+                <div class="actions">
+                    <?php retry_ocr_button($report); ?>
+                    <span class="status neutral"><?= h($attachment ? 'Attachment review' : ($report['document_check'] === 'manual_review' ? 'Manual review' : $methodLabel)) ?></span>
+                </div>
             </div>
             <?php if ($identityMismatch): ?>
                 <p class="notice error">The name or ID read from the source (<?= h($report['source_identity']) ?>) does not match <?= h($report['full_name']) ?> (<?= h($report['employee_no']) ?>). Verify the employee before approving.</p>
             <?php endif; ?>
-            <?php foreach ($warnings as $warning): ?>
-                <p class="notice warn"><?= h($warning) ?></p>
-            <?php endforeach; ?>
+            <?php if ($warnings): ?>
+                <div class="notice warn review-warning-box" role="status">
+                    <strong>Check before approving:</strong>
+                    <ul>
+                        <?php foreach ($warnings as $warning): ?>
+                            <li><?= h(str_replace(
+                                'The local Python OCR service is unavailable.',
+                                'The local Python OCR service was unavailable during the last extraction.',
+                                $warning
+                            )) ?></li>
+                        <?php endforeach; ?>
+                    </ul>
+                </div>
+            <?php endif; ?>
             <form method="post" class="review-form" data-once-form>
                 <?= form_action('save_report', ['report_id' => $report['id'], 'edit_version' => $report['edit_version']]) ?>
-                <div class="field-grid">
-                    <label>Result date
-                        <input type="date" name="report_date" value="<?= h($report['report_date'] ?? '') ?>" class="<?= $flagMissing && empty($report['report_date']) ? 'needs-check' : '' ?>">
+
+                <!-- Compact report metadata bar (2 tidy rows instead of tall scattered inputs) -->
+                <div class="review-meta-grid">
+                    <label class="review-meta-wide">Laboratory or facility
+                        <input type="text" name="laboratory" value="<?= h($report['laboratory'] ?? '') ?>" maxlength="120"
+                               placeholder="e.g. Medisense Laboratory Center, Inc."
+                               class="<?= $flagMissing && empty($report['laboratory']) ? 'needs-check' : '' ?>">
                     </label>
                     <label>Report number
-                        <input type="text" name="report_no" value="<?= h($report['report_no'] ?? '') ?>" maxlength="60" class="<?= $flagMissing && empty($report['report_no']) ? 'needs-check' : '' ?>">
+                        <input type="text" name="report_no" value="<?= h($report['report_no'] ?? '') ?>" maxlength="60"
+                               placeholder="Control / Lab no."
+                               class="<?= $flagMissing && empty($report['report_no']) ? 'needs-check' : '' ?>">
                     </label>
-                    <label>Laboratory
-                        <input type="text" name="laboratory" value="<?= h($report['laboratory'] ?? '') ?>" maxlength="120" class="<?= $flagMissing && empty($report['laboratory']) ? 'needs-check' : '' ?>">
+                    <label>Result date
+                        <input type="date" name="report_date" value="<?= h($report['report_date'] ?? '') ?>"
+                               class="<?= $flagMissing && empty($report['report_date']) ? 'needs-check' : '' ?>">
                     </label>
-                    <?php input_field('APE year (optional)', 'ape_year', $report['ape_year'], 'number'); ?>
+                    <?php document_type_field($report['document_type']); ?>
+                    <label><span>APE year <small>(optional)</small></span>
+                        <input type="number" name="ape_year" min="1900" max="2099" value="<?= h($report['ape_year'] ?? '') ?>" placeholder="2026">
+                    </label>
                 </div>
-                <div aria-label="Laboratory measurements">
-                    <div class="result-row row-labels" aria-hidden="true"><span>Test</span><span>Result</span><span>Unit</span><span></span></div>
-                    <div data-test-rows>
+
+                <?php if (!$attachment || $report['results']): ?>
+                <!-- Compact spreadsheet-style laboratory table: 1 crisp line per test + optional expandable Panel/Remark -->
+                <div class="review-table-wrap" aria-label="Laboratory measurements">
+                    <div class="review-table-head" aria-hidden="true">
+                        <span>Test</span>
+                        <span>Result</span>
+                        <span>Unit</span>
+                        <span>Reference range</span>
+                        <span class="sr-only">Actions</span>
+                    </div>
+                    <div class="review-rows" data-test-rows>
                     <?php
-                    $testRow = static function (array $test, bool $highlightUnit = false): void {
+                    $testRow = static function (array $test, bool $highlightUnit = false) use ($unitlessTests): void {
+                        $name = (string)($test['test_name'] ?? '');
                         $val = (string)($test['result_value'] ?? '');
                         $unit = (string)($test['unit'] ?? '');
-                        $unitMissing = $highlightUnit && $val !== '' && preg_match('/\d/', $val) && $unit === '';
+                        $ref = (string)($test['reference_range'] ?? '');
+                        $remark = (string)($test['remark'] ?? '');
+                        $reasons = is_array($test['review_reasons'] ?? null) ? $test['review_reasons'] : [];
+                        $baseName = strtolower(trim((string)preg_replace('/\s*\([^)]*\)$/', '', $name)));
+                        $unitMissing = $highlightUnit && $val !== '' && preg_match('/\d/', $val) && $unit === '' && !in_array($baseName, $unitlessTests, true);
+                        $hasExtras = $remark !== '';
+                        $hasNameFlag = in_array('Test name matched approximately', $reasons, true);
+                        $hasValFlag = in_array('Uncertain characters', $reasons, true) || in_array('Column association unclear', $reasons, true);
                         ?>
-                        <div class="result-row">
-                            <input aria-label="Test name" name="test_name[]" value="<?= h($test['test_name'] ?? '') ?>" maxlength="120" placeholder="Test">
-                            <input aria-label="Result value" name="result_value[]" value="<?= h($val) ?>" maxlength="200" placeholder="Result">
-                            <input aria-label="Unit" name="unit[]" value="<?= h($unit) ?>" maxlength="40" placeholder="Unit" class="<?= $unitMissing ? 'needs-check' : '' ?>">
-                            <button type="button" class="remove" aria-label="Remove test result" data-remove-row>×</button>
+                        <div class="result-row review-row <?= $reasons ? 'has-ocr-flags' : '' ?>">
+                            <input type="hidden" name="review_reasons[]" value="<?= h($reasons ? json_encode($reasons) : '') ?>">
+                            <div class="review-row-main">
+                                <input type="text" name="test_name[]" value="<?= h($name) ?>" maxlength="120"
+                                       placeholder="Test name" aria-label="Test name"
+                                       class="<?= $hasNameFlag ? 'needs-check' : '' ?>">
+                                <input type="text" name="result_value[]" value="<?= h($val) ?>" maxlength="200"
+                                       placeholder="Value" aria-label="Result value"
+                                       class="numeric review-val-input <?= ($name !== '' && $val === '') || $hasValFlag ? 'needs-check' : '' ?>">
+                                <input type="text" name="unit[]" value="<?= h($unit) ?>" maxlength="40"
+                                       placeholder="—" aria-label="Unit"
+                                       class="review-unit-input <?= $unitMissing ? 'needs-check' : '' ?>">
+                                <input type="text" name="reference_range[]" value="<?= h($ref) ?>" maxlength="200"
+                                       placeholder="—" aria-label="Printed reference range"
+                                       class="review-ref-input">
+                                <div class="review-row-actions">
+                                    <button type="button" class="review-more-btn <?= $hasExtras ? 'has-note' : '' ?>"
+                                            data-toggle-extras aria-expanded="<?= $hasExtras ? 'true' : 'false' ?>"
+                                            title="Panel and flag/remark">⋯</button>
+                                    <button type="button" class="remove" aria-label="Remove test result" title="Remove row" data-remove-row>×</button>
+                                </div>
+                            </div>
+                            <?php if ($reasons): ?>
+                                <div class="review-ocr-reasons" role="note" aria-label="OCR review reasons">
+                                    <?php foreach ($reasons as $reason): ?>
+                                        <span class="ocr-reason-chip"><?= h($reason) ?></span>
+                                    <?php endforeach; ?>
+                                </div>
+                            <?php endif; ?>
+                            <div class="review-row-extras" data-row-extras <?= $hasExtras ? '' : 'hidden' ?>>
+                                <label>Panel
+                                    <select name="panel[]">
+                                        <option value="">Auto panel</option>
+                                        <?php foreach (LAB_PANELS as $panel): ?><option <?= $name !== '' && lab_panel($test) === $panel ? 'selected' : '' ?>><?= h($panel) ?></option><?php endforeach; ?>
+                                    </select>
+                                </label>
+                                <label>Flag or remark
+                                    <input type="text" name="remark[]" value="<?= h($remark) ?>" maxlength="200" placeholder="e.g. High, Low, Verified">
+                                </label>
+                            </div>
                         </div>
                         <?php
                     };
@@ -208,10 +571,21 @@ if ($page === 'reports'): ?>
                     ?>
                     </div>
                     <template id="result-row-template"><?php $testRow([]); ?></template>
-                    <button type="button" class="quiet add-result" data-add-row>+ Add result</button>
+                    <div class="review-table-foot">
+                        <button type="button" class="quiet add-result" data-add-row>+ Add result row</button>
+                        <small>Click <strong>⋯</strong> on any row to change its panel or add a flag/remark.</small>
+                    </div>
                 </div>
-                <?php textarea_field('Message to employee while Pending (optional)', 'review_message', $report, 600); ?>
-                <label class="confirm"><input type="checkbox" name="confirmed" value="yes">I checked that the report belongs to this employee and confirmed the date, results, and units against the source.</label>
+                <?php endif; ?>
+
+                <details class="review-note-drawer" <?= !empty($report['review_message']) ? 'open' : '' ?>>
+                    <summary>Optional message to employee while Pending</summary>
+                    <div class="review-note-body">
+                        <textarea name="review_message" maxlength="600" rows="2" placeholder="e.g. Please submit the paper original to the clinic."><?= h($report['review_message'] ?? '') ?></textarea>
+                    </div>
+                </details>
+
+                <label class="confirm"><input type="checkbox" name="confirmed" value="yes">I checked the original and confirmed the employee, document type, date, and result values.</label>
                 <div class="actions">
                     <button type="submit" name="approve" value="1" class="button primary">Approve report</button>
                     <button type="submit" class="button secondary">Save draft</button>
@@ -220,21 +594,74 @@ if ($page === 'reports'): ?>
         </section>
     </div>
 <?php else: ?>
-    <?php $approved = $report['review_status'] === 'reviewed'; ?>
-    <a class="text-link" href="<?= h(url('reports')) ?>">← Laboratory reports</a>
+    <?php $approved = $report['review_status'] === 'reviewed'; $attachment = $report['document_type'] !== 'laboratory'; ?>
+    <a class="text-link" href="<?= h(url('reports')) ?>">← Reports</a>
     <div class="page-heading">
-        <div><h1><?= h(($clinic || $approved) && $report['report_no'] ? $report['report_no'] : 'Lab report #' . $report['id']) ?></h1>
-            <p><?= h($report['full_name']) ?><?php if ($clinic || $approved): ?> · <?= h(date_label($report['report_date'])) ?><?php endif; ?></p></div>
+        <div><h1><?= h(($clinic || $approved) && $report['report_no'] ? $report['report_no'] : 'Report #' . $report['id']) ?></h1>
+            <p><?= h($report['full_name']) ?> · <?= h(DOCUMENT_TYPES[$report['document_type']]) ?><?php if ($clinic || $approved): ?> · <?= h(date_label($report['report_date'])) ?><?php endif; ?></p></div>
         <div class="actions"><?php status_badge($report['review_status']); ?>
-            <?php if ($approved) button('print_result', 'Print / Save PDF', ['id' => $report['id']], true);
-            elseif ($clinic) button('review', 'Review report', ['id' => $report['id']], true); ?>
+            <?php if ($clinic) {
+                button('chart', 'Employee chart', ['id' => $report['employee_id']]);
+                retry_ocr_button($report);
+            } ?>
+            <?php if ($approved && !$attachment) button('print_result', 'Print / Save PDF', ['id' => $report['id']], true);
+            elseif ($clinic && !$approved) button('review', $attachment ? 'Review attachment' : 'Review report', ['id' => $report['id']], true); ?>
         </div>
     </div>
     <div class="intake-layout">
         <section class="card">
-            <div class="panel-title"><h2><?= $clinic || $approved ? 'Laboratory results' : 'Digital submission' ?></h2></div>
-            <?php if ($clinic || $approved): ?><?php result_table($report['results']); ?>
-                <p class="card-foot"><?= h($report['laboratory'] ?: 'Laboratory name not recorded') ?>
+            <div class="panel-title"><h2><?= $attachment ? 'Clinical attachment' : ($clinic || $approved ? 'Laboratory results' : 'Digital submission') ?></h2></div>
+            <?php if ($clinic || $approved): ?>
+                <?php if (!$attachment): ?>
+                    <?php if ($approved && !empty($reportFindings)): ?>
+                        <div class="table-scroll" tabindex="0" role="region" aria-label="Approved laboratory measurements with reference comparison">
+                            <table class="measurements-table">
+                                <thead>
+                                    <tr>
+                                        <th>Panel</th>
+                                        <th>Test</th>
+                                        <th>Result</th>
+                                        <th>Reference range</th>
+                                        <th>Comparison</th>
+                                        <?php if (!$clinic): ?><th>Clinic check-in</th><?php endif; ?>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                <?php foreach ($report['results'] as $rRow):
+                                    $ev = $reportFindings[(int)$rRow['row_order']] ?? null;
+                                    $fKey = $ev ? $ev['finding_key'] : '';
+                                    $openC = $fKey !== '' ? ($openConsultByFinding[$fKey] ?? null) : null;
+                                ?>
+                                    <tr>
+                                        <td><?= h(lab_panel($rRow)) ?></td>
+                                        <td><strong><?= h($rRow['test_name']) ?></strong></td>
+                                        <td class="numeric"><?= h(trim($rRow['result_value'] . ' ' . $rRow['unit'])) ?></td>
+                                        <td><?= h($rRow['reference_range'] ?: '—') ?></td>
+                                        <td>
+                                            <?php if ($ev): finding_badge($ev); else: ?><span>—</span><?php endif; ?>
+                                            <?php if ($ev && $ev['comparison_reason'] !== ''): ?><small><?= h($ev['comparison_reason']) ?></small><?php endif; ?>
+                                        </td>
+                                        <?php if (!$clinic): ?>
+                                            <td>
+                                                <?php if ($openC): ?>
+                                                    <a class="table-link" href="<?= h(url('consult', ['id' => $openC['id']])) ?>">Open consultation</a>
+                                                <?php elseif ($ev && $ev['check_in_eligible']): ?>
+                                                    <a class="table-link" href="<?= h(url('checkin', ['kind' => 'lab_result', 'source_id' => $report['id'], 'item' => $rRow['row_order']])) ?>">Check in with the clinic</a>
+                                                <?php else: ?>
+                                                    <span class="muted-dash">—</span>
+                                                <?php endif; ?>
+                                            </td>
+                                        <?php endif; ?>
+                                    </tr>
+                                <?php endforeach; ?>
+                                </tbody>
+                            </table>
+                        </div>
+                    <?php else: ?>
+                        <?php result_table($report['results']); ?>
+                    <?php endif; ?>
+                <?php endif; ?>
+                <p class="card-foot"><?= h($report['laboratory'] ?: 'Facility name not recorded') ?>
                     <?php if ($report['reviewer']): ?> <span>Reviewed by <?= h($report['reviewer']) ?></span><?php endif; ?>
                 </p>
             <?php else: ?><p class="empty">The clinic is reviewing this upload. Approved results will appear here.</p><?php endif; ?>
@@ -253,7 +680,7 @@ if ($page === 'reports'): ?>
                     <?php endif; ?>
                 </p>
                 <div class="actions section-top">
-                    <a class="button secondary" href="<?= h(url('source', ['id' => $report['id'], 'inline' => '1'])) ?>" target="_blank" rel="noopener">Open attached scan</a>
+                    <a class="button secondary" href="<?= h(url('source', ['id' => $report['id'], 'inline' => '1'])) ?>" target="_blank" rel="noopener">Open original</a>
                     <?php if ($clinic && !$report['paper_received_at']): ?>
                         <form method="post" data-once-form><?= form_action('receive_paper', ['report_id' => $report['id']]) ?>
                             <button type="submit" class="button primary">Mark original received</button>

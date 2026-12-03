@@ -13,6 +13,20 @@ declare(strict_types=1);
 
 const MAX_SCAN_BYTES = 8 * 1024 * 1024;
 const SCAN_TYPES = ['application/pdf' => 'pdf', 'image/jpeg' => 'jpg', 'image/png' => 'png'];
+const DOCUMENT_TYPES = [
+    'laboratory' => 'Laboratory report',
+    'xray' => 'X-ray report or image',
+    'ecg' => 'ECG report or tracing',
+    'other' => 'Other clinical report',
+];
+
+function document_type(string $type): string
+{
+    if (!isset(DOCUMENT_TYPES[$type])) {
+        throw new DomainException('Choose a clinical document type.');
+    }
+    return $type;
+}
 
 /** Resolve and validate the private report storage root (must never live inside Apache htdocs). */
 function scan_root(array $config): string
@@ -79,7 +93,7 @@ function stage_scan(array $config, bool $sample): array
     }
     $mime = (new finfo(FILEINFO_MIME_TYPE))->file($original);
     if (!isset(SCAN_TYPES[$mime])) {
-        throw new RuntimeException('Unsupported file type. Upload a PDF, JPG, or PNG laboratory report.');
+        throw new RuntimeException('Unsupported file type. Upload a PDF, JPG, or PNG clinical report.');
     }
     if ($mime !== 'application/pdf') {
         $dims = @getimagesize($original);
@@ -113,25 +127,31 @@ function delete_scan(array $config, array $scan): void
  * Send a staged scan to the local Python OCR service (POST /extract).
  *
  * Contract with ocr/server.py:
- * - HTTP 200: returns {fields, results, warnings, engine, optional preview_png}.
+ * - HTTP 200: returns {fields, results, warnings, engine, document_check, optional preview_png}.
+ *   wrong_document rejects intake. recognized and manual_review can proceed to the queue.
  * - HTTP 422 with retry=true: unreadable/blurry/blank/over-5-page file -> throws RuntimeException
  *   so actions.php deletes the staged scan and prompts the user to retake/re-upload.
  * - Connection failure / non-retry error: falls back to engine='manual' with a warning so
  *   clinic staff can still enter results manually beside the attached original.
  */
-function read_scan(array $config, array $scan): array
+function read_scan(array $config, array $scan, string $type): array
 {
-    $fallback = ['fields' => [], 'results' => [], 'warnings' => [], 'engine' => 'manual'];
+    $fallback = ['fields' => [], 'results' => [], 'warnings' => [], 'engine' => 'manual', 'document_check' => 'manual_review'];
     if (!function_exists('curl_init')) {
         $fallback['warnings'][] = 'PHP cURL is disabled. Enable it in XAMPP to use Python extraction, or enter the results manually.';
         return $fallback;
+    }
+    $path = scan_path($config, $scan['key']);
+    $bytes = is_readable($path) ? file_get_contents($path) : false;
+    if ($bytes === false) {
+        throw new RuntimeException('The attached original could not be opened.');
     }
     $url = rtrim($config['ocr_url'], '/') . '/extract';
     $handle = curl_init($url);
     curl_setopt_array($handle, [
         CURLOPT_POST => true,
-        CURLOPT_POSTFIELDS => file_get_contents(scan_path($config, $scan['key'])),
-        CURLOPT_HTTPHEADER => ['Content-Type: ' . $scan['mime'], 'Expect:'],
+        CURLOPT_POSTFIELDS => $bytes,
+        CURLOPT_HTTPHEADER => ['Content-Type: ' . $scan['mime'], 'X-Document-Type: ' . $type, 'Expect:'],
         CURLOPT_RETURNTRANSFER => true,
         CURLOPT_CONNECTTIMEOUT => 2,
         CURLOPT_TIMEOUT => 60,
@@ -139,14 +159,20 @@ function read_scan(array $config, array $scan): array
     ]);
     $result = curl_exec($handle);
     $status = curl_getinfo($handle, CURLINFO_HTTP_CODE);
+    $curlError = curl_errno($handle);
     curl_close($handle);
     if (!is_string($result)) {
-        $fallback['warnings'][] = 'The local Python OCR service is unavailable. Start python ocr/server.py or compare the original and enter the results manually.';
+        $fallback['warnings'][] = $curlError === CURLE_OPERATION_TIMEDOUT
+            ? 'OCR took too long to read this file. Try a clearer scan or enter the results manually.'
+            : 'The local Python OCR service is unavailable. Start python ocr/server.py or compare the original and enter the results manually.';
         return $fallback;
     }
     $decoded = json_decode($result, true);
     if ($status === 422 && ($decoded['retry'] ?? false) && is_string($decoded['message'] ?? null)) {
         throw new RuntimeException($decoded['message']);
+    }
+    if (($decoded['document_check'] ?? '') === 'wrong_document') {
+        throw new RuntimeException($decoded['warnings'][0] ?? 'Upload the clinical report instead of the payment receipt.');
     }
     if (!is_array($decoded) || $status !== 200 || !isset($decoded['fields'], $decoded['results'], $decoded['warnings'], $decoded['engine'])) {
         $fallback['warnings'][] = is_string($decoded['message'] ?? null) ? $decoded['message'] : 'Python could not read that file. Check the scan and enter results manually.';
@@ -155,10 +181,11 @@ function read_scan(array $config, array $scan): array
     if ($scan['mime'] === 'application/pdf' && is_string($decoded['preview_png'] ?? null)) {
         $preview = base64_decode($decoded['preview_png'], true);
         if (is_string($preview) && strlen($preview) <= 2 * 1024 * 1024 && str_starts_with($preview, "\x89PNG\r\n\x1a\n")) {
-            file_put_contents(scan_path($config, $scan['key']) . '.preview.png', $preview, LOCK_EX);
+            file_put_contents($path . '.preview.png', $preview, LOCK_EX);
         }
     }
     unset($decoded['preview_png']);
+    $decoded['document_check'] = ($decoded['document_check'] ?? '') === 'recognized' ? 'recognized' : 'manual_review';
     return $decoded;
 }
 
@@ -173,6 +200,7 @@ function sample_draft(): array
             ['test_name' => 'Triglycerides', 'result_value' => '104', 'unit' => 'mg/dL'],
         ],
         'engine' => 'sample',
+        'document_check' => 'manual_review',
         'warnings' => ['The sample fields were loaded for practice. Start Python and try the sample again to test extraction.'],
     ];
 }
@@ -201,7 +229,7 @@ function deliver_scan(array $config, array $report, bool $preview, bool $inline 
     }
     header('Content-Type: ' . $mime);
     $disposition = ($mime === 'application/pdf' && !$inline) ? 'attachment' : 'inline';
-    header('Content-Disposition: ' . $disposition . '; filename="laboratory-source.' . SCAN_TYPES[$mime] . '"');
+    header('Content-Disposition: ' . $disposition . '; filename="clinical-source.' . SCAN_TYPES[$mime] . '"');
     header('Content-Length: ' . filesize($path));
     readfile($path);
     exit;
@@ -213,11 +241,14 @@ function submitted_tests(): array
     $names = is_array($_POST['test_name'] ?? null) ? $_POST['test_name'] : [];
     foreach (array_slice($names, 0, 40, true) as $key => $name) {
         $test = [];
-        foreach (['test_name', 'result_value', 'unit'] as $field) {
+        foreach (['test_name', 'result_value', 'unit', 'panel', 'reference_range', 'remark'] as $field) {
             $part = is_array($_POST[$field] ?? null) ? ($_POST[$field][$key] ?? '') : '';
             $test[$field] = is_string($part) ? trim($part) : '';
         }
-        if (implode('', $test) !== '') {
+        $reasonsRaw = is_array($_POST['review_reasons'] ?? null) ? ($_POST['review_reasons'][$key] ?? '') : '';
+        $decodedReasons = is_string($reasonsRaw) && $reasonsRaw !== '' ? json_decode($reasonsRaw, true) : [];
+        $test['review_reasons'] = is_array($decodedReasons) ? array_values(array_filter($decodedReasons, 'is_string')) : [];
+        if (implode('', array_intersect_key($test, array_flip(['test_name', 'result_value', 'unit', 'panel', 'reference_range', 'remark']))) !== '') {
             $tests[] = $test;
         }
     }

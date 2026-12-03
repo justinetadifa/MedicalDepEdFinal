@@ -2,17 +2,32 @@
 declare(strict_types=1);
 
 const PAGE_TITLES = [
-    'setup' => 'Connect the database', 'login' => 'Sign in', 'verify' => 'Enter your code', 'problem' => 'Page unavailable',
+    'setup' => 'Connect the database', 'login' => 'Sign in', 'register' => 'Create Account',
+    'register_email' => 'Email Verification', 'register_verify' => 'Email Verification',
+    'register_password' => 'Create a Password', 'welcome' => 'Welcome',
+    'verify' => 'Enter your code', 'problem' => 'Page unavailable',
     'clinic' => 'Clinic overview', 'health' => 'My health', 'profile' => 'APE health profile',
-    'ape' => 'Annual physical exams', 'reports' => 'Laboratory reports', 'report' => 'Laboratory report',
-    'review' => 'Review laboratory report', 'intake' => 'Upload laboratory report', 'employees' => 'Employees',
+    'ape' => 'Annual physical exams', 'reports' => 'Clinical reports', 'report' => 'Report details',
+    'review' => 'Review report', 'intake' => 'Upload report', 'employees' => 'Employees', 'chart' => 'Employee chart',
     'visits' => 'Clinic visits', 'visit_new' => 'Record clinic visit', 'visit' => 'Clinic visit', 'summary' => 'Clinic reports',
-    'accounts' => 'User directory',
+    'consults' => 'Consultations', 'consult' => 'Consultation details', 'checkin' => 'Clinic check-in',
+    'accounts' => 'User directory', 'security' => 'Account & security',
 ];
 
 function url(string $page, array $params = []): string
 {
     return '?' . http_build_query(['page' => $page] + $params);
+}
+
+/**
+ * Append file modification timestamp as a cache-buster (?v=...) for local public assets
+ * so browsers always load updated CSS, JS, and mascot layers immediately without stale caching.
+ */
+function asset_url(string $relativePath): string
+{
+    $full = dirname(__DIR__) . '/public/' . ltrim($relativePath, '/');
+    $ver = is_file($full) ? (string)@filemtime($full) : '1';
+    return $relativePath . '?v=' . $ver;
 }
 
 function ui_icon(string $name, string $class = 'icon'): void
@@ -34,9 +49,31 @@ function ui_icon(string $name, string $class = 'icon'): void
         'clock' => '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
         'check' => '<path d="m5 12 4 4L19 6"/>',
         'search' => '<circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4 4"/>',
+        'lock' => '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+        'eye' => '<path d="M2 12s3.8-6.5 10-6.5S22 12 22 12s-3.8 6.5-10 6.5S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>',
+        'eye-off' => '<path d="M3 3l18 18M10.6 10.6a2.8 2.8 0 0 0 3.8 3.8M9.9 5.2A10.7 10.7 0 0 1 12 5c6.2 0 10 7 10 7a17 17 0 0 1-3.3 4.1M6.6 6.7C4 8.5 2 12 2 12s3.8 7 10 7a9.8 9.8 0 0 0 4-.8"/>',
+        'refresh' => '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>',
+        'message' => '<path d="M21 12a8.5 8.5 0 0 1-8.5 8.5c-1.4 0-2.7-.3-3.9-.9L3 21l1.4-5.2A8.5 8.5 0 1 1 21 12Z"/><path d="M8.5 11.5h7m-7 3h4.5"/>',
+        'alert' => '<path d="M10.3 3.9 1.8 18.2A2 2 0 0 0 3.5 21h17a2 2 0 0 0 1.7-2.8L13.7 3.9a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4m0 4h.01"/>',
+        'download' => '<path d="M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>',
     };
     ?><svg class="<?= h($class) ?>" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor"
         stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><?= $shape ?></svg><?php
+}
+
+/**
+ * Render the 3-layer animated waving DepEd portal mascot (left swaying arm + body + elbow-pivoted waving arm).
+ * All three PNG layers share the exact 420x576 canvas so CSS stacks them seamlessly with zero layout shift;
+ * both hands animate continuously and react to clicks, hovers, and form typing in public/assets/auth.css + app.js.
+ */
+function portal_mascot(string $class = ''): void
+{
+    $classes = trim('mascot-rig ' . $class);
+    ?><span class="<?= h($classes) ?>" data-mascot-rig title="Say hi!" aria-hidden="true">
+        <img class="mascot-layer mascot-arm-left" src="<?= h(asset_url('assets/portal-mascot-arm-left.png')) ?>" alt="" width="420" height="576">
+        <img class="mascot-layer mascot-body" src="<?= h(asset_url('assets/portal-mascot-body.png')) ?>" alt="" width="420" height="576">
+        <img class="mascot-layer mascot-arm" src="<?= h(asset_url('assets/portal-mascot-arm.png')) ?>" alt="" width="420" height="576">
+    </span><?php
 }
 
 function button(string $page, string $text, array $params = [], bool $primary = false): void
@@ -51,6 +88,19 @@ function form_action(string $action, array $values = []): void
     foreach ($values as $name => $value) {
         ?><input type="hidden" name="<?= h($name) ?>" value="<?= h($value) ?>"><?php
     }
+}
+
+function retry_ocr_button(array $report): void
+{
+    if (!can_retry_ocr($report)) {
+        return;
+    }
+    ?>
+    <form method="post" class="actions" data-once-form>
+        <?php form_action('retry_ocr', ['report_id' => $report['id'], 'edit_version' => $report['edit_version']]); ?>
+        <button type="submit" class="button secondary">Retry OCR</button>
+    </form>
+    <?php
 }
 
 function date_label(?string $date): string
@@ -118,6 +168,15 @@ function filter_field(string $page, string $search, array $hidden = [], string $
     </form><?php
 }
 
+function document_type_field(string $selected): void
+{
+    ?><label>Document type<select name="document_type">
+        <?php foreach (DOCUMENT_TYPES as $key => $label): ?>
+            <option value="<?= h($key) ?>" <?= $selected === $key ? 'selected' : '' ?>><?= h($label) ?></option>
+        <?php endforeach; ?>
+    </select></label><?php
+}
+
 function result_table(array $tests): void
 {
     if (!$tests) {
@@ -125,9 +184,10 @@ function result_table(array $tests): void
         return;
     }
     ?>
-    <div class="table-scroll" tabindex="0" role="region" aria-label="Laboratory measurements"><table class="measurements-table"><thead><tr><th>Test</th><th>Result</th><th>Unit</th></tr></thead><tbody>
+    <div class="table-scroll" tabindex="0" role="region" aria-label="Laboratory measurements"><table class="measurements-table"><thead><tr><th>Panel</th><th>Test</th><th>Result</th><th>Unit</th><th>Reference</th><th>Remarks</th></tr></thead><tbody>
     <?php foreach ($tests as $test): ?>
-        <tr><td><?= h($test['test_name']) ?></td><td class="numeric"><?= h($test['result_value']) ?></td><td><?= h($test['unit'] ?: '—') ?></td></tr>
+        <tr><td><?= h(lab_panel($test)) ?></td><td><?= h($test['test_name']) ?></td><td class="numeric"><?= h($test['result_value']) ?></td><td><?= h($test['unit']) ?></td>
+            <td><?= h($test['reference_range'] ?? '') ?></td><td><?= h($test['remark'] ?? '') ?></td></tr>
     <?php endforeach; ?>
     </tbody></table></div>
     <?php
@@ -152,7 +212,14 @@ function reports_table(array $reports, bool $clinic): void
                 <?php else: ?><strong>Report #<?= h($report['id']) ?></strong><small>Uploaded <?= h(date_label($report['created_at'])) ?></small><?php endif; ?>
             </td>
             <td class="date" data-label="Result date"><?= $clinic || $report['review_status'] === 'reviewed' ? h(date_label($report['report_date'])) : '—' ?></td>
-            <td data-label="Digital status"><?php status_badge($report['review_status']); ?></td>
+            <td data-label="Digital status"><?php status_badge($report['review_status']); ?>
+                <?php if (($report['document_type'] ?? 'laboratory') !== 'laboratory'): ?>
+                    <small><?= h(DOCUMENT_TYPES[$report['document_type']]) ?></small>
+                    <?php if ($clinic && $report['review_status'] === 'needs_review'): ?><small>Attachment review</small><?php endif; ?>
+                <?php elseif ($clinic && $report['review_status'] === 'needs_review' && ($report['document_check'] ?? '') === 'manual_review'): ?>
+                    <small>Manual review</small>
+                <?php endif; ?>
+            </td>
             <td data-label="Paper original"><?= !$report['storage_key'] ? '—' : ($report['paper_received_at'] ? 'Received' : 'To submit') ?></td>
             <td><a class="table-link" href="<?= h(url($clinic && $report['review_status'] === 'needs_review' ? 'review' : 'report', ['id' => $report['id']])) ?>">
                 <?= $clinic && $report['review_status'] === 'needs_review' ? 'Review' : 'Open' ?><span class="sr-only"> <?= h($label) ?></span>

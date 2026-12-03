@@ -12,13 +12,25 @@ if ($action === 'logout') {
     redirect('login');
 }
 
-// Server-side action allowlist per role: ICT is read-only; personnel cannot approve or edit clinic records.
-$permitted = match ($user['role']) {
-    'personnel' => ['upload', 'sample', 'save_profile'],
-    'ict' => [],
-    default => ['upload', 'sample', 'new_manual', 'save_report', 'receive_paper', 'save_profile',
-        'assess_ape', 'save_visit', 'add_employee'],
-};
+// Allow designated staff accounts who also have a linked DepEd employee record to toggle Clinic/ICT <-> My Health.
+if ($action === 'switch_workspace') {
+    if (!can_switch_workspace($user)) {
+        problem(403, 'Workspace switching is only available for employees with assigned operational access.');
+    }
+    $mode = post('mode') === 'employee' ? 'employee' : 'staff';
+    $_SESSION['workspace_mode'] = $mode;
+    redirect(home_page($user));
+}
+
+// Server-side action allowlist per active workspace: ICT staff view has zero clinical actions.
+if ($workspaceMode === 'employee') {
+    $permitted = ['upload', 'sample', 'save_profile', 'submit_checkin', 'consult_action', 'change_password'];
+} elseif ($user['role'] === 'ict') {
+    $permitted = ['assign_access', 'toggle_account_status', 'link_account_employee', 'change_password'];
+} else {
+    $permitted = ['upload', 'sample', 'new_manual', 'save_report', 'retry_ocr', 'receive_paper', 'save_profile',
+        'assess_ape', 'save_visit', 'add_employee', 'consult_action', 'change_password'];
+}
 if (!in_array($action, $permitted, true)) {
     problem(403, 'This action is unavailable in your workspace.');
 }
@@ -32,8 +44,9 @@ if (in_array($action, ['upload', 'sample', 'new_manual'], true)) {
     $scan = null;
     try {
         clinical_employee($db, $targetEmployee);
-        $cycle = ape_year(post('ape_year'), $clinic);
-        $extraction = ['fields' => [], 'results' => [], 'warnings' => [], 'engine' => 'manual'];
+        $type = document_type($action === 'upload' ? (post('document_type') ?: 'laboratory') : 'laboratory');
+        $cycle = ape_year(post('ape_year'), $clinic || $type !== 'laboratory');
+        $extraction = ['fields' => [], 'results' => [], 'warnings' => [], 'engine' => 'manual', 'document_check' => 'manual_review'];
         if ($action !== 'new_manual') {
             $sample = $action === 'sample';
             if ($sample && !$config['demo_mode']) {
@@ -50,13 +63,18 @@ if (in_array($action, ['upload', 'sample', 'new_manual'], true)) {
                 flash('This file is already attached to a report. Open that report for its current status.');
                 redirect('report', ['id' => $duplicate['id']]);
             }
-            $extraction = read_scan($config, $scan);
+            $extraction = read_scan($config, $scan, $type);
             // In demo mode with Python offline, still let the practice sample populate sample values.
             if ($sample && $extraction['engine'] === 'manual') {
                 $extraction = sample_draft();
             }
+            if ($type !== 'laboratory') {
+                $extraction['results'] = [];
+                $extraction['warnings'] = [];
+                $extraction['document_check'] = 'attachment_review';
+            }
         }
-        $newId = create_report($db, $targetEmployee, $cycle, $actor, $scan, $extraction);
+        $newId = create_report($db, $targetEmployee, $cycle, $actor, $scan, $extraction, $type);
         flash($clinic ? 'Draft saved. Check the source and the extracted fields.'
             : 'Upload received. The clinic will review it. Track its status here.');
         redirect($clinic ? 'review' : 'report', ['id' => $newId]);
@@ -82,13 +100,46 @@ if (in_array($action, ['upload', 'sample', 'new_manual'], true)) {
     $submittedYear = post('ape_year');
     $_SESSION['form_input'] = [
         'form' => 'intake',
-        'data' => ['employee_id' => $targetEmployee, 'ape_year' => $submittedYear],
+        'data' => ['employee_id' => $targetEmployee, 'ape_year' => $submittedYear, 'document_type' => post('document_type')],
     ];
     $retryParams = ['employee' => $targetEmployee];
     if ($submittedYear !== '') {
         $retryParams['year'] = $submittedYear;
     }
     redirect('intake', $retryParams);
+}
+
+if ($action === 'retry_ocr') {
+    $id = (int)post('report_id');
+    $revision = (int)post('edit_version');
+    $report = report_by_id($db, $id);
+    if (!$report) {
+        problem(404, 'That report could not be found.');
+    }
+    try {
+        if ($revision !== (int)$report['edit_version']) {
+            throw new LogicException('Another reviewer changed this report. Open the latest draft before retrying.');
+        }
+        if (!can_retry_ocr($report)) {
+            throw new LogicException('Retry OCR is available for Pending laboratory drafts with an attached original and no saved results.');
+        }
+        $extraction = read_scan($config, ['key' => $report['storage_key'], 'mime' => $report['source_mime']], 'laboratory');
+        if ($extraction['engine'] === 'manual') {
+            throw new RuntimeException($extraction['warnings'][0] ?? 'OCR could not read the original. Try again or enter the results manually.');
+        }
+        $readingCount = count(array_filter($extraction['results'], static fn(array $row): bool => $row['result_value'] !== ''));
+        if (!$readingCount) {
+            $extraction['results'] = [];
+        }
+        save_retried_extraction($db, $id, $revision, $extraction, $actor);
+        flash($readingCount ? "OCR extracted $readingCount readings. Compare them with the original."
+            : 'OCR finished without finding supported result rows. Check the original and enter the results manually.');
+    } catch (PDOException) {
+        flash('The OCR results could not be saved. Try again.', 'error');
+    } catch (LogicException|RuntimeException $error) {
+        flash($error->getMessage(), 'error');
+    }
+    redirect('review', ['id' => $id]);
 }
 
 // --- Clinic review: save draft edits or approve Pending -> Submitted ---
@@ -100,21 +151,38 @@ if ($action === 'save_report') {
         'ape_year' => post('ape_year'), 'report_no' => post('report_no'),
         'report_date' => post('report_date'), 'laboratory' => post('laboratory'), 'review_message' => post('review_message'),
     ];
+    $existing = report_by_id($db, $id);
+    if (!$existing || $existing['review_status'] !== 'needs_review') {
+        problem(404, 'That pending report could not be found.');
+    }
     $tests = submitted_tests();
     try {
+        if ($approve && !empty($user['employee_id']) && (int)$existing['employee_id'] === (int)$user['employee_id']) {
+            throw new DomainException('Another clinic staff member must approve your own laboratory report.');
+        }
+        $details['document_type'] = document_type(post('document_type') ?: $existing['document_type']);
+        $lab = $details['document_type'] === 'laboratory';
+        if (!$lab && !$existing['storage_key']) {
+            throw new DomainException('Attachment review requires an original file.');
+        }
+        if (!$lab && $tests) {
+            throw new DomainException('Remove the laboratory result rows before changing this report to an attachment.');
+        }
         $details['ape_year'] = ape_year($details['ape_year'], true);
         $details['report_date'] = date_field('report_date', $approve);
         $details['report_no'] = field('report_no', 60);
         $details['laboratory'] = field('laboratory', 120);
         $details['review_message'] = field('review_message', 600);
         $count = is_array($_POST['test_name'] ?? null) ? count($_POST['test_name']) : 0;
-        if ($count > 40 || ($approve && (post('confirmed') !== 'yes' || !$tests))) {
-            throw new DomainException('Enter at least one result and confirm that you checked the source and employee.');
+        if ($count > 40 || ($approve && (post('confirmed') !== 'yes' || ($lab && !$tests)))) {
+            throw new DomainException('Confirm the source, employee, document type, and date. Laboratory reports also need at least one named test.');
         }
         foreach ($tests as $test) {
-            if ($test['test_name'] === '' || $test['result_value'] === ''
-                || strlen($test['test_name']) > 120 || strlen($test['result_value']) > 200 || strlen($test['unit']) > 40) {
-                throw new DomainException('Every result row needs a test name and a value. Use the unit printed on the source.');
+            if ($test['test_name'] === '' || strlen($test['test_name']) > 120
+                || strlen($test['result_value']) > 200 || strlen($test['unit']) > 40
+                || strlen($test['reference_range']) > 200 || strlen($test['remark']) > 200
+                || ($test['panel'] !== '' && !in_array($test['panel'], LAB_PANELS, true))) {
+                throw new DomainException('Check the test name, panel, and printed details in each row.');
             }
         }
         save_report($db, $id, $revision, $details, $tests, $actor, $approve);
@@ -157,18 +225,255 @@ if (in_array($action, ['save_profile', 'assess_ape'], true)) {
 }
 
 if ($action === 'save_visit') {
+    $linkedConsultId = max(0, (int)post('consultation_id'));
     try {
         $employee = clinical_employee($db, $targetEmployee);
-        $visitId = save_visit($db, $employee, $user);
-        flash('Clinic visit recorded.');
+        $visitId = save_visit($db, $employee, $user, $linkedConsultId ?: null);
+        flash($linkedConsultId ? 'Official clinic visit recorded and linked to consultation #' . $linkedConsultId . '.' : 'Clinic visit recorded.');
         redirect('visit', ['id' => $visitId]);
     } catch (DomainException|PDOException $error) {
         $_SESSION['form_input'] = ['form' => 'visit', 'data' => array_map(
             static fn($input) => is_string($input) ? substr($input, 0, 3000) : '', $_POST
         )];
         flash($error instanceof DomainException ? $error->getMessage() : 'The visit could not be saved. Try again.', 'error');
-        redirect('visit_new', ['employee' => $targetEmployee]);
+        $retryParams = ['employee' => $targetEmployee];
+        if ($linkedConsultId) {
+            $retryParams['consultation'] = $linkedConsultId;
+        }
+        redirect('visit_new', $retryParams);
     }
+}
+
+// --- Employee Pre-Consultation Check-In (atomic + idempotent + server-side red-flag verification) ---
+if ($action === 'submit_checkin') {
+    $sourceKind = post('source_kind');
+    $sourceRecordId = max(0, (int)post('source_record_id'));
+    $sourceItemKey = post('source_item_key');
+    $idemKey = post('idempotency_key');
+    try {
+        $emp = employee_by_id($db, (int)$ownId);
+        if (!$emp) {
+            problem(404, 'Your account must be linked to an employee record.');
+        }
+        $finding = find_traceable_finding($db, $emp, $sourceKind, $sourceRecordId, $sourceItemKey);
+        if (!$finding || !$finding['check_in_eligible']) {
+            problem(404, 'That clinical finding could not be verified for your record.');
+        }
+        $result = create_consultation_checkin($db, $emp, $user, $finding, $_POST);
+        if ($result['red_flag']) {
+            flash('Your check-in was received and marked Urgent for the clinic. Because you reported a red-flag symptom, do NOT wait for an online reply — seek immediate in-person clinic or emergency care.', 'warn');
+        } elseif ($result['created']) {
+            flash('Check-in submitted to the DepEd RO I Clinic. The clinic reviews online messages asynchronously and will reply here.');
+        } else {
+            flash('Opened your existing active consultation for this finding.');
+        }
+        redirect('consult', ['id' => $result['id']]);
+    } catch (DomainException|PDOException|Throwable $error) {
+        // Preserve check-in answers and flag whether any red-flag was selected so urgent instructions stay visible on failure!
+        $rawSyms = is_array($_POST['symptoms'] ?? null) ? $_POST['symptoms'] : [];
+        $urgentPol = checkin_urgent_policy();
+        $hadRedFlag = (bool)array_intersect($rawSyms, $urgentPol['red_flag_codes']);
+        $_SESSION['form_input'] = [
+            'form' => 'checkin',
+            'had_red_flag' => $hadRedFlag,
+            'save_failed' => true,
+            'data' => [
+                'idempotency_key' => $idemKey,
+                'symptoms' => $rawSyms,
+                'symptoms_none' => !empty($_POST['symptoms_none']),
+                'moods' => is_array($_POST['moods'] ?? null) ? $_POST['moods'] : [],
+                'mood_none' => !empty($_POST['mood_none']),
+                'sleep_hours' => post('sleep_hours'),
+                'med_adherence' => post('med_adherence'),
+                'employee_note' => substr(post('employee_note'), 0, 1500),
+            ],
+        ];
+        $msg = $error instanceof DomainException
+            ? $error->getMessage() . ' The clinic has NOT received this check-in yet.'
+            : 'Your check-in could not be saved right now. The clinic has NOT received your message — try submitting again or visit the clinic directly.';
+        flash($msg, 'error');
+        redirect('checkin', ['kind' => $sourceKind, 'source_id' => $sourceRecordId, 'item' => $sourceItemKey]);
+    }
+}
+
+// --- Online Consultation Workflow Actions (employee reply, clinic reply, internal note, escalate, resolve) ---
+if ($action === 'consult_action') {
+    $consultId = max(0, (int)post('consultation_id'));
+    $op = post('consult_op');
+    try {
+        perform_consultation_action($db, $consultId, $user, $op, $_POST, $clinic);
+        $flashMsg = match ($op) {
+            'employee_reply' => 'Reply sent to the clinic.',
+            'clinic_reply' => post('next_status') === 'waiting_employee' ? 'Reply sent. Case marked Waiting for employee.' : 'Reply sent to the employee.',
+            'internal_note' => 'Private internal note saved (visible to clinic staff only).',
+            'escalate_doctor' => 'Consultation escalated to the clinic doctor with your private triage note.',
+            'resolve' => 'Consultation marked resolved.',
+            default => 'Consultation updated.',
+        };
+        flash($flashMsg);
+    } catch (RuntimeException $error) {
+        if (str_starts_with($error->getMessage(), '403:')) {
+            problem(403, substr($error->getMessage(), 4));
+        }
+        flash($error->getMessage(), 'error');
+    } catch (DomainException $error) {
+        flash($error->getMessage(), 'error');
+    } catch (PDOException) {
+        flash('That consultation update could not be saved. Try again.', 'error');
+    }
+    redirect('consult', ['id' => $consultId]);
+}
+
+// --- Self-Service Set / Change Password (all authenticated workspaces) ---
+if ($action === 'change_password') {
+    $currentPw = is_string($_POST['current_password'] ?? null) ? $_POST['current_password'] : '';
+    $newPw = is_string($_POST['new_password'] ?? null) ? $_POST['new_password'] : '';
+    $confirmPw = is_string($_POST['confirm_password'] ?? null) ? $_POST['confirm_password'] : '';
+
+    $freshAcc = row($db, 'SELECT id, password_hash FROM accounts WHERE id = ? AND enabled = 1', [$actor]);
+    if (!$freshAcc) {
+        problem(403, 'Account is unavailable.');
+    }
+    $existingHash = (string)($freshAcc['password_hash'] ?? '');
+    if ($existingHash !== '' && ($currentPw === '' || !password_verify($currentPw, $existingHash))) {
+        flash('Current password is incorrect. Try again.', 'error');
+        redirect('security');
+    }
+    $pwError = validate_new_password($newPw, $confirmPw);
+    if ($pwError !== null) {
+        flash($pwError, 'error');
+        redirect('security');
+    }
+    try {
+        save_account_password($db, $actor, $newPw);
+        record_event($db, $actor, 'account', $actor, 'password_updated');
+        session_regenerate_id(true);
+        flash($existingHash !== '' ? 'Your password has been updated.' : 'Your sign-in password has been saved.');
+    } catch (Throwable) {
+        flash('Could not save your password right now. Please try again.', 'error');
+    }
+    redirect('security');
+}
+
+// --- ICT Account Enable / Disable Toggle (guards self & last active ICT admin) ---
+if ($action === 'toggle_account_status') {
+    if ($user['role'] !== 'ict' || $workspaceMode !== 'staff') {
+        problem(403, 'Only ICT staff can change account status.');
+    }
+    $targetAccId = max(0, (int)post('account_id'));
+    $wantEnabled = post('enabled') === '1' ? 1 : 0;
+    $db->beginTransaction();
+    try {
+        $target = row($db, 'SELECT * FROM accounts WHERE id = ? FOR UPDATE', [$targetAccId]);
+        if (!$target) {
+            throw new DomainException('That account could not be found.');
+        }
+        if ($targetAccId === $actor && $wantEnabled === 0) {
+            throw new DomainException('You cannot disable the ICT account you are currently signed in with.');
+        }
+        if ($target['role'] === 'ict' && $wantEnabled === 0 && (int)$target['enabled'] === 1) {
+            $activeIct = (int)row($db, "SELECT COUNT(*) AS c FROM accounts WHERE role = 'ict' AND enabled = 1")['c'];
+            if ($activeIct <= 1) {
+                throw new DomainException('Cannot disable the last active ICT administrator.');
+            }
+        }
+        execute($db, 'UPDATE accounts SET enabled = ? WHERE id = ?', [$wantEnabled, $targetAccId]);
+        if ($wantEnabled === 0) {
+            execute($db, 'DELETE FROM login_codes WHERE account_id = ?', [$targetAccId]);
+        }
+        record_event($db, $actor, 'account', $targetAccId, $wantEnabled ? 'account_enabled' : 'account_disabled');
+        $db->commit();
+        flash(($wantEnabled ? 'Enabled' : 'Disabled') . ' account for ' . $target['display_name'] . '.');
+    } catch (DomainException $error) {
+        $db->rollBack();
+        flash($error->getMessage(), 'error');
+    } catch (PDOException) {
+        $db->rollBack();
+        flash('Could not update account status right now.', 'error');
+    }
+    redirect('accounts');
+}
+
+// --- ICT Link / Unlink Account to Employee Record (enables Clinic/ICT <-> My Health workspace switcher) ---
+if ($action === 'link_account_employee') {
+    if ($user['role'] !== 'ict' || $workspaceMode !== 'staff') {
+        problem(403, 'Only ICT staff can link employee records to accounts.');
+    }
+    $targetAccId = max(0, (int)post('account_id'));
+    $empIdInput = max(0, (int)post('employee_id'));
+    $db->beginTransaction();
+    try {
+        $target = row($db, 'SELECT * FROM accounts WHERE id = ? FOR UPDATE', [$targetAccId]);
+        if (!$target) {
+            throw new DomainException('That account could not be found.');
+        }
+        if ($empIdInput === 0) {
+            if ($target['role'] === 'personnel') {
+                throw new DomainException('Standard DepEd Employee accounts must stay linked to an employee record.');
+            }
+            execute($db, 'UPDATE accounts SET employee_id = NULL WHERE id = ?', [$targetAccId]);
+            record_event($db, $actor, 'account', $targetAccId, 'account_employee_unlinked');
+            $db->commit();
+            flash('Unlinked employee record from ' . $target['display_name'] . '.');
+        } else {
+            $emp = row($db, 'SELECT id, full_name, employee_no FROM employees WHERE id = ? FOR UPDATE', [$empIdInput]);
+            if (!$emp) {
+                throw new DomainException('That employee record does not exist.');
+            }
+            $conflict = row($db, 'SELECT id, display_name FROM accounts WHERE employee_id = ? AND id <> ? LIMIT 1', [$empIdInput, $targetAccId]);
+            if ($conflict) {
+                throw new DomainException($emp['full_name'] . ' (' . $emp['employee_no'] . ') is already linked to ' . $conflict['display_name'] . '.');
+            }
+            execute($db, 'UPDATE accounts SET employee_id = ? WHERE id = ?', [$empIdInput, $targetAccId]);
+            record_event($db, $actor, 'account', $targetAccId, 'account_employee_linked');
+            $db->commit();
+            flash('Linked ' . $target['display_name'] . ' to ' . $emp['full_name'] . ' (' . $emp['employee_no'] . ').');
+        }
+    } catch (DomainException $error) {
+        $db->rollBack();
+        flash($error->getMessage(), 'error');
+    } catch (PDOException) {
+        $db->rollBack();
+        flash('Could not update employee linkage right now.', 'error');
+    }
+    redirect('accounts');
+}
+
+// --- ICT Operational Access Assignment (all users are DepEd employees; ICT assigns Nurse/Doctor/ICT privileges later) ---
+if ($action === 'assign_access') {
+    if ($user['role'] !== 'ict' || $workspaceMode !== 'staff') {
+        problem(403, 'Only ICT staff can assign operational workspace access.');
+    }
+    $targetAccId = max(0, (int)post('account_id'));
+    $newRole = post('assigned_role');
+    if (!isset(ASSIGNABLE_ROLES[$newRole])) {
+        flash('Choose a valid workspace access level.', 'error');
+        redirect('accounts');
+    }
+    $db->beginTransaction();
+    try {
+        $target = row($db, 'SELECT * FROM accounts WHERE id = ? FOR UPDATE', [$targetAccId]);
+        if (!$target) {
+            throw new DomainException('That account could not be found.');
+        }
+        if ($target['role'] === 'ict' && $newRole !== 'ict') {
+            $activeIct = (int)row($db, "SELECT COUNT(*) AS c FROM accounts WHERE role = 'ict' AND enabled = 1")['c'];
+            if ($activeIct <= 1) {
+                throw new DomainException('Cannot remove ICT access from the last active ICT administrator.');
+            }
+        }
+        execute($db, 'UPDATE accounts SET role = ? WHERE id = ?', [$newRole, $targetAccId]);
+        record_event($db, $actor, 'account', $targetAccId, 'access_updated');
+        $db->commit();
+        flash('Updated assigned workspace access for ' . $target['display_name'] . ' to ' . ROLE_LABELS[$newRole] . '.');
+    } catch (DomainException $error) {
+        $db->rollBack();
+        flash($error->getMessage(), 'error');
+    } catch (PDOException) {
+        $db->rollBack();
+        flash('Could not update workspace access right now.', 'error');
+    }
+    redirect('accounts');
 }
 
 if ($action === 'add_employee') {

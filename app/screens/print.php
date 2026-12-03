@@ -18,7 +18,9 @@ $back = match ($page) {
 <head>
     <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
     <title><?= h($printTitle) ?></title>
-    <link rel="icon" type="image/png" href="assets/medical-logo.png">
+    <!-- Browser tab favicon (generated from browser icon.png); print letterhead uses assets/medical-logo.png -->
+    <link rel="icon" type="image/png" href="assets/browser-icon.png">
+    <link rel="apple-touch-icon" href="assets/browser-icon.png">
     <link rel="stylesheet" href="assets/font.css">
     <link rel="stylesheet" href="assets/print.css">
     <script src="assets/app.js" defer></script>

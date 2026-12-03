@@ -1,0 +1,64 @@
+<?php require __DIR__ . '/chart-heading.php'; ?>
+<?php if ($section === 'laboratory'): ?>
+    <section class="card panel">
+        <form method="get" class="inline-form chart-filters">
+            <input type="hidden" name="page" value="chart">
+            <input type="hidden" name="id" value="<?= h($employee['id']) ?>">
+            <input type="hidden" name="year" value="<?= h($year) ?>">
+            <label>Test name<input type="search" name="q" value="<?= h($search) ?>"></label>
+            <label>From result date<input type="date" name="from" value="<?= h($resultFrom) ?>"></label>
+            <label>Through result date<input type="date" name="to" value="<?= h($resultTo) ?>"></label>
+            <button class="button secondary align-end">Filter results</button>
+        </form>
+    </section>
+    <?php if (!$readings): ?><p class="empty">No reviewed results match these filters.</p><?php endif; ?>
+    <?php foreach (LAB_PANELS as $panel): if (empty($readings[$panel])) continue; ?>
+        <section class="card panel section-top">
+            <h2><?= h($panel) ?></h2>
+            <?php foreach ($readings[$panel] as $history): ?>
+                <h3><?= h(reset($history)[0]['test_name']) ?></h3>
+                <div class="table-scroll"><table><thead><tr><th>Date</th><th>Result and unit</th><th>Reference</th><th>Comparison / Remarks</th><th>Source report</th></tr></thead><tbody>
+                    <?php foreach ($history as $representations): $source = $representations[0]; ?>
+                        <?php foreach ($representations as $index => $reading):
+                            $chartEval = evaluate_lab_result_row($reading, ['id' => $source['id'], 'employee_id' => $employee['id'], 'report_date' => $source['report_date'], 'review_status' => 'reviewed', 'document_type' => 'laboratory'], $employee);
+                        ?>
+                            <tr>
+                                <?php if (!$index): ?><td rowspan="<?= count($representations) ?>"><?= h(date_label($source['report_date'])) ?></td><?php endif; ?>
+                                <td><?= h($reading['result_value'] === '' ? 'Blank on review' : trim($reading['result_value'] . ' ' . $reading['unit'])) ?></td>
+                                <td><?= h($reading['reference_range']) ?></td>
+                                <td>
+                                    <?php if ($chartEval): finding_badge($chartEval); endif; ?>
+                                    <?php if ($reading['remark'] !== ''): ?><small><?= h($reading['remark']) ?></small><?php endif; ?>
+                                </td>
+                                <?php if (!$index): ?><td rowspan="<?= count($representations) ?>">
+                                    <a class="table-link" href="<?= h(url('report', ['id' => $source['id']])) ?>"><?= h($source['report_no'] ?: 'Report #' . $source['id']) ?></a>
+                                    <?php if ($source['storage_key']): ?><a class="text-link" href="<?= h(url('source', ['id' => $source['id'], 'inline' => 1])) ?>" target="_blank" rel="noopener">Open original</a><?php endif; ?>
+                                </td><?php endif; ?>
+                            </tr>
+                        <?php endforeach; ?>
+                    <?php endforeach; ?>
+                </tbody></table></div>
+            <?php endforeach; ?>
+        </section>
+    <?php endforeach; ?>
+    <?php if ($pendingReports): ?>
+        <section class="card section-top"><div class="panel-title"><h2>Pending reports</h2></div><?php reports_table($pendingReports, true); ?></section>
+    <?php endif; ?>
+    <?php if ($attachments): ?>
+        <section class="card section-top"><div class="panel-title"><h2>Reviewed attachments</h2></div><?php reports_table($attachments, true); ?></section>
+    <?php endif; ?>
+<?php else: ?>
+    <section class="card">
+        <div class="panel-title"><h2>Clinic visits</h2><?php button('visit_new', 'Record visit', ['employee' => $employee['id']], true); ?></div>
+        <?php if (!$visits): ?><p class="empty">No clinic visits recorded.</p><?php else: ?>
+            <div class="table-scroll"><table><thead><tr><th>Date</th><th>Reason</th><th>Treatment</th><th>Disposition</th><th>Follow-up</th><th></th></tr></thead><tbody>
+                <?php foreach ($visits as $visit): ?>
+                    <tr><td><?= h(date_label($visit['visit_date'])) ?></td><td><?= h($visit['reason']) ?></td>
+                        <td><?= nl2br(h($visit['treatment'])) ?></td><td><?= h($visit['disposition']) ?></td>
+                        <td><?= h(date_label($visit['followup_date'])) ?></td>
+                        <td><a class="table-link" href="<?= h(url('visit', ['id' => $visit['id']])) ?>">Open visit</a></td></tr>
+                <?php endforeach; ?>
+            </tbody></table></div>
+        <?php endif; ?>
+    </section>
+<?php endif; ?>

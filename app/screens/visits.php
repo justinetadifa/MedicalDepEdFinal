@@ -1,9 +1,18 @@
 <?php if ($page === 'visit_new'): ?>
-    <?php $form = ($old['form'] ?? '') === 'visit' ? $old['data'] : []; ?>
-    <a class="text-link" href="<?= h(url('visits')) ?>">← Clinic visits</a>
+    <?php
+    $form = ($old['form'] ?? '') === 'visit' ? $old['data'] : ($prefillVisit ?? []);
+    $linkedConsultId = (int)($form['consultation_id'] ?? ($prefillConsult['id'] ?? 0));
+    ?>
+    <a class="text-link" href="<?= h($linkedConsultId ? url('consult', ['id' => $linkedConsultId]) : url('visits')) ?>">← <?= $linkedConsultId ? 'Back to consultation #' . $linkedConsultId : 'Clinic visits' ?></a>
     <div class="page-heading"><div><h1>Record clinic visit</h1><p>One entry for the visit history, treatment register, and examination record.</p></div></div>
-    <form method="post" class="stack">
-        <?= form_action('save_visit') ?>
+    <?php if ($linkedConsultId): ?>
+        <div class="notice warn" role="status">
+            <strong>Prefilled draft from Consultation #<?= $linkedConsultId ?>:</strong> No visit has been created yet.
+            Verify the patient-reported check-in and dated historical readings below, then complete your clinical assessment, disposition, and signature details before clicking <strong>Save visit</strong>. Leaving this page without saving keeps the consultation open.
+        </div>
+    <?php endif; ?>
+    <form method="post" class="stack" data-once-form>
+        <?= form_action('save_visit', $linkedConsultId ? ['consultation_id' => $linkedConsultId] : []) ?>
         <section class="card panel stack">
             <h2>Visit details</h2>
             <div class="field-grid">
@@ -55,6 +64,7 @@
                 <div><dt><?= h($label) ?></dt><dd><?= nl2br(h($visit[$key])) ?></dd></div>
             <?php endforeach; ?>
             <div><dt>Attending staff</dt><dd><?= h($visit['provider_name']) ?> · <?= h(ROLE_LABELS[$visit['provider_role']]) ?></dd></div>
+            <?php if (!empty($visit['consultation_id'])): ?><div><dt>Linked consultation</dt><dd><a class="text-link" href="<?= h(url('consult', ['id' => $visit['consultation_id']])) ?>">Consultation #<?= (int)$visit['consultation_id'] ?></a></dd></div><?php endif; ?>
             <?php if ($visit['followup_date']): ?><div><dt>Follow-up</dt><dd><?= h(date_label($visit['followup_date'])) ?></dd></div><?php endif; ?>
         </dl>
     </section>
@@ -79,7 +89,12 @@
     arsort($services);
     arsort($dispositions);
     ?>
-    <div class="page-heading"><div><h1>Clinic reports</h1><p>APE completion and service counts from saved records.</p></div></div>
+    <div class="page-heading">
+        <div><h1>Clinic reports</h1><p>APE completion and service counts from saved records.</p></div>
+        <div class="actions">
+            <a class="button secondary" href="<?= h(url('export_summary', ['year' => $year, 'month' => $month])) ?>"><?php ui_icon('download'); ?><span>Export CSV</span></a>
+        </div>
+    </div>
     <form method="get" class="card panel filter-form section-block">
         <input type="hidden" name="page" value="summary">
         <?php input_field('APE year', 'year', $year, 'number'); input_field('Clinic visit month', 'month', $month, 'month'); ?>

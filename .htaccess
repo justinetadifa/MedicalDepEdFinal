@@ -1,7 +1,7 @@
 Options -Indexes
 <IfModule mod_rewrite.c>
     RewriteEngine On
-    RewriteRule ^(?:app|database|ocr|tools|reference|\.git|\.vscode)(?:/|$) - [F,L,NC]
+    RewriteRule ^(?:app|database|evaluation|ocr|tools|reference|\.git|\.vscode)(?:/|$) - [F,L,NC]
 </IfModule>
 <FilesMatch "^\.|^README">
     Require all denied

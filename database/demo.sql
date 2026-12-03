@@ -3,14 +3,15 @@ USE deped_medical_v2;
 START TRANSACTION;
 SET @seed = NOT EXISTS (SELECT 1 FROM employees) AND NOT EXISTS (SELECT 1 FROM accounts);
 
-INSERT INTO employees (id, employee_no, full_name, office, position_title, employment_status)
-SELECT 1, 'DEMO-0147', 'Mara Santos', 'Curriculum Implementation Division', 'Education Program Specialist', 'Permanent' FROM DUAL WHERE @seed
-UNION ALL SELECT 2, 'DEMO-0221', 'Nico Flores', 'Administrative Division', 'Administrative Assistant', 'Permanent' FROM DUAL WHERE @seed
-UNION ALL SELECT 3, 'DEMO-0104', 'Alina Reyes', 'Education Support Services', 'Program Assistant', 'Contract of Service' FROM DUAL WHERE @seed
-UNION ALL SELECT 4, 'DEMO-0317', 'Joel Garcia', 'Information and Communications Technology', 'Technical Assistant', 'Permanent' FROM DUAL WHERE @seed;
+INSERT INTO employees (id, employee_no, full_name, office, position_title, employment_status, sex)
+SELECT 1, 'DEMO-0147', 'Mara Santos', 'Curriculum Implementation Division', 'Education Program Specialist', 'Permanent', 'Female' FROM DUAL WHERE @seed
+UNION ALL SELECT 2, 'DEMO-0221', 'Nico Flores', 'Administrative Division', 'Administrative Assistant', 'Permanent', 'Male' FROM DUAL WHERE @seed
+UNION ALL SELECT 3, 'DEMO-0104', 'Alina Reyes', 'Education Support Services', 'Program Assistant', 'Contract of Service', 'Female' FROM DUAL WHERE @seed
+UNION ALL SELECT 4, 'DEMO-0317', 'Joel Garcia', 'Information and Communications Technology', 'Technical Assistant', 'Permanent', 'Male' FROM DUAL WHERE @seed
+UNION ALL SELECT 5, 'DEMO-0402', 'Celia Navarro', 'Education Support Services Division (ESSD)', 'Nurse II', 'Permanent', 'Female' FROM DUAL WHERE @seed;
 
 INSERT INTO accounts (id, email, display_name, role, employee_id)
-SELECT 1, 'nurse@example.test', 'Celia Navarro', 'nurse', NULL FROM DUAL WHERE @seed
+SELECT 1, 'nurse@example.test', 'Celia Navarro', 'nurse', 5 FROM DUAL WHERE @seed
 UNION ALL SELECT 2, 'doctor@example.test', 'Adrian Mercado', 'doctor', NULL FROM DUAL WHERE @seed
 UNION ALL SELECT 3, 'personnel@example.test', 'Mara Santos', 'personnel', 1 FROM DUAL WHERE @seed
 UNION ALL SELECT 4, 'ict@example.test', 'Iris Bautista', 'ict', NULL FROM DUAL WHERE @seed

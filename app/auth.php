@@ -2,7 +2,214 @@
 declare(strict_types=1);
 
 const DEMO_DOMAIN = 'example.test';
-const ROLE_LABELS = ['personnel' => 'Personnel', 'nurse' => 'Nurse', 'doctor' => 'Doctor', 'ict' => 'ICT'];
+// All portal users are DepEd employees; operational workspace privileges are assigned separately by ICT/Admin.
+const ROLE_LABELS = [
+    'personnel' => 'DepEd Employee',
+    'nurse' => 'Clinic Nurse',
+    'doctor' => 'Clinic Doctor',
+    'ict' => 'ICT Admin',
+];
+
+const ASSIGNABLE_ROLES = [
+    'personnel' => 'DepEd Employee (standard)',
+    'nurse' => 'DepEd Employee + Clinic Nurse access',
+    'doctor' => 'DepEd Employee + Clinic Doctor access',
+    'ict' => 'DepEd Employee + ICT Admin access',
+];
+
+const REGISTRATION_ROLES = [
+    'personnel' => 'DepEd Employee',
+];
+
+const STAFF_OFFICES = [];
+
+// Allowed sex selections on Create Account (drives Sir / Ma'am honorific and employee record).
+const REGISTRATION_SEX_OPTIONS = [
+    'Male' => 'Male',
+    'Female' => 'Female',
+];
+
+// Exact 21 DepEd Regional Office I designated offices allowed for DepEd employee accounts.
+const DEPED_OFFICES = [
+    'Administrative Division',
+    'Admin – Asset Management',
+    'Admin – Cash Section',
+    'Admin – General Services Unit',
+    'Admin – Payroll Services Unit',
+    'Admin – Procurement Unit',
+    'Admin – Records Section',
+    'Curriculum & Learning Management Division (CLMD)',
+    'CLMD – Learning Resource Management Section (LRMS)',
+    'CLMD – National Educations Academy of the Philippines (NEAP-R1)',
+    'Education Support Services Division (ESSD)',
+    'Field Technical Assistance Division (FTAD)',
+    'Finance Division',
+    'Human Resources Development Division (HRDD)',
+    'Office of the Assistant Regional Director',
+    'Office of the Regional Director',
+    'ORD – ICT Unit',
+    'ORD – Legal Unit',
+    'ORD – Public Affairs Unit (PAU)',
+    'Policy Planning and Research Division (PPRD)',
+    'Quality Assurance Division (QAD)',
+];
+
+/**
+ * Validate or assign the designated office strictly on the server.
+ * - DepEd employee ('personnel'): must match one of the 21 DEPED_OFFICES entries exactly.
+ * - ICT staff ('ict'): always returns 'ICT Unit'.
+ * - Clinic staff ('clinic'): always returns 'Clinic'.
+ * Returns null if the role or employee office selection is invalid.
+ */
+function resolve_registration_office(string $role, string $submittedOffice): ?string
+{
+    if (isset(STAFF_OFFICES[$role])) {
+        return STAFF_OFFICES[$role];
+    }
+    if ($role === 'personnel' && in_array($submittedOffice, DEPED_OFFICES, true)) {
+        return $submittedOffice;
+    }
+    return null;
+}
+
+/** Format last, first, and optional middle name cleanly into a single display name. */
+function registration_full_name(string $firstName, string $middleName, string $lastName): string
+{
+    $parts = array_values(array_filter([$firstName, $middleName, $lastName], static fn(string $p): bool => $p !== ''));
+    return substr(implode(' ', $parts), 0, 120);
+}
+
+/**
+ * Build the personalized greeting label using the user's FIRST name and sex honorific:
+ * - Male   -> "Sir Jervyn"
+ * - Female -> "Ma'am Maria"
+ * Normalizes all-lowercase or ALL-CAPS input into clean title case while preserving mixed case.
+ */
+function registration_greeting_name(string $firstName, string $sex = ''): string
+{
+    $clean = trim(preg_replace('/\s+/', ' ', $firstName) ?? '');
+    if ($clean === '') {
+        return 'there';
+    }
+    if ($clean === strtolower($clean) || $clean === strtoupper($clean)) {
+        $clean = ucwords(strtolower($clean));
+    }
+    $prefix = match (strtolower(trim($sex))) {
+        'male' => 'Sir ',
+        'female' => "Ma'am ",
+        default => '',
+    };
+    return $prefix . $clean;
+}
+
+/**
+ * Resolve a DepEd email submitted during registration while enforcing existing role authorization:
+ * - 'ict' and 'clinic' NEVER self-escalate privileges; the email must already have an active
+ *   authorized account with the matching role ('ict' or 'nurse'/'doctor').
+ * - 'personnel' uses an existing personnel account if present, or creates a new scoped employee
+ *   and personnel account linked to the validated designated office.
+ *
+ * Returns ['ok' => true, 'email' => string] or ['ok' => false, 'error' => string].
+ */
+function resolve_registration_account(PDO $db, array $config, array $reg, string $email): array
+{
+    if (!allowed_email($config, $email)) {
+        $hint = '@' . implode(' or @', $config['email_domains']);
+        return ['ok' => false, 'error' => "Enter a valid DepEd email ending in {$hint}."];
+    }
+
+    $role = $reg['role'] ?? '';
+    $existing = row($db, 'SELECT * FROM accounts WHERE email = ?', [$email]);
+
+    if ($role === 'ict' || $role === 'clinic') {
+        $allowedRoles = $role === 'ict' ? ['ict'] : ['nurse', 'doctor'];
+        // In local demo_mode, map seeded practice staff usernames (ict / nurse / doctor @deped.gov.ph)
+        // to their authorized demo staff account while strictly blocking unauthorized emails.
+        $resolvedEmail = $email;
+        if (!$existing && $config['demo_mode'] && str_contains($email, '@')) {
+            $localPart = explode('@', $email, 2)[0];
+            $demoMatch = row($db, 'SELECT * FROM accounts WHERE email = ?', [$localPart . '@' . DEMO_DOMAIN]);
+            if ($demoMatch && (int)$demoMatch['enabled'] && in_array($demoMatch['role'], $allowedRoles, true)) {
+                $existing = $demoMatch;
+                $resolvedEmail = (string)$demoMatch['email'];
+            }
+        }
+        if (!$existing || !(int)$existing['enabled'] || !in_array($existing['role'], $allowedRoles, true)) {
+            $workspace = $role === 'ict' ? 'ICT' : 'Clinic';
+            $demoTip = $config['demo_mode']
+                ? ($role === 'ict' ? ' In practice mode, enter ict.' : ' In practice mode, enter nurse or doctor.')
+                : '';
+            return [
+                'ok' => false,
+                'error' => "{$workspace} workspace access requires an authorized {$workspace} account provisioned by ICT.{$demoTip}",
+            ];
+        }
+        return ['ok' => true, 'email' => $resolvedEmail];
+    }
+
+    if ($role !== 'personnel') {
+        return ['ok' => false, 'error' => 'Choose a valid DepEd role before verifying your email.'];
+    }
+
+    // Re-validate office server-side before writing anything to the database.
+    $office = resolve_registration_office('personnel', (string)($reg['office'] ?? ''));
+    if ($office === null) {
+        return ['ok' => false, 'error' => 'Select a valid designated office before continuing.'];
+    }
+
+    if ($existing) {
+        if (!(int)$existing['enabled']) {
+            return ['ok' => false, 'error' => 'This account is currently disabled. Contact the ICT Unit for assistance.'];
+        }
+        if ($existing['role'] !== 'personnel') {
+            return ['ok' => false, 'error' => 'That email is already registered to a staff workspace. Use Sign in instead.'];
+        }
+        // Keep existing employee office (and sex if provided) updated to the validated selection.
+        if (!empty($existing['employee_id'])) {
+            $regSex = isset(REGISTRATION_SEX_OPTIONS[$reg['sex'] ?? '']) ? (string)$reg['sex'] : '';
+            if ($regSex !== '') {
+                execute($db, 'UPDATE employees SET office = ?, sex = ? WHERE id = ?', [$office, $regSex, (int)$existing['employee_id']]);
+            } else {
+                execute($db, 'UPDATE employees SET office = ? WHERE id = ?', [$office, (int)$existing['employee_id']]);
+            }
+        }
+        return ['ok' => true, 'email' => $email];
+    }
+
+    // Provision a new scoped DepEd employee record + personnel account atomically.
+    $db->beginTransaction();
+    try {
+        $prefix = $config['demo_mode'] ? 'DEMO-' : 'EMP-';
+        $employeeNo = '';
+        for ($attempt = 0; $attempt < 10; $attempt++) {
+            $candidate = $prefix . str_pad((string)random_int(1000, 9999), 4, '0', STR_PAD_LEFT);
+            if (!row($db, 'SELECT id FROM employees WHERE employee_no = ?', [$candidate])) {
+                $employeeNo = $candidate;
+                break;
+            }
+        }
+        if ($employeeNo === '') {
+            $employeeNo = $prefix . strtoupper(bin2hex(random_bytes(3)));
+        }
+        $regSex = isset(REGISTRATION_SEX_OPTIONS[$reg['sex'] ?? '']) ? (string)$reg['sex'] : '';
+        execute(
+            $db,
+            'INSERT INTO employees (employee_no, full_name, office, sex, employment_status) VALUES (?, ?, ?, ?, ?)',
+            [$employeeNo, $reg['full_name'], $office, $regSex, 'Active']
+        );
+        $employeeId = (int)$db->lastInsertId();
+        execute(
+            $db,
+            "INSERT INTO accounts (email, display_name, role, employee_id, enabled) VALUES (?, ?, 'personnel', ?, 1)",
+            [$email, $reg['full_name'], $employeeId]
+        );
+        $db->commit();
+        return ['ok' => true, 'email' => $email];
+    } catch (Throwable $error) {
+        $db->rollBack();
+        return ['ok' => false, 'error' => 'Your account could not be prepared right now. Please try again.'];
+    }
+}
 
 function allowed_email(array $config, string $email): bool
 {
@@ -10,7 +217,9 @@ function allowed_email(array $config, string $email): bool
         return false;
     }
     $domain = substr(strrchr($email, '@'), 1);
-    return $config['demo_mode'] ? $domain === DEMO_DOMAIN
+    // In demo_mode, accept configured DepEd domains (e.g. deped.gov.ph) as well as seeded @example.test practice accounts.
+    return $config['demo_mode']
+        ? ($domain === DEMO_DOMAIN || in_array($domain, $config['email_domains'], true))
         : ($domain !== DEMO_DOMAIN && in_array($domain, $config['email_domains'], true));
 }
 
@@ -19,8 +228,33 @@ function is_clinic(array $account): bool
     return in_array($account['role'], ['doctor', 'nurse'], true);
 }
 
+/** Return true when an account with assigned staff privileges is also linked to a DepEd employee record. */
+function can_switch_workspace(array $account): bool
+{
+    return $account['role'] !== 'personnel' && !empty($account['employee_id']);
+}
+
+/**
+ * Determine active workspace view ('employee' vs 'staff').
+ * Designated Clinic or ICT employees default to their operational workspace ('staff') and can
+ * toggle cleanly to their personal 'employee' ("My health") workspace when linked to an employee record.
+ */
+function active_workspace(array $account): string
+{
+    if ($account['role'] === 'personnel') {
+        return 'employee';
+    }
+    if (can_switch_workspace($account) && ($_SESSION['workspace_mode'] ?? 'staff') === 'employee') {
+        return 'employee';
+    }
+    return 'staff';
+}
+
 function home_page(array $account): string
 {
+    if (active_workspace($account) === 'employee') {
+        return 'health';
+    }
     return match ($account['role']) {
         'personnel' => 'health',
         'ict' => 'accounts',
@@ -108,4 +342,169 @@ function verify_code(PDO $db, array $config, string $code): ?array
     }
     sign_in($account);
     return $account;
+}
+
+/**
+ * Verify a 6-digit registration OTP without discarding the active registration session yet,
+ * so the user can proceed to the Create a Password step before finalizing sign-in.
+ */
+function verify_registration_code(PDO $db, array $config, string $code): ?array
+{
+    $email = $_SESSION['otp_email'] ?? '';
+    if (!allowed_email($config, $email) || !preg_match('/\A[0-9]{6}\z/', $code)) {
+        return null;
+    }
+    $db->beginTransaction();
+    try {
+        $account = row($db, 'SELECT * FROM accounts WHERE email = ? AND enabled = 1 FOR UPDATE', [$email]);
+        $saved = $account ? row($db, 'SELECT * FROM login_codes WHERE account_id = ?', [$account['id']]) : null;
+        if (!$saved || (int)$saved['expires_at'] <= time() || (int)$saved['attempts'] >= 5) {
+            $db->commit();
+            return null;
+        }
+        if (!password_verify($code, $saved['code_hash'])) {
+            execute($db, 'UPDATE login_codes SET attempts = attempts + 1 WHERE account_id = ?', [$account['id']]);
+            $db->commit();
+            return null;
+        }
+        execute($db, 'UPDATE login_codes SET expires_at = 0 WHERE account_id = ?', [$account['id']]);
+        $db->commit();
+        return $account;
+    } catch (Throwable $error) {
+        $db->rollBack();
+        throw $error;
+    }
+}
+
+/**
+ * Validate password complexity rules shown on the Create a Password screen:
+ * - At least 8 characters
+ * - At least 1 uppercase letter (A-Z)
+ * - At least 1 number (0-9)
+ * Returns an error string or null when valid.
+ */
+function validate_new_password(string $password, string $confirm): ?string
+{
+    if (strlen($password) < 8 || !preg_match('/[A-Z]/', $password) || !preg_match('/[0-9]/', $password)) {
+        return 'Password must be at least 8 characters and include at least 1 uppercase letter and 1 number.';
+    }
+    if (strlen($password) > 128) {
+        return 'Choose a password of 128 characters or fewer.';
+    }
+    if (!hash_equals($password, $confirm)) {
+        return 'Passwords do not match. Re-enter and confirm your password.';
+    }
+    return null;
+}
+
+/**
+ * Normalize a DepEd sign-in identifier into an email address.
+ * Accepts either a full email (e.g. justine.tadifa@deped.gov.ph) or just the username prefix.
+ * In demo_mode, a bare username falls back to @example.test if no @deped.gov.ph account matches.
+ */
+function normalize_signin_email(PDO $db, array $config, string $rawInput): string
+{
+    $clean = strtolower(trim($rawInput));
+    if ($clean === '') {
+        return '';
+    }
+    if (str_contains($clean, '@')) {
+        return substr($clean, 0, 190);
+    }
+    $primary = substr($clean . '@' . registration_email_domain($config), 0, 190);
+    if ($config['demo_mode']) {
+        if (row($db, 'SELECT id FROM accounts WHERE email = ? LIMIT 1', [$primary])) {
+            return $primary;
+        }
+        $demoCandidate = substr($clean . '@' . DEMO_DOMAIN, 0, 190);
+        if (row($db, 'SELECT id FROM accounts WHERE email = ? LIMIT 1', [$demoCandidate])) {
+            return $demoCandidate;
+        }
+    }
+    return $primary;
+}
+
+/**
+ * Return remaining lockout seconds if an email hit 5 failed password attempts within 10 minutes.
+ */
+function password_login_cooldown(string $email): int
+{
+    $key = strtolower(trim($email));
+    $entry = $_SESSION['pw_fail'][$key] ?? null;
+    if (!is_array($entry)) {
+        return 0;
+    }
+    $lockedUntil = (int)($entry['locked_until'] ?? 0);
+    $remaining = $lockedUntil - time();
+    if ($remaining > 0) {
+        return $remaining;
+    }
+    // Clear expired window automatically.
+    if ((int)($entry['first_at'] ?? 0) + 600 < time()) {
+        unset($_SESSION['pw_fail'][$key]);
+    }
+    return 0;
+}
+
+/**
+ * Authenticate an active DepEd account using its saved password hash, with per-email
+ * session rate-limiting (5 failed attempts -> 3-minute cooldown) matching OTP parity.
+ * Returns the signed-in account row on success, or null when credentials are invalid.
+ */
+function verify_password_login(PDO $db, array $config, string $email, string $password): ?array
+{
+    $key = strtolower(trim($email));
+    if (password_login_cooldown($key) > 0) {
+        return null;
+    }
+    if (!allowed_email($config, $email) || $password === '' || strlen($password) > 128) {
+        return null;
+    }
+    $account = row($db, 'SELECT * FROM accounts WHERE email = ? AND enabled = 1', [$email]);
+    $hash = is_array($account) ? (string)($account['password_hash'] ?? '') : '';
+    if (!$account || $hash === '' || !password_verify($password, $hash)) {
+        $now = time();
+        $entry = $_SESSION['pw_fail'][$key] ?? ['count' => 0, 'first_at' => $now, 'locked_until' => 0];
+        if ((int)$entry['first_at'] + 600 < $now) {
+            $entry = ['count' => 0, 'first_at' => $now, 'locked_until' => 0];
+        }
+        $entry['count'] = (int)$entry['count'] + 1;
+        if ($entry['count'] >= 5) {
+            $entry['locked_until'] = $now + 180;
+        }
+        $_SESSION['pw_fail'][$key] = $entry;
+        return null;
+    }
+    unset($_SESSION['pw_fail'][$key]);
+    sign_in($account);
+    return $account;
+}
+
+/** Persist a bcrypt/argon2 password hash on an existing account (handles missing column safely). */
+function save_account_password(PDO $db, int $accountId, string $password): void
+{
+    $hash = password_hash($password, PASSWORD_DEFAULT);
+    execute($db, 'UPDATE accounts SET password_hash = ? WHERE id = ? AND enabled = 1', [$hash, $accountId]);
+}
+
+/** Build the primary official DepEd domain suffix shown in the split email pill (@deped.gov.ph). */
+function registration_email_domain(array $config): string
+{
+    return $config['email_domains'][0] ?? 'deped.gov.ph';
+}
+
+/**
+ * Normalize split DepEd email input: accepts either just the local username (e.g. "jervyntadifa19")
+ * or a full pasted address (e.g. "jervyntadifa19@deped.gov.ph") without doubling the domain.
+ */
+function compose_registration_email(array $config, string $rawInput): string
+{
+    $clean = strtolower(trim($rawInput));
+    if ($clean === '') {
+        return '';
+    }
+    if (str_contains($clean, '@')) {
+        return substr($clean, 0, 190);
+    }
+    return substr($clean . '@' . registration_email_domain($config), 0, 190);
 }

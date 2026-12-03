@@ -25,7 +25,7 @@ session_start([
 ]);
 
 $app = dirname(__DIR__) . '/app';
-foreach (['Database', 'security', 'records', 'clinical', 'auth', 'scans', 'ui'] as $module) {
+foreach (['Database', 'security', 'records', 'clinical', 'clinical_policy', 'clinical_flags', 'consultations', 'auth', 'scans', 'ui'] as $module) {
     require $app . '/' . $module . '.php';
 }
 $config = require $app . '/config.php';
@@ -68,8 +68,9 @@ if (!$user) {
     exit;
 }
 
-$clinic = is_clinic($user);
-$ownId = $user['role'] === 'personnel' ? (int)$user['employee_id'] : null;
+$workspaceMode = active_workspace($user);
+$clinic = $workspaceMode === 'staff' && is_clinic($user);
+$ownId = $workspaceMode === 'employee' ? (int)$user['employee_id'] : null;
 $page = query('page', home_page($user));
 $id = max(0, (int)query('id'));
 $year = view_year();
@@ -80,13 +81,16 @@ if ($action !== '') {
     require $app . '/actions.php';
 }
 
-// Server-side page allowlist per role: ICT is restricted to the user directory ('accounts').
-$available = match ($user['role']) {
-    'personnel' => ['health', 'profile', 'reports', 'report', 'intake', 'source', 'print_result'],
-    'ict' => ['accounts'],
-    default => ['clinic', 'ape', 'profile', 'reports', 'report', 'review', 'intake', 'source', 'employees',
-        'visits', 'visit', 'visit_new', 'summary', 'print_result', 'print_visit', 'print_register'],
-};
+// Server-side page allowlist per active workspace: ICT staff view has zero clinical access.
+if ($workspaceMode === 'employee') {
+    $available = ['welcome', 'health', 'profile', 'reports', 'report', 'intake', 'source', 'print_result', 'consults', 'consult', 'checkin', 'security'];
+} elseif ($user['role'] === 'ict') {
+    $available = ['welcome', 'accounts', 'security'];
+} else {
+    $available = ['welcome', 'clinic', 'ape', 'profile', 'chart', 'reports', 'report', 'review', 'intake', 'source', 'employees',
+        'visits', 'visit', 'visit_new', 'summary', 'print_result', 'print_visit', 'print_register', 'consults', 'consult', 'security',
+        'export_ape', 'export_summary', 'export_consults'];
+}
 if (!in_array($page, $available, true)) {
     problem(403, 'This page is unavailable in your workspace.');
 }
@@ -109,12 +113,30 @@ if (in_array($page, ['report', 'review', 'source', 'print_result'], true)) {
     if ($page === 'review' && $report['review_status'] !== 'needs_review') {
         redirect('report', ['id' => $id]);
     }
-    if ($page === 'print_result' && $report['review_status'] !== 'reviewed') {
+    if ($page === 'print_result' && ($report['review_status'] !== 'reviewed' || $report['document_type'] !== 'laboratory')) {
         problem(404, 'The print copy will be available after clinic approval.');
     }
     if ($page === 'review' && $old && $old['form'] === 'report' && $old['id'] === $id
         && $old['revision'] === (int)$report['edit_version']) {
         $report = array_replace($report, $old['data']);
+    }
+}
+if ($page === 'chart') {
+    $employee = employee_by_id($db, $id);
+    if (!$employee) {
+        problem(404, 'That employee could not be found.');
+    }
+    $section = query('section') === 'treatment' ? 'treatment' : 'laboratory';
+    if ($section === 'laboratory') {
+        $resultFrom = query('from');
+        $resultTo = query('to');
+        $readings = chart_readings($db, $id, $search, $resultFrom, $resultTo);
+        $pendingReports = report_list($db, '', 'needs_review', $id);
+        $attachments = rows($db, "SELECT * FROM reports WHERE employee_id = ? AND document_type <> 'laboratory'
+            AND review_status = 'reviewed' ORDER BY report_date DESC, id DESC", [$id]);
+    } else {
+        $visits = rows($db, 'SELECT id, visit_date, reason, treatment, followup_date, disposition
+            FROM visits WHERE employee_id = ? ORDER BY visit_date DESC, id DESC', [$id]);
     }
 }
 if (in_array($page, ['health', 'profile'], true)) {
@@ -125,7 +147,7 @@ if (in_array($page, ['health', 'profile'], true)) {
     $profile = row($db, 'SELECT * FROM ape_profiles WHERE employee_id = ? AND ape_year = ?', [$employee['id'], $year]) ?? [];
     $labCounts = row($db, "SELECT COUNT(*) AS received,
         SUM(CASE WHEN review_status = 'reviewed' THEN 1 ELSE 0 END) AS approved
-        FROM reports WHERE employee_id = ? AND ape_year = ?", [$employee['id'], $year]);
+        FROM reports WHERE employee_id = ? AND ape_year = ? AND document_type = 'laboratory'", [$employee['id'], $year]);
     if ($page === 'profile' && $clinic) {
         $recentReports = array_slice(report_list($db, '', 'all', (int)$employee['id']), 0, 4);
         $recentVisits = rows($db, 'SELECT id, visit_date, reason FROM visits WHERE employee_id = ?
@@ -134,10 +156,14 @@ if (in_array($page, ['health', 'profile'], true)) {
     if ($page === 'health') {
         $reports = report_list($db, '', 'all', (int)$employee['id']);
         $datedReports = rows($db, "SELECT id, report_no, report_date FROM reports WHERE employee_id = ?
-            AND review_status = 'reviewed' AND report_date IS NOT NULL ORDER BY report_date DESC, id DESC LIMIT 2", [(int)$employee['id']]);
+            AND review_status = 'reviewed' AND document_type = 'laboratory' AND report_date IS NOT NULL
+            ORDER BY report_date DESC, id DESC LIMIT 2", [(int)$employee['id']]);
         $trends = lab_trends($db, (int)$employee['id']);
-        $lastVisit = row($db, 'SELECT visit_date, share_guidance, followup_date FROM visits
+        $lastVisit = row($db, 'SELECT visit_date, reason, share_guidance, followup_date FROM visits
             WHERE employee_id = ? ORDER BY visit_date DESC, id DESC LIMIT 1', [$employee['id']]);
+        $visitHistory = rows($db, 'SELECT id, visit_date, reason, share_guidance, followup_date, systolic, diastolic, pulse, respiration, temperature, spo2, bmi
+            FROM visits WHERE employee_id = ?
+            ORDER BY visit_date DESC, id DESC LIMIT 120', [$employee['id']]);
         $bp = rows($db, 'SELECT visit_date, systolic, diastolic FROM visits WHERE employee_id = ?
             AND systolic IS NOT NULL AND diastolic IS NOT NULL ORDER BY visit_date DESC, id DESC LIMIT 15', [$employee['id']]);
         $priorBp = null;
@@ -147,17 +173,208 @@ if (in_array($page, ['health', 'profile'], true)) {
                 break;
             }
         }
+        // Fetch latest clinic-approved reading per normalized lab test for the My health summary cards.
+        $latestLabByKey = [];
+        $approvedRows = rows($db, "SELECT r.id, r.report_date, t.test_name, t.result_value, t.unit
+            FROM reports r JOIN report_results t ON t.report_id = r.id
+            WHERE r.employee_id = ? AND r.review_status = 'reviewed'
+            ORDER BY (r.report_date IS NULL) ASC, r.report_date DESC, r.id DESC, t.row_order LIMIT 200", [(int)$employee['id']]);
+        foreach ($approvedRows as $labRow) {
+            $k = lab_test_key($labRow['test_name']);
+            if (!isset($latestLabByKey[$k])) {
+                $latestLabByKey[$k] = $labRow;
+            }
+        }
+        // Shared server-side traceable findings + active consultations map for "Check in with the clinic" actions.
+        $latestFindings = employee_latest_findings($db, $employee);
+        $openConsultByFinding = employee_open_consultations_by_finding($db, (int)$employee['id']);
+        $myConsultations = employee_consultations($db, (int)$employee['id']);
+    }
+}
+if ($page === 'report' && $report) {
+    $reportEmployee = employee_by_id($db, (int)$report['employee_id']) ?: ['id' => (int)$report['employee_id'], 'sex' => ''];
+    $reportFindings = [];
+    if ($report['review_status'] === 'reviewed' && $report['document_type'] === 'laboratory') {
+        foreach ($report['results'] as $rRow) {
+            $ev = evaluate_lab_result_row($rRow, $report, $reportEmployee);
+            if ($ev) {
+                $reportFindings[(int)$rRow['row_order']] = $ev;
+            }
+        }
+    }
+    $openConsultByFinding = $ownId !== null ? employee_open_consultations_by_finding($db, $ownId) : [];
+}
+if ($page === 'checkin') {
+    $employee = employee_by_id($db, (int)$ownId);
+    if (!$employee) {
+        problem(404, 'The account needs to be linked to an employee record.');
+    }
+    $sourceKind = query('kind');
+    $sourceRecordId = max(0, (int)query('source_id'));
+    $sourceItemKey = query('item');
+    $finding = find_traceable_finding($db, $employee, $sourceKind, $sourceRecordId, $sourceItemKey);
+    if (!$finding || !$finding['check_in_eligible']) {
+        problem(404, 'That clinical finding is unavailable for check-in or does not belong to your record.');
+    }
+    $existingConsult = existing_open_consultation_for_finding($db, (int)$employee['id'], $sourceKind, $sourceRecordId, $sourceItemKey);
+    if ($existingConsult) {
+        flash('You already have an active consultation for this finding. Continue your conversation here.');
+        redirect('consult', ['id' => $existingConsult['id']]);
+    }
+    $checkinSymptoms = checkin_symptoms_for_finding($finding);
+    $urgentPolicy = checkin_urgent_policy();
+    // Fresh idempotency key per check-in form render (preserved on validation retry so double-submits deduplicate).
+    $checkinIdemKey = ($old['form'] ?? '') === 'checkin' && !empty($old['data']['idempotency_key'])
+        ? (string)$old['data']['idempotency_key']
+        : 'chk_' . bin2hex(random_bytes(16));
+}
+if ($page === 'consults') {
+    if ($clinic) {
+        $consultFilter = in_array(query('status', 'active'), ['active', 'mine', 'urgent', 'escalated', 'waiting', 'resolved'], true)
+            ? query('status', 'active') : 'active';
+        $consultQueue = clinic_consultation_queue($db, $user, $consultFilter);
+        $consultCounts = clinic_consultation_counts($db, $user);
+    } else {
+        $myConsultations = employee_consultations($db, (int)$ownId);
+    }
+}
+if ($page === 'consult') {
+    $consult = consultation_by_id($db, $id, $clinic);
+    if (!$consult) {
+        problem(404, 'That consultation could not be found.');
+    }
+    if (!$clinic && (int)$consult['employee_id'] !== (int)$ownId) {
+        problem(404, 'That consultation could not be found.');
+    }
+    $consultEmployee = employee_by_id($db, (int)$consult['employee_id']) ?: [];
+    $consultContext = consultation_context_readings($db, $consult, $consultEmployee);
+    $consultApe = $clinic ? (row($db, 'SELECT * FROM ape_profiles WHERE employee_id = ? ORDER BY ape_year DESC LIMIT 1', [(int)$consult['employee_id']]) ?? []) : [];
+    $consultSelfOwned = $clinic && !empty($user['employee_id']) && (int)$consult['employee_id'] === (int)$user['employee_id'];
+    $urgentPolicy = checkin_urgent_policy();
+}
+if ($page === 'visit_new' && $clinic) {
+    $prefillConsultId = max(0, (int)query('consultation'));
+    $prefillVisit = null;
+    $prefillConsult = null;
+    if ($prefillConsultId > 0) {
+        if ($user['role'] !== 'doctor') {
+            problem(403, 'Only a clinic doctor can initiate an official visit from a consultation.');
+        }
+        $prefillConsult = consultation_by_id($db, $prefillConsultId, true);
+        if (!$prefillConsult) {
+            problem(404, 'That consultation could not be found.');
+        }
+        if (!empty($user['employee_id']) && (int)$prefillConsult['employee_id'] === (int)$user['employee_id']) {
+            problem(403, 'Clinic staff cannot create a linked visit for their own personal consultation.');
+        }
+        if (!empty($prefillConsult['linked_visit_id'])) {
+            flash('An official clinic visit is already linked to this consultation.');
+            redirect('visit', ['id' => (int)$prefillConsult['linked_visit_id']]);
+        }
+        $prefillEmp = employee_by_id($db, (int)$prefillConsult['employee_id']);
+        if ($prefillEmp) {
+            $prefillVisit = consultation_prefill_visit($db, $prefillConsult, $prefillEmp);
+        }
     }
 }
 if (in_array($page, ['reports', 'clinic'], true)) {
-    $status = $page === 'clinic' ? 'needs_review' : query('status', 'all');
-    $reports = report_list($db, $search, $status, $ownId);
+    $rawStatus = $page === 'clinic' ? 'needs_review' : query('status', 'all');
+    $status = in_array($rawStatus, ['all', 'needs_review', 'reviewed'], true) ? $rawStatus : 'all';
+    $selectedDivision = '';
+    $selectedOffice = '';
+    $reportDivisionPills = [];
+    $visibleDivisionGroups = [];
+    $officeSelectorGroups = [];
+    $reportKpis = ['total' => 0, 'pending' => 0, 'reviewed' => 0, 'paper_in' => 0, 'paper_tracked' => 0, 'divisions' => 0];
+
+    if ($page === 'reports' && $clinic) {
+        $qDiv = query('division');
+        $selectedDivision = isset(DEPED_DIVISIONS[$qDiv]) ? $qDiv : '';
+        $selectedOffice = trim(query('office'));
+        if ($selectedOffice !== '') {
+            $selectedDivision = office_division($selectedOffice)['key'];
+        }
+
+        // Load all reports matching search across statuses so KPI strip, status tabs, and division pills stay accurate.
+        $allSearchReports = report_list($db, $search, 'all', null);
+        $officeSelectorGroups = group_reports_by_division($allSearchReports);
+
+        // Build status-filtered division pills (all matching divisions for active status + search).
+        $statusMatchedReports = $status === 'all'
+            ? $allSearchReports
+            : array_values(array_filter($allSearchReports, static fn(array $r): bool => $r['review_status'] === $status));
+        $reportDivisionPills = group_reports_by_division($statusMatchedReports);
+
+        // Compute KPI & status tab counts scoped to active division/office (and search).
+        $scopedAllStatus = array_values(array_filter($allSearchReports, static function (array $r) use ($selectedDivision, $selectedOffice): bool {
+            $div = office_division((string)($r['office'] ?? ''));
+            if ($selectedDivision !== '' && $div['key'] !== $selectedDivision) {
+                return false;
+            }
+            if ($selectedOffice !== '' && $div['office'] !== $selectedOffice) {
+                return false;
+            }
+            return true;
+        }));
+        $scopedDivKeys = [];
+        foreach ($scopedAllStatus as $r) {
+            $reportKpis['total']++;
+            if ($r['review_status'] === 'needs_review') {
+                $reportKpis['pending']++;
+            } else {
+                $reportKpis['reviewed']++;
+            }
+            if (!empty($r['storage_key'])) {
+                $reportKpis['paper_tracked']++;
+                if (!empty($r['paper_received_at'])) {
+                    $reportKpis['paper_in']++;
+                }
+            }
+            $scopedDivKeys[office_division((string)($r['office'] ?? ''))['key']] = true;
+        }
+        $reportKpis['divisions'] = count($scopedDivKeys);
+
+        // Final visible reports & hierarchical Division -> Office groups.
+        $reports = array_values(array_filter($statusMatchedReports, static function (array $r) use ($selectedDivision, $selectedOffice): bool {
+            $div = office_division((string)($r['office'] ?? ''));
+            if ($selectedDivision !== '' && $div['key'] !== $selectedDivision) {
+                return false;
+            }
+            if ($selectedOffice !== '' && $div['office'] !== $selectedOffice) {
+                return false;
+            }
+            return true;
+        }));
+        $visibleDivisionGroups = group_reports_by_division($reports);
+    } else {
+        $reports = report_list($db, $search, $status, $ownId);
+    }
     if ($page === 'clinic') {
+        $consultCounts = clinic_consultation_counts($db, $user);
         [$month, $from, $before] = month_bounds();
         $clinicVisitCounts = rows($db, 'SELECT visit_date, COUNT(*) AS count FROM visits
             WHERE visit_date >= ? AND visit_date < ? GROUP BY visit_date', [$from, $before]);
         $monthVisits = array_sum(array_column($clinicVisitCounts, 'count'));
-        $pendingCount = (int)row($db, "SELECT COUNT(*) AS count FROM reports WHERE review_status = 'needs_review'")['count'];
+        $reportSummary = row($db, "SELECT COUNT(*) AS total,
+            SUM(CASE WHEN review_status = 'needs_review' THEN 1 ELSE 0 END) AS pending,
+            SUM(CASE WHEN review_status = 'reviewed' THEN 1 ELSE 0 END) AS reviewed,
+            SUM(CASE WHEN storage_key IS NOT NULL AND storage_key <> '' AND paper_received_at IS NOT NULL THEN 1 ELSE 0 END) AS paper_in,
+            SUM(CASE WHEN storage_key IS NOT NULL AND storage_key <> '' THEN 1 ELSE 0 END) AS paper_tracked
+            FROM reports");
+        $pendingCount = (int)($reportSummary['pending'] ?? 0);
+        $reviewedCount = (int)($reportSummary['reviewed'] ?? 0);
+        $totalReportsClinic = (int)($reportSummary['total'] ?? 0);
+        $paperInClinic = (int)($reportSummary['paper_in'] ?? 0);
+        $paperTrackedClinic = (int)($reportSummary['paper_tracked'] ?? 0);
+        // Monthly report & visit totals across the trailing 12 months anchored at the selected month for the capsule bar chart.
+        $trendAnchor = new DateTimeImmutable($from);
+        $trendStart = $trendAnchor->modify('-11 months')->format('Y-m-01');
+        $monthlyReportCounts = rows($db, "SELECT DATE_FORMAT(COALESCE(report_date, DATE(created_at)), '%Y-%m') AS ym, COUNT(*) AS count
+            FROM reports WHERE COALESCE(report_date, DATE(created_at)) >= ? AND COALESCE(report_date, DATE(created_at)) < ?
+            GROUP BY ym ORDER BY ym", [$trendStart, $before]);
+        $monthlyVisitCounts = rows($db, "SELECT DATE_FORMAT(visit_date, '%Y-%m') AS ym, COUNT(*) AS count
+            FROM visits WHERE visit_date >= ? AND visit_date < ?
+            GROUP BY ym ORDER BY ym", [$trendStart, $before]);
         $apeRoster = ape_list($db, $year, '');
         $assessed = count(array_filter($apeRoster, static fn(array $employee) => $employee['assessed_at'] !== null));
     }
@@ -187,11 +404,111 @@ if ($page === 'employees') {
 }
 if ($page === 'accounts') {
     $term = '%' . $search . '%';
-    $accounts = rows($db, 'SELECT display_name, email, role, enabled FROM accounts
-        WHERE display_name LIKE ? OR email LIKE ? ORDER BY display_name LIMIT 100', [$term, $term]);
+    $accounts = rows($db, 'SELECT a.id, a.display_name, a.email, a.role, a.enabled, a.employee_id, e.employee_no, e.office
+        FROM accounts a LEFT JOIN employees e ON e.id = a.employee_id
+        WHERE a.display_name LIKE ? OR a.email LIKE ? OR COALESCE(e.employee_no, \'\') LIKE ?
+        ORDER BY a.display_name LIMIT 100', [$term, $term, $term]);
+    $employeeChoices = employee_choices($db);
+    $allLinkedMap = [];
+    foreach (rows($db, 'SELECT id, employee_id FROM accounts WHERE employee_id IS NOT NULL') as $lk) {
+        $allLinkedMap[(int)$lk['employee_id']] = (int)$lk['id'];
+    }
 }
 if (($page === 'intake' && $clinic) || $page === 'visit_new') {
     $employees = employee_choices($db);
+}
+// --- Clinic-only CSV Exports (strictly blocked for Personnel & ICT by $available above) ---
+if ($page === 'export_ape' && $clinic) {
+    $roster = ape_list($db, $year, $search);
+    record_event($db, (int)$user['id'], 'export', $year, 'csv_ape_roster');
+    $csvRows = [];
+    foreach ($roster as $item) {
+        $csvRows[] = [
+            $item['employee_no'],
+            $item['full_name'],
+            $item['office'],
+            (string)$year,
+            $item['profile_received_at'] !== null ? 'Received' : 'Awaiting profile',
+            (string)(int)$item['labs_received'],
+            (string)(int)$item['labs_approved'],
+            $item['assessed_at'] !== null ? 'Assessed' : 'Awaiting assessment',
+        ];
+    }
+    deliver_csv("deped_ro1_ape_roster_{$year}.csv", [
+        'Employee ID', 'Full Name', 'Office', 'APE Year', 'Health Profile', 'Labs Uploaded', 'Labs Approved', 'Clinical Assessment',
+    ], $csvRows);
+}
+if ($page === 'export_summary' && $clinic) {
+    $roster = ape_list($db, $year, '');
+    [$month, $from, $before] = month_bounds();
+    $monthVisitsList = visit_list($db, $from, $before, '');
+    record_event($db, (int)$user['id'], 'export', $year, 'csv_clinic_summary');
+    $officeTotals = [];
+    foreach ($roster as $item) {
+        $office = $item['office'];
+        $officeTotals[$office] ??= ['roster' => 0, 'profiles' => 0, 'labs' => 0, 'assessed' => 0];
+        $officeTotals[$office]['roster']++;
+        $officeTotals[$office]['profiles'] += $item['profile_received_at'] !== null ? 1 : 0;
+        $officeTotals[$office]['labs'] += (int)$item['labs_received'] > 0 ? 1 : 0;
+        $officeTotals[$office]['assessed'] += $item['assessed_at'] !== null ? 1 : 0;
+    }
+    $csvRows = [];
+    foreach ($officeTotals as $office => $tot) {
+        $pct = $tot['roster'] > 0 ? (int)round(100 * $tot['assessed'] / $tot['roster']) : 0;
+        $csvRows[] = [
+            'APE Office Summary (' . $year . ')',
+            $office,
+            (string)$tot['roster'],
+            (string)$tot['profiles'],
+            (string)$tot['labs'],
+            (string)$tot['assessed'],
+            $pct . '%',
+        ];
+    }
+    $services = [];
+    foreach ($monthVisitsList as $v) {
+        $services[$v['reason']] = ($services[$v['reason']] ?? 0) + 1;
+    }
+    arsort($services);
+    foreach ($services as $reason => $cnt) {
+        $csvRows[] = [
+            'Monthly Clinic Service (' . $month . ')',
+            $reason,
+            (string)$cnt,
+            '', '', '', '',
+        ];
+    }
+    deliver_csv("deped_ro1_clinic_summary_{$year}_{$month}.csv", [
+        'Section', 'Office / Service', 'Personnel / Visits', 'Profiles Received', 'Labs Received', 'Assessed', 'Completion %',
+    ], $csvRows);
+}
+if ($page === 'export_consults' && $clinic) {
+    $cFilter = in_array(query('status', 'active'), ['active', 'mine', 'urgent', 'escalated', 'waiting', 'resolved'], true)
+        ? query('status', 'active') : 'active';
+    $queue = clinic_consultation_queue($db, $user, $cFilter);
+    record_event($db, (int)$user['id'], 'export', 0, 'csv_consultations');
+    $csvRows = [];
+    foreach ($queue as $item) {
+        $csvRows[] = [
+            '#' . $item['id'],
+            $item['employee_no'],
+            $item['full_name'],
+            $item['office'],
+            $item['trigger_metric'],
+            trim($item['trigger_value'] . ' ' . $item['trigger_unit']),
+            $item['trigger_range'],
+            $item['trigger_measured_at'] ?: 'Missing',
+            CONSULT_PRIORITY_LABELS[$item['priority']] ?? $item['priority'],
+            !empty($item['red_flag_triggered']) ? 'Yes' : 'No',
+            CONSULT_STATUS_LABELS[$item['status']] ?? $item['status'],
+            $item['assigned_role'] === 'doctor' ? 'Doctor' : 'Nurse',
+            $item['last_activity_at'],
+        ];
+    }
+    deliver_csv("deped_ro1_consultations_{$cFilter}.csv", [
+        'Case', 'Employee ID', 'Employee', 'Office', 'Finding', 'Value', 'Reference Range',
+        'Measured Date', 'Priority', 'Red-Flag', 'Status', 'Assigned', 'Last Activity',
+    ], $csvRows);
 }
 if (str_starts_with($page, 'print_')) {
     require $app . '/screens/print.php';

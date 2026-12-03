@@ -156,12 +156,12 @@ function ape_list(PDO $db, int $year, string $search): array
         FROM employees e LEFT JOIN ape_profiles p ON p.employee_id = e.id AND p.ape_year = ?
         LEFT JOIN (SELECT employee_id, COUNT(*) AS received,
                    SUM(CASE WHEN review_status = 'reviewed' THEN 1 ELSE 0 END) AS approved
-                   FROM reports WHERE ape_year = ? GROUP BY employee_id) l ON l.employee_id = e.id
+                   FROM reports WHERE ape_year = ? AND document_type = 'laboratory' GROUP BY employee_id) l ON l.employee_id = e.id
         WHERE e.active = 1 AND (e.full_name LIKE ? OR e.office LIKE ? OR e.employee_no LIKE ?)
         ORDER BY e.office, e.full_name, e.id", [$year, $year, $pattern, $pattern, $pattern]);
 }
 
-function save_visit(PDO $db, array $employee, array $account): int
+function save_visit(PDO $db, array $employee, array $account, ?int $consultationId = null): int
 {
     $visitDate = date_field('visit_date', true);
     $age = $employee['birth_date'] && $employee['birth_date'] <= $visitDate
@@ -183,6 +183,7 @@ function save_visit(PDO $db, array $employee, array $account): int
         'temperature' => number_field('temperature', 999),
         'spo2' => number_field('spo2', 100, true),
         'bmi' => number_field('bmi', 999),
+        'consultation_id' => $consultationId ?: null,
         'created_by' => $account['id'],
         'provider_name' => $account['display_name'],
         'provider_role' => $account['role'],
@@ -201,12 +202,47 @@ function save_visit(PDO $db, array $employee, array $account): int
 
     $db->beginTransaction();
     try {
+        if ($consultationId) {
+            if ($account['role'] !== 'doctor') {
+                throw new DomainException('Only a clinic doctor can link an official visit to a consultation.');
+            }
+            $lockedConsult = row($db, 'SELECT * FROM consultations WHERE id = ? FOR UPDATE', [$consultationId]);
+            if (!$lockedConsult || (int)$lockedConsult['employee_id'] !== (int)$employee['id']) {
+                throw new DomainException('The linked consultation does not match this employee.');
+            }
+            if (!empty($account['employee_id']) && (int)$lockedConsult['employee_id'] === (int)$account['employee_id']) {
+                throw new DomainException('Clinic staff cannot link an official visit to their own personal consultation.');
+            }
+            // Idempotent protection against repeated or concurrent submissions: never create a second linked visit!
+            if (!empty($lockedConsult['linked_visit_id'])) {
+                $existingVisitId = (int)$lockedConsult['linked_visit_id'];
+                $db->commit();
+                return $existingVisitId;
+            }
+        }
         $questions = implode(', ', array_fill(0, count($data), '?'));
         execute($db, 'INSERT INTO visits (' . implode(', ', array_keys($data)) . ") VALUES ({$questions})", array_values($data));
         $id = (int)$db->lastInsertId();
         record_event($db, (int)$account['id'], 'visit', $id, 'recorded');
+        if ($consultationId) {
+            $now = date('Y-m-d H:i:s');
+            execute($db, "UPDATE consultations SET linked_visit_id = ?, status = 'resolved', assigned_role = 'doctor',
+                assigned_account_id = ?, resolved_at = COALESCE(resolved_at, ?), last_activity_at = ?
+                WHERE id = ? AND linked_visit_id IS NULL", [$id, (int)$account['id'], $now, $now, $consultationId]);
+            record_event($db, (int)$account['id'], 'consultation', $consultationId, 'visit_linked');
+        }
         $db->commit();
         return $id;
+    } catch (PDOException $error) {
+        $db->rollBack();
+        // Handle concurrent UNIQUE(consultation_id) race cleanly by returning the already-linked visit.
+        if ($consultationId && $error->getCode() === '23000') {
+            $existing = row($db, 'SELECT linked_visit_id FROM consultations WHERE id = ?', [$consultationId]);
+            if ($existing && !empty($existing['linked_visit_id'])) {
+                return (int)$existing['linked_visit_id'];
+            }
+        }
+        throw $error;
     } catch (Throwable $error) {
         $db->rollBack();
         throw $error;
@@ -236,4 +272,42 @@ function month_bounds(): array
     }
     $start = new DateTimeImmutable($month . '-01');
     return [$month, $start->format('Y-m-d'), $start->modify('+1 month')->format('Y-m-d')];
+}
+
+/**
+ * Neutralize spreadsheet formula-injection prefixes (=, +, -, @, tab, CR) on untrusted strings
+ * while keeping pure signed numeric values intact.
+ */
+function csv_safe_cell(mixed $value): string
+{
+    $s = (string)($value ?? '');
+    if ($s === '') {
+        return '';
+    }
+    $first = $s[0];
+    if (in_array($first, ['=', '+', '-', '@', "\t", "\r"], true) && !preg_match('/\A-?\d+(?:\.\d+)?\z/', $s)) {
+        return "'" . $s;
+    }
+    return $s;
+}
+
+/** Stream a UTF-8 Excel-friendly CSV download with strict formula-injection protection. */
+function deliver_csv(string $filename, array $headers, array $rows): never
+{
+    $safeName = preg_replace('/[^a-zA-Z0-9._-]/', '_', $filename) ?: 'export.csv';
+    header('Content-Type: text/csv; charset=UTF-8');
+    header('Content-Disposition: attachment; filename="' . $safeName . '"');
+    header('X-Content-Type-Options: nosniff');
+    header('Cache-Control: no-store');
+    $out = fopen('php://output', 'wb');
+    if ($out === false) {
+        exit;
+    }
+    fwrite($out, "\xEF\xBB\xBF");
+    fputcsv($out, array_map('csv_safe_cell', $headers));
+    foreach ($rows as $row) {
+        fputcsv($out, array_map('csv_safe_cell', $row));
+    }
+    fclose($out);
+    exit;
 }

@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS accounts (
   display_name VARCHAR(120) NOT NULL,
   role ENUM('personnel','nurse','doctor','ict') NOT NULL,
   employee_id INT UNSIGNED NULL UNIQUE,
+  password_hash VARCHAR(255) NULL DEFAULT NULL,
   enabled TINYINT NOT NULL DEFAULT 1,
   FOREIGN KEY (employee_id) REFERENCES employees (id)
 ) ENGINE=InnoDB;
@@ -67,6 +68,8 @@ CREATE TABLE IF NOT EXISTS reports (
   report_no VARCHAR(60) NULL,
   report_date DATE NULL,
   laboratory VARCHAR(120) NOT NULL DEFAULT '',
+  document_type VARCHAR(16) NOT NULL DEFAULT 'laboratory',
+  document_check VARCHAR(20) NOT NULL DEFAULT 'manual_review',
   review_status ENUM('needs_review','reviewed') NOT NULL DEFAULT 'needs_review',
   storage_key VARCHAR(60) NULL,
   source_mime VARCHAR(32) NULL,
@@ -91,7 +94,8 @@ CREATE TABLE IF NOT EXISTS reports (
   FOREIGN KEY (received_by) REFERENCES accounts (id),
   UNIQUE (employee_id, source_hash),
   INDEX reports_employee_year (employee_id, ape_year),
-  INDEX reports_by_status (review_status, report_date)
+  INDEX reports_by_status (review_status, report_date),
+  INDEX reports_chart (employee_id, review_status, document_type, report_date)
 ) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS report_results (
@@ -100,6 +104,10 @@ CREATE TABLE IF NOT EXISTS report_results (
   test_name VARCHAR(120) NOT NULL,
   result_value VARCHAR(200) NOT NULL,
   unit VARCHAR(40) NOT NULL DEFAULT '',
+  panel VARCHAR(40) NOT NULL DEFAULT '',
+  reference_range VARCHAR(200) NOT NULL DEFAULT '',
+  remark VARCHAR(200) NOT NULL DEFAULT '',
+  review_reasons TEXT NULL,
   PRIMARY KEY (report_id, row_order),
   FOREIGN KEY (report_id) REFERENCES reports (id) ON DELETE CASCADE,
   INDEX result_test (test_name)
@@ -131,6 +139,7 @@ CREATE TABLE IF NOT EXISTS visits (
   temperature DECIMAL(5,2) NULL,
   spo2 SMALLINT NULL,
   bmi DECIMAL(5,2) NULL,
+  consultation_id INT UNSIGNED NULL UNIQUE,
   created_by INT UNSIGNED NOT NULL,
   provider_name VARCHAR(120) NOT NULL,
   provider_role VARCHAR(20) NOT NULL,
@@ -141,6 +150,60 @@ CREATE TABLE IF NOT EXISTS visits (
   FOREIGN KEY (created_by) REFERENCES accounts (id),
   INDEX visits_employee_date (employee_id, visit_date),
   INDEX visits_by_date (visit_date)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS consultations (
+  id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  employee_id INT UNSIGNED NOT NULL,
+  idempotency_key VARCHAR(64) NOT NULL UNIQUE,
+  source_kind ENUM('lab_result','visit_bp','visit_bmi','general') NOT NULL DEFAULT 'lab_result',
+  source_record_id INT UNSIGNED NULL,
+  source_item_key VARCHAR(40) NOT NULL DEFAULT '',
+  trigger_metric VARCHAR(120) NOT NULL,
+  trigger_value VARCHAR(80) NOT NULL,
+  trigger_unit VARCHAR(40) NOT NULL DEFAULT '',
+  trigger_measured_at DATE NULL,
+  trigger_range VARCHAR(200) NOT NULL DEFAULT '',
+  trigger_printed_flag VARCHAR(60) NOT NULL DEFAULT '',
+  trigger_comparison VARCHAR(32) NOT NULL DEFAULT '',
+  trigger_rule_version VARCHAR(80) NOT NULL DEFAULT '',
+  priority ENUM('routine','elevated','urgent') NOT NULL DEFAULT 'routine',
+  status ENUM('open','waiting_employee','escalated_doctor','resolved') NOT NULL DEFAULT 'open',
+  assigned_role ENUM('nurse','doctor') NOT NULL DEFAULT 'nurse',
+  assigned_account_id INT UNSIGNED NULL,
+  symptoms_state ENUM('unanswered','none','reported') NOT NULL DEFAULT 'unanswered',
+  symptoms_json TEXT NULL,
+  red_flag_triggered TINYINT NOT NULL DEFAULT 0,
+  mood_state ENUM('unanswered','none','reported') NOT NULL DEFAULT 'unanswered',
+  mood_json TEXT NULL,
+  sleep_hours VARCHAR(32) NOT NULL DEFAULT '',
+  med_adherence VARCHAR(40) NOT NULL DEFAULT '',
+  employee_note VARCHAR(1500) NOT NULL DEFAULT '',
+  linked_visit_id INT UNSIGNED NULL UNIQUE,
+  followup_date DATE NULL,
+  last_activity_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  resolved_at DATETIME NULL,
+  FOREIGN KEY (employee_id) REFERENCES employees (id),
+  FOREIGN KEY (assigned_account_id) REFERENCES accounts (id),
+  FOREIGN KEY (linked_visit_id) REFERENCES visits (id),
+  INDEX consult_emp_status (employee_id, status, last_activity_at),
+  INDEX consult_queue (status, priority, last_activity_at),
+  INDEX consult_source (employee_id, source_kind, source_record_id, source_item_key)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS consultation_messages (
+  id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  consultation_id INT UNSIGNED NOT NULL,
+  sender_account_id INT UNSIGNED NOT NULL,
+  sender_role VARCHAR(20) NOT NULL,
+  body VARCHAR(2000) NOT NULL,
+  is_internal_note TINYINT NOT NULL DEFAULT 0,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (consultation_id) REFERENCES consultations (id) ON DELETE CASCADE,
+  FOREIGN KEY (sender_account_id) REFERENCES accounts (id),
+  INDEX cmsg_thread (consultation_id, is_internal_note, id)
 ) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS record_events (

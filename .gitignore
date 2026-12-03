@@ -1,3 +1,11 @@
 /app/config.local.php
+/evaluation/pilot/
 __pycache__/
 *.pyc
+.pytest_cache/
+.env
+*.log
+*.bak
+*.cookies
+.DS_Store
+Thumbs.db

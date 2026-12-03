@@ -1,6 +1,11 @@
 <?php if ($page === 'ape'): ?>
-    <div class="page-heading"><div><h1>Annual physical exams</h1>
-        <p>Track health profiles, lab results, and clinical assessments for <?= $year ?>.</p></div></div>
+    <div class="page-heading">
+        <div><h1>Annual physical exams</h1>
+            <p>Track health profiles, lab results, and clinical assessments for <?= $year ?>.</p></div>
+        <div class="actions">
+            <a class="button secondary" href="<?= h(url('export_ape', ['year' => $year, 'q' => $search])) ?>"><?php ui_icon('download'); ?><span>Export CSV</span></a>
+        </div>
+    </div>
     <section class="card">
         <form method="get" class="directory-search search-bar">
             <input type="hidden" name="page" value="ape">
@@ -30,7 +35,7 @@
             <?php foreach ($employees as $entry): ?>
                 <tr><td><strong><?= h($entry['full_name']) ?></strong><small><?= h($entry['employee_no']) ?></small></td>
                     <td><?= h($entry['office']) ?></td>
-                    <td><a class="table-link" href="<?= h(url('profile', ['id' => $entry['id']])) ?>">APE profile</a></td></tr>
+                    <td><a class="table-link" href="<?= h(url('profile', ['id' => $entry['id']])) ?>">Open chart</a></td></tr>
             <?php endforeach; ?>
             <?php if (!$employees): ?><tr><td class="empty" colspan="3">No employees found.</td></tr><?php endif; ?>
             </tbody></table></div>
@@ -48,9 +53,10 @@
         </section>
     </div>
 <?php else: ?>
-    <a class="text-link" href="<?= h(url($clinic ? 'ape' : 'health', ['year' => $year])) ?>">← <?= $clinic ? 'Annual physical exams' : 'My health' ?></a>
+    <?php if ($clinic): $section = 'history'; require __DIR__ . '/chart-heading.php'; ?>
+    <?php else: ?><a class="text-link" href="<?= h(url('health', ['year' => $year])) ?>">← My health</a><?php endif; ?>
     <div class="page-heading">
-        <div><h1>APE health profile</h1><p><?= h($employee['full_name']) ?> · <?= h($employee['employee_no']) ?> · <?= h($employee['office']) ?></p></div>
+        <?php if (!$clinic): ?><div><h1>APE health profile</h1><p><?= h($employee['full_name']) ?> · <?= h($employee['employee_no']) ?> · <?= h($employee['office']) ?></p></div><?php endif; ?>
         <form method="get" class="inline-form">
             <input type="hidden" name="page" value="profile"><input type="hidden" name="id" value="<?= h($employee['id']) ?>">
             <label>APE year<input type="number" name="year" min="1900" max="2099" value="<?= $year ?>"></label>
@@ -88,7 +94,7 @@
                     <div><dt>Lab results</dt><dd><?php checkpoint((int)$labCounts['received'] > 0, (int)$labCounts['received'] . ' received', 'Awaiting labs'); ?></dd></div>
                     <div><dt>Clinician</dt><dd><?php checkpoint(!empty($profile['assessed_at']), 'Assessed', 'Awaiting assessment'); ?></dd></div>
                 </dl>
-                <?php button('intake', 'Upload lab report', ['employee' => $employee['id'], 'year' => $year]); ?>
+                <?php if (!$clinic) button('intake', 'Upload report', ['employee' => $employee['id'], 'year' => $year]); ?>
             </section>
             <?php if ($clinic): ?>
                 <section class="card panel">
