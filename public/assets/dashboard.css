@@ -2754,6 +2754,23 @@ a.sp-chip:hover {
   letter-spacing: .015em;
 }
 
+.sp-card-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  color: rgba(255, 255, 255, 0.88);
+  font-size: .68rem;
+  font-weight: 700;
+  margin-right: auto;
+}
+
+.sp-card.is-porcelain .sp-card-badge {
+  background: #efede6;
+  color: #464b56;
+}
+
 .sp-card-body {
   display: grid;
   gap: 5px;
@@ -2895,56 +2912,180 @@ a.sp-chip:hover {
 }
 
 @media (max-width: 780px) {
-  /* Native mobile health-app hierarchy: Identity + CTAs -> Findings/Plan -> Vitals -> Interactive Body Map */
+  /* Redesigned Mobile Health Hero (Obsidian Greeting + 3-Stat Strip) + 2x2 Diagnostic Quick-Launch Grid */
   .sp-mobile-top {
     display: grid;
     gap: 12px;
-    padding: 15px 15px 14px;
-    border-radius: 24px;
-    background: #f5f4f0;
-    border: 1px solid rgba(255, 255, 255, 0.88);
-    box-shadow: 0 12px 28px rgba(34, 32, 26, 0.06), inset 0 1px 0 #ffffff;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
   }
-  .sp-mobile-id-row {
+  .sp-mhero {
+    display: grid;
+    gap: 14px;
+    padding: 16px;
+    border-radius: 24px;
+    background: linear-gradient(155deg, #252930 0%, #171a20 100%);
+    color: #ffffff;
+    box-shadow: 0 16px 34px rgba(18, 22, 30, 0.18);
+  }
+  .sp-mhero-row {
     display: flex;
     align-items: center;
     gap: 12px;
   }
-  .sp-mobile-name {
-    margin: 0;
-    font-size: 1.14rem;
-    font-weight: 780;
-    letter-spacing: -.032em;
-    line-height: 1.15;
-    color: #1c1f24;
+  .sp-mhero-av {
+    position: relative;
+    flex: none;
   }
-  .sp-chip.is-ape {
+  .sp-mhero-av .sp-avatar {
+    width: 48px;
+    height: 48px;
+    border-radius: 16px;
     background: #f2dc64;
-    color: #1c1f24;
+    color: #181b21;
+    font-size: 1rem;
+    font-weight: 820;
+    box-shadow: 0 4px 12px rgba(242, 220, 100, 0.25);
   }
-  .sp-mobile-cta-row {
+  .sp-mhero-av .sp-avatar-dot {
+    border-color: #1c2026;
+  }
+  .sp-mhero-copy {
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+  .sp-mhero-greet {
+    margin: 0;
+    font-size: 1.06rem;
+    font-weight: 800;
+    letter-spacing: -.025em;
+    color: #ffffff;
+    line-height: 1.15;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .sp-mhero-office {
+    margin: 3px 0 0;
+    font-size: .74rem;
+    color: rgba(255, 255, 255, 0.66);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .sp-mhero-ape {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    justify-items: center;
+    padding: 6px 10px;
+    border-radius: 14px;
+    background: rgba(242, 220, 100, 0.14);
+    border: 1px solid rgba(242, 220, 100, 0.34);
+    color: #f2dc64;
+    text-decoration: none;
+    line-height: 1.05;
+    flex: none;
+  }
+  .sp-mhero-ape span {
+    font-size: .6rem;
+    font-weight: 760;
+    letter-spacing: .06em;
+    opacity: .84;
+  }
+  .sp-mhero-ape strong {
+    font-size: .88rem;
+    font-weight: 820;
+  }
+  .sp-mhero-stats {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 8px;
   }
-  .sp-mcta {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-height: 40px;
-    padding: 0 14px;
-    border-radius: 14px;
-    background: #ffffff;
-    border: 1px solid #e5e2da;
-    color: #232629;
-    font-size: .82rem;
-    font-weight: 700;
-    transition: background .15s ease, color .15s ease;
-  }
-  .sp-mcta.is-primary {
-    background: #232629;
-    border-color: #232629;
+  .sp-mstat {
+    display: grid;
+    gap: 2px;
+    padding: 10px 10px;
+    border-radius: 15px;
+    background: rgba(255, 255, 255, 0.07);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    text-decoration: none;
     color: #ffffff;
+  }
+  .sp-mstat span {
+    font-size: .64rem;
+    font-weight: 680;
+    text-transform: uppercase;
+    letter-spacing: .04em;
+    color: rgba(255, 255, 255, 0.58);
+  }
+  .sp-mstat strong {
+    font-size: 1.04rem;
+    font-weight: 800;
+    color: #ffffff;
+    letter-spacing: -.02em;
+  }
+  .sp-mstat small {
+    font-size: .66rem;
+    color: #f2dc64;
+    opacity: .92;
+  }
+
+  .sp-mhub {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 9px;
+  }
+  .sp-mhub-tile {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px;
+    border-radius: 18px;
+    background: #f9f8f4;
+    border: 1px solid rgba(255, 255, 255, 0.92);
+    box-shadow: 0 4px 14px rgba(24, 27, 34, 0.05);
+    text-decoration: none;
+    color: #191c22;
+    transition: transform .14s ease, background .14s ease;
+  }
+  .sp-mhub-tile:active {
+    transform: scale(.98);
+    background: #ffffff;
+  }
+  .sp-mhub-ic {
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    border-radius: 12px;
+    flex: none;
+  }
+  .sp-mhub-ic .icon {
+    width: 18px;
+    height: 18px;
+  }
+  .sp-mhub-ic.is-chem { background: #fef3c7; color: #b45309; }
+  .sp-mhub-ic.is-hema { background: #fee2e2; color: #b91c1c; }
+  .sp-mhub-ic.is-endo { background: #ede9fe; color: #5b21b6; }
+  .sp-mhub-ic.is-urin { background: #d1fae5; color: #047857; }
+  .sp-mhub-txt {
+    display: grid;
+    min-width: 0;
+  }
+  .sp-mhub-txt strong {
+    font-size: .86rem;
+    font-weight: 760;
+    color: #191c22;
+    line-height: 1.15;
+  }
+  .sp-mhub-txt small {
+    font-size: .7rem;
+    color: #6b707a;
+    margin-top: 2px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .sp-grid {
@@ -3177,6 +3318,18 @@ a.sp-chip:hover {
   }
   .hrd-controls {
     width: 100%;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .hrd-controls .hrd-pill-switcher {
+    grid-column: 1 / -1;
+    width: 100%;
+    justify-content: space-between;
+  }
+  .hrd-controls > a {
+    justify-content: center;
+    text-align: center;
   }
   .med-spark-svg {
     width: 102px;

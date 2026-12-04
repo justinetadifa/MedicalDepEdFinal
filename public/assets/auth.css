@@ -84,6 +84,16 @@
   animation-delay: 140ms;
 }
 
+.hero-glow-gold {
+  top: 22%;
+  right: -8%;
+  width: 42vw;
+  height: 48vh;
+  min-width: 320px;
+  background: radial-gradient(ellipse at 50% 50%, rgba(255, 198, 76, 0.34) 0%, rgba(242, 220, 100, 0.14) 55%, transparent 78%);
+  animation: heroGlowIn 1.15s cubic-bezier(.16, 1, .3, 1) .18s both;
+}
+
 .hero-plus {
   position: absolute;
   width: 24px;
@@ -1300,6 +1310,31 @@ body.hero-sheet-open .hero-backdrop {
   width: clamp(102px, 10.6vw, 134px);
 }
 
+.reg-mascot-copy {
+  display: grid;
+  gap: 3px;
+  text-align: left;
+}
+
+.reg-mascot-hi {
+  margin: 0;
+  font-family: "DM Sans", "Segoe UI", Arial, sans-serif;
+  font-size: clamp(1.75rem, 2.9vw, 2.38rem);
+  font-weight: 820;
+  line-height: 1.04;
+  letter-spacing: -.038em;
+  color: #161922;
+}
+
+.reg-mascot-sub {
+  margin: 0;
+  font-size: .82rem;
+  font-weight: 720;
+  letter-spacing: .09em;
+  text-transform: uppercase;
+  color: #464c5a;
+}
+
 /* ---------- 3-Layer Animated Dual-Arm Waving Mascot Rig ---------- */
 /* All 3 PNG layers share the exact 420x576 canvas:
    - .mascot-arm-left (z=1): left arm pivots at shoulder (62.74% 53.46%) behind blazer/hair
@@ -2342,7 +2377,9 @@ body.hero-sheet-open .hero-backdrop {
   .ws-title        { animation: wsGentleFade .34s ease .12s backwards; }
   .ws-sub          { animation: wsGentleFade .34s ease .17s backwards; }
   .ws-account-pill { animation: wsGentleFade .34s ease .22s backwards; }
-  .ws-done-btn     { animation: wsGentleFade .34s ease .26s backwards; }
+  .ws-pw-disclaimer{ animation: wsGentleFade .34s ease .25s backwards; }
+  .ws-done-btn     { animation: wsGentleFade .34s ease .28s backwards; }
+  .ws-later-btn    { animation: wsGentleFade .34s ease .32s backwards; }
   .welcome-stage.is-revealed {
     animation: welcomeGentleFocus .56s ease backwards;
   }
@@ -2611,6 +2648,210 @@ body.hero-sheet-open .hero-backdrop {
 @keyframes modalFadeIn {
   from { opacity: 0; }
   to { opacity: 1; }
+}
+
+/* Sign-In Only Hero Solo CTA + Mascot Sign-In Card + Contact ICT Banner + Login Disclaimer */
+.hero-pill-solo {
+  min-width: 248px;
+}
+.hero-ict-footnote {
+  margin-top: 18px;
+  max-width: 46ch;
+  font-size: .86rem;
+  line-height: 1.5;
+  color: #565b68;
+}
+.hero-ict-footnote code {
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(35, 38, 41, 0.1);
+  color: #1f2227;
+  font-size: .82rem;
+}
+
+.reg-card-signin {
+  display: grid;
+  gap: 16px;
+}
+.reg-email-pill-signin {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.signin-ict-banner {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #fff5eb 0%, #fff1f2 100%);
+  border: 1.5px solid #f59e0b;
+  box-shadow: 0 8px 22px rgba(180, 83, 9, 0.11);
+  animation: wsCardPop .42s cubic-bezier(.16, 1, .3, 1) both;
+}
+.signin-ict-orb {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: #b45309;
+  color: #ffffff;
+}
+.signin-ict-orb .icon {
+  width: 20px;
+  height: 20px;
+}
+.signin-ict-copy strong {
+  display: block;
+  font-size: .92rem;
+  font-weight: 780;
+  color: #7c2d12;
+}
+.signin-ict-copy p {
+  margin: 4px 0 0;
+  font-size: .83rem;
+  line-height: 1.48;
+  color: #5b2c16;
+}
+.signin-ict-copy code {
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.85);
+  border: 1px solid rgba(180, 83, 9, 0.22);
+  color: #7c2d12;
+  font-weight: 700;
+}
+
+.signin-btn-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 6px;
+}
+.signin-otp-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 46px;
+  padding: 0 18px;
+  border: 1.4px solid #d4d9ea;
+  border-radius: 999px;
+  background: #f5f7fc;
+  color: #1f2a44;
+  font-size: .86rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background .16s ease, border-color .16s ease, color .16s ease, transform .15s ease;
+}
+.signin-otp-pill:hover {
+  background: #eaf0ff;
+  border-color: #8ba8f0;
+  color: #1414e0;
+  transform: translateY(-1px);
+}
+.signin-ict-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  padding-top: 12px;
+  border-top: 1px solid #e6e3db;
+  font-size: .8rem;
+  color: #646974;
+}
+.signin-ict-foot strong {
+  color: #1d212b;
+  font-weight: 730;
+}
+
+/* General Password Disclaimer inside "You Are Now Logged In!" Modal */
+.welcome-success-card.has-pw-disclaimer {
+  width: min(100%, 442px);
+}
+.ws-pw-disclaimer {
+  width: 100%;
+  margin-top: 4px;
+  padding: 13px 15px;
+  border-radius: 16px;
+  background: #fffbeb;
+  border: 1.4px solid #f0c94f;
+  text-align: left;
+  display: grid;
+  gap: 5px;
+  animation: wsTextIn .42s cubic-bezier(.16, 1, .3, 1) .3s backwards;
+}
+.ws-pw-disc-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: #854d0e;
+  font-size: .8rem;
+  font-weight: 800;
+  letter-spacing: .03em;
+  text-transform: uppercase;
+}
+.ws-pw-disc-icon {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+.ws-pw-disclaimer p {
+  margin: 0;
+  font-size: .82rem;
+  line-height: 1.48;
+  color: #5c3a0a;
+}
+.ws-action-stack {
+  width: 100%;
+  display: grid;
+  gap: 8px;
+  margin-top: 6px;
+}
+.ws-change-now-btn {
+  margin-top: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  text-decoration: none;
+  background: #1f2227;
+  color: #f2dc64;
+}
+.ws-change-now-btn:hover {
+  background: #0f1115;
+  color: #ffffff;
+}
+.ws-later-btn {
+  width: 100%;
+  min-height: 44px;
+  border: 1.3px solid #ddd9ce;
+  border-radius: 14px;
+  background: #f6f4ee;
+  color: #3c414d;
+  font-size: .9rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background .15s ease, color .15s ease, border-color .15s ease;
+  animation: wsTextIn .44s cubic-bezier(.16, 1, .3, 1) .36s backwards;
+}
+.ws-later-btn:hover {
+  background: #eae6dc;
+  border-color: #c7c1b2;
+  color: #161920;
+}
+
+@media (max-width: 600px) {
+  .signin-btn-row {
+    flex-direction: column-reverse;
+    align-items: stretch;
+  }
+  .signin-btn-row .reg-next-btn {
+    justify-content: center;
+  }
 }
 
 /* ---------- Secondary Auth Shell (Verify OTP / Setup / Problem) ---------- */

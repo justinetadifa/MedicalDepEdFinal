@@ -115,3 +115,18 @@ SET @sql_interp := IF(@has_interp = 0,
 PREPARE stmt_interp FROM @sql_interp;
 EXECUTE stmt_interp;
 DEALLOCATE PREPARE stmt_interp;
+
+-- 7. Add must_change_password flag on accounts (for ICT-provisioned general passwords) and widen employment_status.
+SET @has_mcp := (
+  SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+  WHERE TABLE_SCHEMA = @db_name AND TABLE_NAME = 'accounts' AND COLUMN_NAME = 'must_change_password'
+);
+SET @sql_mcp := IF(@has_mcp = 0,
+  'ALTER TABLE accounts ADD COLUMN must_change_password TINYINT NOT NULL DEFAULT 0 AFTER password_hash',
+  'SELECT 1'
+);
+PREPARE stmt_mcp FROM @sql_mcp;
+EXECUTE stmt_mcp;
+DEALLOCATE PREPARE stmt_mcp;
+
+ALTER TABLE employees MODIFY COLUMN employment_status VARCHAR(80) NOT NULL DEFAULT '';

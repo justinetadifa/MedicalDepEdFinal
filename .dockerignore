@@ -1,0 +1,12 @@
+.git
+.vscode
+app/config.local.php
+tools/cloudflared.exe
+evaluation/pilot
+__pycache__
+*.pyc
+*.log
+*.cookies
+.env
+Thumbs.db
+.DS_Store

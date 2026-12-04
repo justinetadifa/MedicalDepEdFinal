@@ -1,0 +1,43 @@
+services:
+  portal:
+    build: .
+    ports:
+      - "8080:8080"
+    environment:
+      PORT: "8080"
+      ALLOW_REMOTE: "1"
+      DB_HOST: db
+      DB_PORT: "3306"
+      DB_NAME: deped_medical_v2
+      DB_USER: deped
+      DB_PASSWORD: deped_local_password
+      STORAGE_DIR: /var/data/deped-medical-v2-data
+      OCR_URL: http://127.0.0.1:8765
+      DEMO_MODE: "true"
+      TIMEZONE: Asia/Manila
+    volumes:
+      - portal_scans:/var/data/deped-medical-v2-data
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  db:
+    image: mariadb:10.11
+    environment:
+      MARIADB_DATABASE: deped_medical_v2
+      MARIADB_USER: deped
+      MARIADB_PASSWORD: deped_local_password
+      MARIADB_ROOT_PASSWORD: deped_root_password
+    volumes:
+      - portal_db:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+    restart: unless-stopped
+
+volumes:
+  portal_scans:
+  portal_db:

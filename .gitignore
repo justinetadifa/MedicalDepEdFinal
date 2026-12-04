@@ -1,5 +1,6 @@
 /app/config.local.php
 /evaluation/pilot/
+/tools/cloudflared.exe
 __pycache__/
 *.pyc
 .pytest_cache/

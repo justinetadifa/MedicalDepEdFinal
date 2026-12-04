@@ -166,7 +166,7 @@ if ($shell) {
     <?php endif; ?>
     <script src="<?= h(asset_url('assets/app.js')) ?>" defer></script>
 </head>
-<?php $heroStage = $welcomeSplash || (!$shell && in_array($page, ['login', 'register', 'register_email', 'register_verify', 'register_password'], true)); ?>
+<?php $heroStage = $welcomeSplash || (!$shell && in_array($page, ['login', 'verify'], true)); ?>
 <body class="<?= $shell ? trim('workspace' . ($workspaceMode === 'employee' ? ' workspace-employee' : '') . ($page === 'health' ? ' workspace-spatial' : '')) : ($heroStage ? 'auth-page hero-landing' : 'auth-page') ?>">
 <?php if ($shell): ?>
     <a class="skip-link" href="#main-content">Skip to content</a>
@@ -254,17 +254,223 @@ if ($shell) {
                 </span>
                 <span><strong><?= h($user['display_name']) ?></strong><small><?= h($workspaceMode === 'employee' ? 'DepEd Employee' : ROLE_LABELS[$user['role']]) ?></small></span>
             </a>
-            <a class="quiet mobile-sec-btn" href="<?= h(url('security')) ?>" aria-label="Account and password settings" title="Account and password settings"><?php ui_icon('lock'); ?></a>
+            <a class="mobile-profile-btn<?= $page === 'security' ? ' is-current' : '' ?><?= !empty($user['must_change_password']) ? ' has-alert' : '' ?>"
+               href="<?= h(url('security')) ?>"
+               aria-label="Account, profile photo, and password settings"
+               title="Account & security">
+                <span class="avatar<?= $userAvatarUrl ? ' has-photo' : '' ?>" aria-hidden="true">
+                    <?php if ($userAvatarUrl): ?>
+                        <img class="avatar-img" src="<?= h($userAvatarUrl) ?>" alt="">
+                    <?php else: ?>
+                        <?= h(strtoupper($initial[0] ?? '?')) ?>
+                    <?php endif; ?>
+                </span>
+            </a>
             <form method="post">
                 <?= form_action('logout') ?>
                 <button class="quiet signout" type="submit" aria-label="Sign out" title="Sign out"><?php ui_icon('logout'); ?><span>Sign out</span></button>
             </form>
         </div>
     </header>
+
+    <!-- Purpose-built Non-Scrolling Mobile Bottom Dock (<= 900px) + Upward Glass Diagnostics Sheet -->
+    <?php
+    $mobRecordsActive = in_array($page, ['diagnostics', 'reports', 'report', 'review', 'profile'], true)
+        || ($workspaceMode === 'staff' && $page === 'intake');
+    $mobMoreActive = in_array($page, ['employees', 'ape', 'summary', 'chart', 'visit_new'], true);
+    ?>
+    <div class="mobile-sheet-backdrop" data-mobile-sheet-backdrop hidden></div>
+    <?php if ($workspaceMode === 'employee'): ?>
+        <div class="mobile-sheet" id="mobile-sheet-records" data-mobile-sheet="records" role="dialog" aria-modal="true" aria-label="Clinical records and diagnostics" hidden>
+            <div class="mobile-sheet-handle" aria-hidden="true"></div>
+            <div class="mobile-sheet-head">
+                <strong>Records &amp; Diagnostics</strong>
+                <button type="button" class="mobile-sheet-close" data-mobile-sheet-close aria-label="Close records menu">×</button>
+            </div>
+            <div class="mobile-sheet-grid">
+                <div class="mobile-sheet-card">
+                    <a class="mobile-sheet-main" href="<?= h(url('diagnostics', ['cat' => 'laboratory', 'view' => 'results'])) ?>">
+                        <span class="ms-icon is-chem"><?php ui_icon('flask'); ?></span>
+                        <span><strong>Laboratory</strong><small>Results &amp; panels</small></span>
+                    </a>
+                    <div class="ms-sublinks">
+                        <a href="<?= h(url('diagnostics', ['cat' => 'laboratory', 'view' => 'results', 'panel' => 'Chemistry'])) ?>">Chemistry</a>
+                        <a href="<?= h(url('diagnostics', ['cat' => 'laboratory', 'view' => 'results', 'panel' => 'Hematology'])) ?>">Hematology</a>
+                        <a href="<?= h(url('diagnostics', ['cat' => 'laboratory', 'view' => 'results', 'panel' => 'Urinalysis'])) ?>">Urinalysis</a>
+                        <a href="<?= h(url('diagnostics', ['cat' => 'laboratory', 'view' => 'results', 'panel' => 'Endocrinology/Tumor Markers'])) ?>">Endocrinology</a>
+                        <a class="is-dark" href="<?= h(url('diagnostics', ['cat' => 'laboratory', 'view' => 'interpretation'])) ?>">Interpretation</a>
+                    </div>
+                </div>
+                <div class="mobile-sheet-card">
+                    <a class="mobile-sheet-main" href="<?= h(url('diagnostics', ['cat' => 'ecg', 'view' => 'results'])) ?>">
+                        <span class="ms-icon is-hema"><?php ui_icon('ecg'); ?></span>
+                        <span><strong>ECG</strong><small>Tracings &amp; reading</small></span>
+                    </a>
+                    <div class="ms-sublinks">
+                        <a href="<?= h(url('intake', ['type' => 'ecg'])) ?>">Upload ECG</a>
+                        <a href="<?= h(url('diagnostics', ['cat' => 'ecg', 'view' => 'results'])) ?>">View ECG</a>
+                        <a class="is-dark" href="<?= h(url('diagnostics', ['cat' => 'ecg', 'view' => 'interpretation'])) ?>">Interpretation</a>
+                    </div>
+                </div>
+                <div class="mobile-sheet-card">
+                    <a class="mobile-sheet-main" href="<?= h(url('diagnostics', ['cat' => 'xray', 'view' => 'results'])) ?>">
+                        <span class="ms-icon is-endo"><?php ui_icon('xray'); ?></span>
+                        <span><strong>X-Ray</strong><small>Films &amp; radiology</small></span>
+                    </a>
+                    <div class="ms-sublinks">
+                        <a href="<?= h(url('intake', ['type' => 'xray'])) ?>">Upload X-Ray</a>
+                        <a href="<?= h(url('diagnostics', ['cat' => 'xray', 'view' => 'results'])) ?>">View X-Ray</a>
+                        <a class="is-dark" href="<?= h(url('diagnostics', ['cat' => 'xray', 'view' => 'interpretation'])) ?>">Interpretation</a>
+                    </div>
+                </div>
+                <div class="mobile-sheet-card">
+                    <a class="mobile-sheet-main" href="<?= h(url('diagnostics', ['cat' => 'treatment', 'view' => 'results'])) ?>">
+                        <span class="ms-icon is-urin"><?php ui_icon('visit'); ?></span>
+                        <span><strong>Treatment &amp; APE</strong><small>Visits &amp; profile</small></span>
+                    </a>
+                    <div class="ms-sublinks">
+                        <a href="<?= h(url('diagnostics', ['cat' => 'treatment', 'view' => 'results'])) ?>">Treatments</a>
+                        <a href="<?= h(url('diagnostics', ['cat' => 'treatment', 'view' => 'interpretation'])) ?>">Guidance</a>
+                        <a href="<?= h(url('profile')) ?>">APE Profile</a>
+                        <a href="<?= h(url('reports')) ?>">All Uploads</a>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <nav class="mobile-dock" aria-label="Mobile employee navigation">
+            <a class="mdock-item<?= $page === 'health' ? ' is-active' : '' ?>" href="<?= h(url('health')) ?>" <?= $page === 'health' ? 'aria-current="page"' : '' ?>>
+                <?php ui_icon('health', 'mdock-icon'); ?>
+                <span>Home</span>
+            </a>
+            <button type="button" class="mdock-item<?= $mobRecordsActive ? ' is-active' : '' ?>" data-mobile-sheet-open="records" aria-expanded="false" aria-controls="mobile-sheet-records">
+                <?php ui_icon('flask', 'mdock-icon'); ?>
+                <span>Records</span>
+            </button>
+            <a class="mdock-item mdock-fab<?= $page === 'intake' ? ' is-active' : '' ?>" href="<?= h(url('intake', ['type' => 'laboratory'])) ?>" <?= $page === 'intake' ? 'aria-current="page"' : '' ?>>
+                <span class="mdock-fab-circle"><?php ui_icon('upload', 'mdock-icon'); ?></span>
+                <span>Upload</span>
+            </a>
+            <a class="mdock-item<?= $page === 'history' ? ' is-active' : '' ?>" href="<?= h(url('history')) ?>" <?= $page === 'history' ? 'aria-current="page"' : '' ?>>
+                <?php ui_icon('history', 'mdock-icon'); ?>
+                <span>History</span>
+            </a>
+            <a class="mdock-item<?= in_array($page, ['consults', 'consult', 'checkin'], true) ? ' is-active' : '' ?>" href="<?= h(url('consults')) ?>" <?= in_array($page, ['consults', 'consult', 'checkin'], true) ? 'aria-current="page"' : '' ?>>
+                <?php ui_icon('message', 'mdock-icon'); ?>
+                <span>Consults</span>
+                <?php if ($employeeConsultBadge > 0): ?>
+                    <span class="mdock-badge is-reply"><?= $employeeConsultBadge ?></span>
+                <?php endif; ?>
+            </a>
+        </nav>
+    <?php elseif ($user['role'] === 'ict'): ?>
+        <nav class="mobile-dock is-compact" aria-label="Mobile ICT navigation">
+            <a class="mdock-item<?= $page === 'accounts' ? ' is-active' : '' ?>" href="<?= h(url('accounts')) ?>" <?= $page === 'accounts' ? 'aria-current="page"' : '' ?>>
+                <?php ui_icon('account', 'mdock-icon'); ?>
+                <span>Directory</span>
+            </a>
+            <a class="mdock-item<?= $page === 'security' ? ' is-active' : '' ?>" href="<?= h(url('security')) ?>" <?= $page === 'security' ? 'aria-current="page"' : '' ?>>
+                <?php ui_icon('lock', 'mdock-icon'); ?>
+                <span>Account</span>
+            </a>
+        </nav>
+    <?php else: ?>
+        <div class="mobile-sheet" id="mobile-sheet-records" data-mobile-sheet="records" role="dialog" aria-modal="true" aria-label="Clinic diagnostics menu" hidden>
+            <div class="mobile-sheet-handle" aria-hidden="true"></div>
+            <div class="mobile-sheet-head">
+                <strong>Clinic Diagnostics</strong>
+                <button type="button" class="mobile-sheet-close" data-mobile-sheet-close aria-label="Close diagnostics menu">×</button>
+            </div>
+            <div class="mobile-sheet-grid">
+                <div class="mobile-sheet-card">
+                    <a class="mobile-sheet-main" href="<?= h(url('diagnostics', ['cat' => 'laboratory', 'view' => 'results'])) ?>">
+                        <span class="ms-icon is-chem"><?php ui_icon('flask'); ?></span>
+                        <span><strong>Laboratory</strong><small>Results &amp; queue</small></span>
+                    </a>
+                    <div class="ms-sublinks">
+                        <a href="<?= h(url('intake', ['type' => 'laboratory'])) ?>">Upload Lab</a>
+                        <a href="<?= h(url('diagnostics', ['cat' => 'laboratory', 'view' => 'results'])) ?>">Lab Results</a>
+                        <a href="<?= h(url('diagnostics', ['cat' => 'laboratory', 'view' => 'interpretation'])) ?>">Interpretation</a>
+                        <a class="is-dark" href="<?= h(url('reports')) ?>">Division Queue</a>
+                    </div>
+                </div>
+                <div class="mobile-sheet-card">
+                    <a class="mobile-sheet-main" href="<?= h(url('diagnostics', ['cat' => 'ecg', 'view' => 'results'])) ?>">
+                        <span class="ms-icon is-hema"><?php ui_icon('ecg'); ?></span>
+                        <span><strong>ECG</strong><small>Tracings &amp; notes</small></span>
+                    </a>
+                    <div class="ms-sublinks">
+                        <a href="<?= h(url('intake', ['type' => 'ecg'])) ?>">Upload ECG</a>
+                        <a href="<?= h(url('diagnostics', ['cat' => 'ecg', 'view' => 'results'])) ?>">View ECG</a>
+                        <a class="is-dark" href="<?= h(url('diagnostics', ['cat' => 'ecg', 'view' => 'interpretation'])) ?>">Interpretation</a>
+                    </div>
+                </div>
+                <div class="mobile-sheet-card">
+                    <a class="mobile-sheet-main" href="<?= h(url('diagnostics', ['cat' => 'xray', 'view' => 'results'])) ?>">
+                        <span class="ms-icon is-endo"><?php ui_icon('xray'); ?></span>
+                        <span><strong>X-Ray</strong><small>Films &amp; impressions</small></span>
+                    </a>
+                    <div class="ms-sublinks">
+                        <a href="<?= h(url('intake', ['type' => 'xray'])) ?>">Upload X-Ray</a>
+                        <a href="<?= h(url('diagnostics', ['cat' => 'xray', 'view' => 'results'])) ?>">View X-Ray</a>
+                        <a class="is-dark" href="<?= h(url('diagnostics', ['cat' => 'xray', 'view' => 'interpretation'])) ?>">Interpretation</a>
+                    </div>
+                </div>
+                <div class="mobile-sheet-card">
+                    <a class="mobile-sheet-main" href="<?= h(url('diagnostics', ['cat' => 'treatment', 'view' => 'interpretation'])) ?>">
+                        <span class="ms-icon is-urin"><?php ui_icon('visit'); ?></span>
+                        <span><strong>Treatments</strong><small>Visits &amp; notes</small></span>
+                    </a>
+                    <div class="ms-sublinks">
+                        <a href="<?= h(url('visit_new')) ?>">Record Visit</a>
+                        <a href="<?= h(url('visits')) ?>">All Visits</a>
+                        <a class="is-dark" href="<?= h(url('diagnostics', ['cat' => 'treatment', 'view' => 'interpretation'])) ?>">Interpretation</a>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="mobile-sheet" id="mobile-sheet-more" data-mobile-sheet="more" role="dialog" aria-modal="true" aria-label="More clinic tools" hidden>
+            <div class="mobile-sheet-handle" aria-hidden="true"></div>
+            <div class="mobile-sheet-head">
+                <strong>Clinic Tools</strong>
+                <button type="button" class="mobile-sheet-close" data-mobile-sheet-close aria-label="Close clinic tools menu">×</button>
+            </div>
+            <div class="mobile-sheet-list">
+                <a class="nav-dd-item" href="<?= h(url('employees')) ?>"><span class="nav-dd-icon-box"><?php ui_icon('users', 'nav-dd-icon'); ?></span><span class="nav-dd-copy"><strong>Employees Directory</strong><small>Search charts &amp; medical history</small></span></a>
+                <a class="nav-dd-item" href="<?= h(url('ape')) ?>"><span class="nav-dd-icon-box"><?php ui_icon('calendar', 'nav-dd-icon'); ?></span><span class="nav-dd-copy"><strong>Annual Physical Exams</strong><small>APE roster &amp; assessments</small></span></a>
+                <a class="nav-dd-item" href="<?= h(url('summary')) ?>"><span class="nav-dd-icon-box"><?php ui_icon('chart', 'nav-dd-icon'); ?></span><span class="nav-dd-copy"><strong>Clinic Summaries</strong><small>Monthly reports &amp; exports</small></span></a>
+                <a class="nav-dd-item" href="<?= h(url('visit_new')) ?>"><span class="nav-dd-icon-box"><?php ui_icon('visit', 'nav-dd-icon'); ?></span><span class="nav-dd-copy"><strong>Record Clinic Visit</strong><small>Log SOAP notes &amp; prescriptions</small></span></a>
+            </div>
+        </div>
+        <nav class="mobile-dock" aria-label="Mobile clinic navigation">
+            <a class="mdock-item<?= $page === 'clinic' ? ' is-active' : '' ?>" href="<?= h(url('clinic')) ?>" <?= $page === 'clinic' ? 'aria-current="page"' : '' ?>>
+                <?php ui_icon('overview', 'mdock-icon'); ?>
+                <span>Home</span>
+            </a>
+            <button type="button" class="mdock-item<?= $mobRecordsActive ? ' is-active' : '' ?>" data-mobile-sheet-open="records" aria-expanded="false" aria-controls="mobile-sheet-records">
+                <?php ui_icon('flask', 'mdock-icon'); ?>
+                <span>Records</span>
+            </button>
+            <a class="mdock-item<?= in_array($page, ['consults', 'consult'], true) ? ' is-active' : '' ?>" href="<?= h(url('consults')) ?>" <?= in_array($page, ['consults', 'consult'], true) ? 'aria-current="page"' : '' ?>>
+                <?php ui_icon('message', 'mdock-icon'); ?>
+                <span>Consults</span>
+                <?php if ($clinicConsultBadge > 0): ?>
+                    <span class="mdock-badge"><?= $clinicConsultBadge ?></span>
+                <?php endif; ?>
+            </a>
+            <a class="mdock-item<?= in_array($page, ['visits', 'visit'], true) ? ' is-active' : '' ?>" href="<?= h(url('visits')) ?>" <?= in_array($page, ['visits', 'visit'], true) ? 'aria-current="page"' : '' ?>>
+                <?php ui_icon('visit', 'mdock-icon'); ?>
+                <span>Visits</span>
+            </a>
+            <button type="button" class="mdock-item<?= $mobMoreActive ? ' is-active' : '' ?>" data-mobile-sheet-open="more" aria-expanded="false" aria-controls="mobile-sheet-more">
+                <?php ui_icon('users', 'mdock-icon'); ?>
+                <span>More</span>
+            </button>
+        </nav>
+    <?php endif; ?>
     <div class="workspace-frame">
         <main class="main-content" id="main-content" tabindex="-1">
 <?php elseif ($heroStage): ?>
-    <!-- Full-stage split hero layout shared by the landing page and Create Account / email verification flow -->
+    <!-- Full-stage split hero layout shared by the landing page, mascot Sign-In, OTP verify, and Welcome splash -->
     <a class="skip-link" href="#main-content">Skip to content</a>
     <div class="hero-stage" id="main-content" tabindex="-1">
 <?php else: ?>
@@ -274,6 +480,20 @@ if ($shell) {
             <img class="brand-logo" src="assets/enhanced-logo.png" alt="DepEd Regional Office I Employee Health Portal logo">
             <span><strong>Employee Health</strong><small>DepEd · Regional Office I</small></span>
         </div>
+<?php endif; ?>
+
+<?php if ($shell && !empty($user['must_change_password']) && $page !== 'security'): ?>
+    <div class="default-pw-ribbon" role="status">
+        <div class="default-pw-ribbon-copy">
+            <?php ui_icon('lock', 'default-pw-icon'); ?>
+            <span class="default-pw-full"><strong>General password active:</strong> Your account is still using an ICT-issued default password. Update it to protect your health records.</span>
+            <span class="default-pw-short"><strong>Default password active</strong></span>
+        </div>
+        <a class="default-pw-ribbon-btn" href="<?= h(url('security', ['prompt' => 'password'])) ?>#update-password">
+            <span class="default-pw-full">Change password now →</span>
+            <span class="default-pw-short">Update →</span>
+        </a>
+    </div>
 <?php endif; ?>
 
 <?php if ($message && !$heroStage): ?>

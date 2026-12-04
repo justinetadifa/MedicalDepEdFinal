@@ -7,8 +7,9 @@ declare(strict_types=1);
  * CSRF checks, role-based page routing, and server-side record ownership checks.
  */
 
-// Restrict the local XAMPP app to loopback connections only.
-if (!in_array($_SERVER['REMOTE_ADDR'] ?? '', ['127.0.0.1', '::1', '::ffff:127.0.0.1'], true)) {
+// Restrict the local XAMPP app to loopback connections unless explicitly enabled in a cloud/Docker host (ALLOW_REMOTE=1).
+$allowRemote = getenv('ALLOW_REMOTE') === '1';
+if (!$allowRemote && !in_array($_SERVER['REMOTE_ADDR'] ?? '', ['127.0.0.1', '::1', '::ffff:127.0.0.1'], true)) {
     http_response_code(403);
     exit('Open this local starter with http://localhost on the computer running XAMPP.');
 }
@@ -19,9 +20,11 @@ header('Referrer-Policy: no-referrer');
 header('Permissions-Policy: camera=(self), microphone=()');
 header("Content-Security-Policy: default-src 'self'; img-src 'self' blob:; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'");
 session_name('deped_medical_v2');
+$isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+    || strtolower((string)($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https';
 session_start([
     'cookie_httponly' => true, 'cookie_samesite' => 'Lax', 'use_strict_mode' => true,
-    'cookie_secure' => !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off',
+    'cookie_secure' => $isHttps,
 ]);
 
 $app = dirname(__DIR__) . '/app';
@@ -497,11 +500,42 @@ if ($page === 'employees') {
         ORDER BY full_name LIMIT 100', [$term, $term, $term]);
 }
 if ($page === 'accounts') {
+    $rawEmpCat = query('emp_cat', 'all');
+    $selectedEmpCat = in_array($rawEmpCat, ['all', 'permanent', 'non_plantilla', 'cos', 'jo'], true) ? $rawEmpCat : 'all';
     $term = '%' . $search . '%';
-    $accounts = rows($db, 'SELECT a.id, a.display_name, a.email, a.role, a.enabled, a.employee_id, e.employee_no, e.office
+    $allAccounts = rows($db, 'SELECT a.id, a.display_name, a.email, a.role, a.enabled, a.employee_id,
+        a.must_change_password, (a.password_hash IS NOT NULL AND a.password_hash <> \'\') AS has_password,
+        e.employee_no, e.office, e.employment_status, e.sex
         FROM accounts a LEFT JOIN employees e ON e.id = a.employee_id
-        WHERE a.display_name LIKE ? OR a.email LIKE ? OR COALESCE(e.employee_no, \'\') LIKE ?
-        ORDER BY a.display_name LIMIT 100', [$term, $term, $term]);
+        WHERE a.display_name LIKE ? OR a.email LIKE ? OR COALESCE(e.employee_no, \'\') LIKE ? OR COALESCE(e.office, \'\') LIKE ?
+        ORDER BY a.id DESC LIMIT 250', [$term, $term, $term, $term]);
+
+    $accountCatCounts = ['all' => 0, 'permanent' => 0, 'non_plantilla' => 0, 'cos' => 0, 'jo' => 0];
+    $accounts = [];
+    foreach ($allAccounts as $accItem) {
+        $parsed = parse_employment_status((string)($accItem['employment_status'] ?? ''));
+        $accItem['emp_parsed'] = $parsed;
+        $accountCatCounts['all']++;
+        if ($parsed['key'] === 'permanent') {
+            $accountCatCounts['permanent']++;
+        } elseif ($parsed['key'] === 'cos') {
+            $accountCatCounts['non_plantilla']++;
+            $accountCatCounts['cos']++;
+        } elseif ($parsed['key'] === 'jo') {
+            $accountCatCounts['non_plantilla']++;
+            $accountCatCounts['jo']++;
+        }
+        $matchCat = match ($selectedEmpCat) {
+            'permanent' => $parsed['key'] === 'permanent',
+            'non_plantilla' => $parsed['category'] === 'non_plantilla',
+            'cos' => $parsed['key'] === 'cos',
+            'jo' => $parsed['key'] === 'jo',
+            default => true,
+        };
+        if ($matchCat) {
+            $accounts[] = $accItem;
+        }
+    }
     $employeeChoices = employee_choices($db);
     $allLinkedMap = [];
     foreach (rows($db, 'SELECT id, employee_id FROM accounts WHERE employee_id IS NOT NULL') as $lk) {

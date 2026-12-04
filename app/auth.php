@@ -23,11 +23,61 @@ const REGISTRATION_ROLES = [
 
 const STAFF_OFFICES = [];
 
-// Allowed sex selections on Create Account (drives Sir / Ma'am honorific and employee record).
+// Allowed sex selections (drives Sir / Ma'am honorific and employee record).
 const REGISTRATION_SEX_OPTIONS = [
     'Male' => 'Male',
     'Female' => 'Female',
 ];
+
+// Canonical DepEd RO I employment classification hierarchy managed by ICT.
+const EMPLOYMENT_CATEGORIES = [
+    'permanent' => 'Permanent',
+    'non_plantilla' => 'Non-Plantilla',
+];
+
+const NON_PLANTILLA_SUBTYPES = [
+    'cos' => 'Contract of Service (COS)',
+    'jo' => 'Job Order (JO)',
+];
+
+// Default general initial password pre-filled for ICT account provisioning (employees are prompted to change on sign-in).
+const DEFAULT_GENERAL_PASSWORD = 'DepEdRO1@2026';
+
+/**
+ * Resolve a canonical employment status label from ICT category + optional Non-Plantilla subtype.
+ * Returns null if the submitted values are invalid.
+ */
+function resolve_employment_status(string $category, string $subtype = ''): ?string
+{
+    $cat = strtolower(trim($category));
+    if ($cat === 'permanent') {
+        return 'Permanent';
+    }
+    if ($cat === 'non_plantilla') {
+        $sub = strtolower(trim($subtype));
+        if (isset(NON_PLANTILLA_SUBTYPES[$sub])) {
+            return 'Non-Plantilla – ' . NON_PLANTILLA_SUBTYPES[$sub];
+        }
+        return null;
+    }
+    return null;
+}
+
+/** Parse a stored employment_status string into normalized category + subtype keys for filters and forms. */
+function parse_employment_status(string $status): array
+{
+    $norm = strtolower(trim($status));
+    if (str_contains($norm, 'job order') || preg_match('/\bjo\b/', $norm) === 1) {
+        return ['category' => 'non_plantilla', 'subtype' => 'jo', 'key' => 'jo', 'badge' => 'Non-Plantilla · JO', 'label' => 'Non-Plantilla – Job Order (JO)'];
+    }
+    if (str_contains($norm, 'contract of service') || preg_match('/\bcos\b/', $norm) === 1 || str_contains($norm, 'non-plantilla')) {
+        return ['category' => 'non_plantilla', 'subtype' => 'cos', 'key' => 'cos', 'badge' => 'Non-Plantilla · COS', 'label' => 'Non-Plantilla – Contract of Service (COS)'];
+    }
+    if ($norm === 'permanent' || str_contains($norm, 'plantilla')) {
+        return ['category' => 'permanent', 'subtype' => '', 'key' => 'permanent', 'badge' => 'Permanent', 'label' => 'Permanent'];
+    }
+    return ['category' => '', 'subtype' => '', 'key' => 'other', 'badge' => $status !== '' ? $status : 'Unclassified', 'label' => $status !== '' ? $status : 'Unclassified'];
+}
 
 // Exact 21 DepEd Regional Office I designated offices allowed for DepEd employee accounts.
 const DEPED_OFFICES = [
@@ -398,8 +448,9 @@ function validate_new_password(string $password, string $confirm): ?string
 
 /**
  * Normalize a DepEd sign-in identifier into an email address.
- * Accepts either a full email (e.g. justine.tadifa@deped.gov.ph) or just the username prefix.
- * In demo_mode, a bare username falls back to @example.test if no @deped.gov.ph account matches.
+ * Accepts either a bare username prefix or a full/pasted email (automatically collapsing
+ * redundant @deped.gov.ph suffixes). In demo_mode, a bare username falls back to @example.test
+ * if no @deped.gov.ph account matches.
  */
 function normalize_signin_email(PDO $db, array $config, string $rawInput): string
 {
@@ -407,20 +458,61 @@ function normalize_signin_email(PDO $db, array $config, string $rawInput): strin
     if ($clean === '') {
         return '';
     }
-    if (str_contains($clean, '@')) {
-        return substr($clean, 0, 190);
+    $domain = strtolower(registration_email_domain($config));
+    // Collapse redundant @deped.gov.ph suffixes if typed or pasted next to the domain badge.
+    $deduped = rtrim((string)preg_replace('/(?:\s*@' . preg_quote($domain, '/') . ')+$/i', '', $clean), "@ \t\r\n");
+    if ($deduped === '') {
+        return '';
     }
-    $primary = substr($clean . '@' . registration_email_domain($config), 0, 190);
+    if (str_contains($deduped, '@')) {
+        return substr($deduped, 0, 190);
+    }
+    $primary = substr($deduped . '@' . $domain, 0, 190);
     if ($config['demo_mode']) {
         if (row($db, 'SELECT id FROM accounts WHERE email = ? LIMIT 1', [$primary])) {
             return $primary;
         }
-        $demoCandidate = substr($clean . '@' . DEMO_DOMAIN, 0, 190);
+        $demoCandidate = substr($deduped . '@' . DEMO_DOMAIN, 0, 190);
         if (row($db, 'SELECT id FROM accounts WHERE email = ? LIMIT 1', [$demoCandidate])) {
             return $demoCandidate;
         }
     }
     return $primary;
+}
+
+/**
+ * Check whether an entered email belongs to an active provisioned account.
+ * Returns ['status' => 'active'|'disabled'|'not_found', 'account' => ?array].
+ */
+function signin_account_lookup(PDO $db, string $email): array
+{
+    $account = row($db, 'SELECT * FROM accounts WHERE email = ? LIMIT 1', [$email]);
+    if (!$account) {
+        return ['status' => 'not_found', 'account' => null];
+    }
+    if (!(int)$account['enabled']) {
+        return ['status' => 'disabled', 'account' => $account];
+    }
+    return ['status' => 'active', 'account' => $account];
+}
+
+/** Populate personalized Welcome splash session greeting metadata right after sign-in. */
+function prepare_welcome_session(PDO $db, array $account): void
+{
+    $firstName = '';
+    $sex = '';
+    if (!empty($account['employee_id'])) {
+        $emp = row($db, 'SELECT full_name, sex FROM employees WHERE id = ?', [(int)$account['employee_id']]);
+        if ($emp) {
+            $firstName = explode(' ', trim((string)$emp['full_name']))[0] ?: '';
+            $sex = (string)($emp['sex'] ?? '');
+        }
+    }
+    if ($firstName === '') {
+        $firstName = explode(' ', trim((string)$account['display_name']))[0] ?: 'there';
+    }
+    $_SESSION['welcome_first_name'] = $firstName;
+    $_SESSION['welcome_greeting'] = registration_greeting_name($firstName, $sex);
 }
 
 /**
@@ -479,11 +571,15 @@ function verify_password_login(PDO $db, array $config, string $email, string $pa
     return $account;
 }
 
-/** Persist a bcrypt/argon2 password hash on an existing account (handles missing column safely). */
-function save_account_password(PDO $db, int $accountId, string $password): void
+/** Persist a bcrypt/argon2 password hash on an existing account and update must_change_password flag. */
+function save_account_password(PDO $db, int $accountId, string $password, bool $mustChange = false): void
 {
     $hash = password_hash($password, PASSWORD_DEFAULT);
-    execute($db, 'UPDATE accounts SET password_hash = ? WHERE id = ? AND enabled = 1', [$hash, $accountId]);
+    execute($db, 'UPDATE accounts SET password_hash = ?, must_change_password = ? WHERE id = ? AND enabled = 1', [
+        $hash,
+        $mustChange ? 1 : 0,
+        $accountId,
+    ]);
 }
 
 /** Build the primary official DepEd domain suffix shown in the split email pill (@deped.gov.ph). */

@@ -648,25 +648,217 @@ if (!function_exists('hrd_render_lollipop')) {
             $linkedByEmp[(int)$accRow['employee_id']] = (int)$accRow['id'];
         }
     }
-    // Also map full DB linkages so already-assigned employees aren't shown as available when search filters rows.
     foreach ($allLinkedMap ?? [] as $eId => $aId) {
         $linkedByEmp[(int)$eId] = (int)$aId;
     }
+    $provDraft = is_array($_SESSION['ict_provision_draft'] ?? null) ? $_SESSION['ict_provision_draft'] : [];
+    unset($_SESSION['ict_provision_draft']);
+    $provCat = in_array($provDraft['employment_category'] ?? '', ['permanent', 'non_plantilla'], true)
+        ? (string)$provDraft['employment_category'] : 'permanent';
+    $provSub = isset(NON_PLANTILLA_SUBTYPES[$provDraft['non_plantilla_type'] ?? ''])
+        ? (string)$provDraft['non_plantilla_type'] : 'cos';
+    $provSex = isset(REGISTRATION_SEX_OPTIONS[$provDraft['sex'] ?? '']) ? (string)$provDraft['sex'] : '';
+    $provRole = isset(ASSIGNABLE_ROLES[$provDraft['assigned_role'] ?? '']) ? (string)$provDraft['assigned_role'] : 'personnel';
+    $provOffice = (string)($provDraft['office'] ?? '');
+    $ictDomain = registration_email_domain($config);
+    $catCounts = $accountCatCounts ?? ['all' => count($accounts), 'permanent' => 0, 'non_plantilla' => 0, 'cos' => 0, 'jo' => 0];
+    $curCat = $selectedEmpCat ?? 'all';
+    $ictOfficeGroups = [
+        'Administrative Division' => [
+            'Administrative Division', 'Admin – Asset Management', 'Admin – Cash Section',
+            'Admin – General Services Unit', 'Admin – Payroll Services Unit',
+            'Admin – Procurement Unit', 'Admin – Records Section',
+        ],
+        'Office of the Regional Director (ORD)' => [
+            'Office of the Regional Director', 'Office of the Assistant Regional Director',
+            'ORD – ICT Unit', 'ORD – Legal Unit', 'ORD – Public Affairs Unit (PAU)',
+        ],
+        'Curriculum & Learning (CLMD)' => [
+            'Curriculum & Learning Management Division (CLMD)',
+            'CLMD – Learning Resource Management Section (LRMS)',
+            'CLMD – National Educations Academy of the Philippines (NEAP-R1)',
+        ],
+        'Functional Divisions' => [
+            'Education Support Services Division (ESSD)', 'Field Technical Assistance Division (FTAD)',
+            'Finance Division', 'Human Resources Development Division (HRDD)',
+            'Policy Planning and Research Division (PPRD)', 'Quality Assurance Division (QAD)',
+        ],
+    ];
     ?>
     <div class="page-heading">
         <div>
-            <h1>Employee &amp; assigned access directory</h1>
-            <p>All users are DepEd Regional Office I employees. Assign Nurse, Doctor, or ICT workspace privileges, link employee records for the <strong>My Health</strong> switcher, or enable/disable accounts. ICT has zero access to clinical records.</p>
+            <h1>ICT Employee Account Directory</h1>
+            <p>Provision official DepEd Regional Office I email accounts, categorize employees as <strong>Permanent</strong> or <strong>Non-Plantilla (COS / JO)</strong>, issue general initial passwords, and assign workspace roles. ICT has zero access to clinical records.</p>
         </div>
     </div>
+
+    <!-- 4-Card ICT Employment Classification KPI Strip -->
+    <div class="consult-kpi-strip ict-kpi-strip" role="region" aria-label="Account directory summary">
+        <a class="consult-kpi is-obsidian<?= $curCat === 'all' ? ' is-selected' : '' ?>" href="<?= h(url('accounts', array_filter(['q' => $search]))) ?>">
+            <span class="consult-kpi-kicker">Total Provisioned</span>
+            <strong class="numeric"><?= (int)$catCounts['all'] ?></strong>
+            <small>All DepEd portal accounts</small>
+        </a>
+        <a class="consult-kpi is-gold-card<?= $curCat === 'permanent' ? ' is-selected' : '' ?>" href="<?= h(url('accounts', array_filter(['emp_cat' => 'permanent', 'q' => $search]))) ?>">
+            <span class="consult-kpi-kicker"><i class="consult-kpi-dot is-ok"></i>Permanent</span>
+            <strong class="numeric"><?= (int)$catCounts['permanent'] ?></strong>
+            <small>Plantilla DepEd personnel</small>
+        </a>
+        <a class="consult-kpi<?= $curCat === 'cos' ? ' is-selected' : '' ?>" href="<?= h(url('accounts', array_filter(['emp_cat' => 'cos', 'q' => $search]))) ?>">
+            <span class="consult-kpi-kicker"><i class="consult-kpi-dot is-doc"></i>Non-Plantilla · COS</span>
+            <strong class="numeric"><?= (int)$catCounts['cos'] ?></strong>
+            <small>Contract of Service</small>
+        </a>
+        <a class="consult-kpi<?= $curCat === 'jo' ? ' is-selected' : '' ?>" href="<?= h(url('accounts', array_filter(['emp_cat' => 'jo', 'q' => $search]))) ?>">
+            <span class="consult-kpi-kicker"><i class="consult-kpi-dot is-wait"></i>Non-Plantilla · JO</span>
+            <strong class="numeric"><?= (int)$catCounts['jo'] ?></strong>
+            <small>Job Order personnel</small>
+        </a>
+    </div>
+
+    <!-- Add DepEd Employee Email Provisioning Card -->
+    <section class="card panel ict-provision-card" id="provision-account">
+        <div class="ict-prov-head">
+            <div>
+                <span class="diag-kicker"><?php ui_icon('account', 'diag-kicker-icon'); ?><span>ICT Provisioning Console</span></span>
+                <h2>Add DepEd Employee Email</h2>
+                <p>Register an official <code>@<?= h($ictDomain) ?></code> email with a general initial password. The employee will be prompted to change it to a personal password immediately upon signing in.</p>
+            </div>
+        </div>
+
+        <form method="post" class="ict-prov-form" data-once-form>
+            <?= form_action('ict_provision_account') ?>
+
+            <div class="ict-prov-row-3">
+                <label>First name (ALL CAPS)
+                    <input type="text" name="first_name" maxlength="60" autocapitalize="characters" data-force-uppercase required value="<?= h($provDraft['first_name'] ?? '') ?>">
+                </label>
+                <label>Middle name (optional)
+                    <input type="text" name="middle_name" maxlength="60" autocapitalize="characters" placeholder="OPTIONAL" data-force-uppercase value="<?= h($provDraft['middle_name'] ?? '') ?>">
+                </label>
+                <label>Last name (ALL CAPS)
+                    <input type="text" name="last_name" maxlength="60" autocapitalize="characters" data-force-uppercase required value="<?= h($provDraft['last_name'] ?? '') ?>">
+                </label>
+            </div>
+
+            <div class="ict-prov-row-2">
+                <label>DepEd Email Address
+                    <div class="ict-email-split">
+                        <input type="text" name="email_local" maxlength="140" placeholder="DepEd email username"
+                               data-email-local-input data-email-domain="<?= h($ictDomain) ?>"
+                               value="<?= h($provDraft['email_local'] ?? '') ?>" required>
+                        <span class="ict-email-suffix">@<?= h($ictDomain) ?></span>
+                    </div>
+                </label>
+                <div class="ict-prov-subpair">
+                    <label>Sex
+                        <select name="sex" required>
+                            <option value="">Select sex</option>
+                            <?php foreach (REGISTRATION_SEX_OPTIONS as $sVal => $sLbl): ?>
+                                <option value="<?= h($sVal) ?>" <?= $provSex === $sVal ? 'selected' : '' ?>><?= h($sLbl) ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </label>
+                    <label>Employee ID (optional)
+                        <input type="text" name="employee_no" maxlength="24" placeholder="Auto-generated if blank"
+                               autocapitalize="characters" data-force-uppercase value="<?= h($provDraft['employee_no'] ?? '') ?>">
+                    </label>
+                </div>
+            </div>
+
+            <!-- Employment Classification: PERMANENT vs NON-PLANTILLA -> COS / JO Dropdown -->
+            <div class="ict-emp-class-box" data-emp-cat-scope>
+                <div class="ict-emp-class-main">
+                    <span class="ict-emp-class-label">Employment Classification</span>
+                    <div class="ict-cat-toggle" role="radiogroup" aria-label="Employment classification">
+                        <label class="ict-cat-opt<?= $provCat === 'permanent' ? ' is-active' : '' ?>" data-emp-cat-opt>
+                            <input type="radio" name="employment_category" value="permanent" <?= $provCat === 'permanent' ? 'checked' : '' ?> required>
+                            <span class="ict-cat-dot is-perm" aria-hidden="true"></span>
+                            <span><strong>PERMANENT</strong><small>Plantilla position</small></span>
+                        </label>
+                        <label class="ict-cat-opt<?= $provCat === 'non_plantilla' ? ' is-active' : '' ?>" data-emp-cat-opt>
+                            <input type="radio" name="employment_category" value="non_plantilla" <?= $provCat === 'non_plantilla' ? 'checked' : '' ?> required>
+                            <span class="ict-cat-dot is-nonp" aria-hidden="true"></span>
+                            <span><strong>NON-PLANTILLA</strong><small>COS or Job Order</small></span>
+                        </label>
+                    </div>
+                </div>
+                <label class="ict-nonp-dropdown-wrap" data-non-plantilla-wrap <?= $provCat === 'non_plantilla' ? '' : 'hidden' ?>>
+                    <span>Non-Plantilla Type</span>
+                    <select name="non_plantilla_type" data-non-plantilla-select <?= $provCat === 'non_plantilla' ? 'required' : '' ?>>
+                        <?php foreach (NON_PLANTILLA_SUBTYPES as $subKey => $subLabel): ?>
+                            <option value="<?= h($subKey) ?>" <?= $provSub === $subKey ? 'selected' : '' ?>><?= h($subLabel) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </label>
+            </div>
+
+            <div class="ict-prov-row-3">
+                <label>Designated Office (DepEd RO I)
+                    <select name="office" required>
+                        <option value="">Select designated office</option>
+                        <?php foreach ($ictOfficeGroups as $gTitle => $gOffices): ?>
+                            <optgroup label="<?= h($gTitle) ?>">
+                                <?php foreach ($gOffices as $offName): ?>
+                                    <option value="<?= h($offName) ?>" <?= $provOffice === $offName ? 'selected' : '' ?>><?= h($offName) ?></option>
+                                <?php endforeach; ?>
+                            </optgroup>
+                        <?php endforeach; ?>
+                    </select>
+                </label>
+
+                <label>Assigned Workspace Access
+                    <select name="assigned_role" required>
+                        <?php foreach (ASSIGNABLE_ROLES as $rKey => $rLabel): ?>
+                            <option value="<?= h($rKey) ?>" <?= $provRole === $rKey ? 'selected' : '' ?>><?= h($rLabel) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </label>
+
+                <label>General Initial Password
+                    <span class="sec-pw-wrap">
+                        <input id="ict-initial-pw" type="text" name="initial_password" maxlength="128"
+                               value="<?= h(DEFAULT_GENERAL_PASSWORD) ?>" required>
+                    </span>
+                    <small class="ict-pw-hint">Employee will see a "Change Now / Change Later" disclaimer on sign-in.</small>
+                </label>
+            </div>
+
+            <div class="actions">
+                <button type="submit" class="button primary diag-upload-cta">Add DepEd Account</button>
+            </div>
+        </form>
+    </section>
+
+    <!-- Directory Table with Employment Classification Filter Bar -->
     <div class="card">
-        <div class="directory-search"><?php filter_field('accounts', $search, [], 'Search name, email, or employee ID'); ?></div>
-        <div class="table-scroll" tabindex="0" role="region" aria-label="Employee accounts and assigned privileges"><table><thead><tr><th>Account</th><th>Status</th><th>Assigned workspace access</th><th>Linked employee record</th><th>Control</th></tr></thead>
+        <div class="directory-search ict-dir-toolbar">
+            <?php filter_field('accounts', $search, $curCat !== 'all' ? ['emp_cat' => $curCat] : [], 'Search name, email, office, or employee ID'); ?>
+            <nav class="consult-filter-pills" aria-label="Filter by employment classification">
+                <?php foreach ([
+                    'all' => ['All', (int)$catCounts['all']],
+                    'permanent' => ['Permanent', (int)$catCounts['permanent']],
+                    'non_plantilla' => ['Non-Plantilla', (int)$catCounts['non_plantilla']],
+                    'cos' => ['COS', (int)$catCounts['cos']],
+                    'jo' => ['JO', (int)$catCounts['jo']],
+                ] as $cKey => [$cLbl, $cNum]): ?>
+                    <a class="consult-fpill<?= $curCat === $cKey ? ' is-active' : '' ?>"
+                       href="<?= h(url('accounts', array_filter(['emp_cat' => $cKey === 'all' ? '' : $cKey, 'q' => $search]))) ?>">
+                        <span><?= h($cLbl) ?></span>
+                        <strong><?= $cNum ?></strong>
+                    </a>
+                <?php endforeach; ?>
+            </nav>
+        </div>
+        <div class="table-scroll" tabindex="0" role="region" aria-label="Employee accounts and assigned privileges"><table><thead><tr><th>Account &amp; Password</th><th>Classification</th><th>Assigned workspace access</th><th>Linked employee</th><th>Controls</th></tr></thead>
         <tbody>
         <?php foreach ($accounts as $account):
             $isSelf = (int)$account['id'] === (int)$user['id'];
             $isEnabled = (bool)$account['enabled'];
             $curEmpId = (int)($account['employee_id'] ?? 0);
+            $parsedEmp = $account['emp_parsed'] ?? parse_employment_status((string)($account['employment_status'] ?? ''));
+            $hasPw = !empty($account['has_password']);
+            $mustChg = !empty($account['must_change_password']);
         ?>
             <tr>
                 <td>
@@ -675,8 +867,31 @@ if (!function_exists('hrd_render_lollipop')) {
                     <?php if (!empty($account['employee_no']) || !empty($account['office'])): ?>
                         <small><?= h(trim(($account['employee_no'] ?: '') . ' · ' . ($account['office'] ?: ''), ' ·')) ?></small>
                     <?php endif; ?>
+                    <div class="ict-row-badges">
+                        <?php checkpoint($isEnabled, 'Active', 'Disabled'); ?>
+                        <?php if ($mustChg): ?>
+                            <span class="status needs_review">General password</span>
+                        <?php elseif ($hasPw): ?>
+                            <span class="status reviewed">Personal password</span>
+                        <?php else: ?>
+                            <span class="status neutral">6-digit code only</span>
+                        <?php endif; ?>
+                    </div>
                 </td>
-                <td><?php checkpoint($isEnabled, 'Active', 'Disabled'); ?></td>
+                <td>
+                    <span class="emp-class-pill is-<?= h($parsedEmp['key']) ?>"><?= h($parsedEmp['badge']) ?></span>
+                    <?php if ($curEmpId > 0): ?>
+                        <form method="post" class="inline-access-form ict-emp-update-form" data-once-form>
+                            <?= form_action('ict_update_employment', ['employee_id' => $curEmpId]) ?>
+                            <select name="employment_choice" aria-label="Employment classification for <?= h($account['display_name']) ?>">
+                                <option value="permanent" <?= $parsedEmp['key'] === 'permanent' ? 'selected' : '' ?>>Permanent</option>
+                                <option value="cos" <?= $parsedEmp['key'] === 'cos' ? 'selected' : '' ?>>Non-Plantilla · COS</option>
+                                <option value="jo" <?= $parsedEmp['key'] === 'jo' ? 'selected' : '' ?>>Non-Plantilla · JO</option>
+                            </select>
+                            <button type="submit" class="button secondary">Set</button>
+                        </form>
+                    <?php endif; ?>
+                </td>
                 <td>
                     <form method="post" class="inline-access-form" data-once-form>
                         <?= form_action('assign_access', ['account_id' => $account['id']]) ?>
@@ -712,17 +927,25 @@ if (!function_exists('hrd_render_lollipop')) {
                 </td>
                 <td>
                     <?php if (!$isSelf): ?>
-                        <form method="post" data-once-form>
-                            <?= form_action('toggle_account_status', ['account_id' => $account['id'], 'enabled' => $isEnabled ? '0' : '1']) ?>
-                            <button type="submit" class="button <?= $isEnabled ? 'secondary' : 'primary' ?>"><?= $isEnabled ? 'Disable' : 'Enable' ?></button>
-                        </form>
+                        <div class="ict-ctrl-stack">
+                            <?php if ($isEnabled): ?>
+                                <form method="post" data-once-form>
+                                    <?= form_action('ict_reset_general_password', ['account_id' => $account['id']]) ?>
+                                    <button type="submit" class="button secondary" title="Set password to <?= h(DEFAULT_GENERAL_PASSWORD) ?> and prompt change on next sign-in">Issue General PW</button>
+                                </form>
+                            <?php endif; ?>
+                            <form method="post" data-once-form>
+                                <?= form_action('toggle_account_status', ['account_id' => $account['id'], 'enabled' => $isEnabled ? '0' : '1']) ?>
+                                <button type="submit" class="button <?= $isEnabled ? 'secondary' : 'primary' ?>"><?= $isEnabled ? 'Disable' : 'Enable' ?></button>
+                            </form>
+                        </div>
                     <?php else: ?>
                         <small>Current session</small>
                     <?php endif; ?>
                 </td>
             </tr>
         <?php endforeach; ?>
-        <?php if (!$accounts): ?><tr><td colspan="5" class="empty">No matching accounts.</td></tr><?php endif; ?>
+        <?php if (!$accounts): ?><tr><td colspan="5" class="empty">No accounts match this filter.</td></tr><?php endif; ?>
         </tbody></table></div>
     </div>
 
@@ -934,30 +1157,78 @@ if (!function_exists('hrd_render_lollipop')) {
 
     <div class="sp-shell" data-spatial-stage>
         <!-- Mobile-First Compact Identity & Quick Action Header (visible <= 780px; desktop uses the left rail & center dock) -->
-        <section class="sp-mobile-top" aria-label="Employee summary and quick actions">
-            <div class="sp-mobile-id-row">
-                <div class="sp-avatar-wrap" aria-hidden="true">
-                    <span class="sp-avatar<?= !empty($employeeAvatarUrl) ? ' has-photo' : '' ?>">
-                        <?php if (!empty($employeeAvatarUrl)): ?>
-                            <img class="avatar-img" src="<?= h($employeeAvatarUrl) ?>" alt="">
-                        <?php else: ?>
-                            <?= h($initials) ?>
-                        <?php endif; ?>
-                    </span>
-                    <span class="sp-avatar-dot"></span>
-                </div>
-                <div class="sp-identity">
-                    <p class="sp-mobile-name"><?= h($fullNameTrim) ?></p>
-                    <p class="sp-meta-line"><?= h($sexOfficeLine) ?></p>
-                    <div class="sp-id-pills">
-                        <span class="sp-chip"><?= h($bloodTypeBadge !== '—' ? 'Blood ' . $bloodTypeBadge : 'Blood —') ?></span>
-                        <span class="sp-chip is-ape"><?= $year ?> APE · <?= $apeStepsDone ?>/3</span>
+        <section class="sp-mobile-top" aria-label="Employee health summary and quick actions">
+            <!-- Cohesive Obsidian Greeting & Live Pulse Card -->
+            <div class="sp-mhero">
+                <div class="sp-mhero-row">
+                    <a class="sp-mhero-av" href="<?= h(url('security')) ?>" aria-label="Update profile photo and account settings">
+                        <span class="sp-avatar<?= !empty($employeeAvatarUrl) ? ' has-photo' : '' ?>">
+                            <?php if (!empty($employeeAvatarUrl)): ?>
+                                <img class="avatar-img" src="<?= h($employeeAvatarUrl) ?>" alt="<?= h($fullNameTrim) ?>">
+                            <?php else: ?>
+                                <?= h($initials) ?>
+                            <?php endif; ?>
+                        </span>
+                        <span class="sp-avatar-dot"></span>
+                    </a>
+                    <div class="sp-mhero-copy">
+                        <p class="sp-mhero-greet">Hi, <?= h($greetingName) ?></p>
+                        <p class="sp-mhero-office"><?= h($employee['office']) ?></p>
                     </div>
+                    <a class="sp-mhero-ape" href="<?= h(url('profile', ['year' => $year])) ?>">
+                        <span>APE</span>
+                        <strong><?= $apeStepsDone ?>/3</strong>
+                    </a>
+                </div>
+                <div class="sp-mhero-stats">
+                    <a class="sp-mstat" href="<?= h(url('profile', ['year' => $year])) ?>">
+                        <span><?= $latestBpText !== '—' ? 'Latest BP' : ($bloodTypeBadge !== '—' ? 'Blood Type' : 'Latest BP') ?></span>
+                        <strong class="numeric"><?= h($latestBpText !== '—' ? $latestBpText : $bloodTypeBadge) ?></strong>
+                        <small><?= h($latestBpText !== '—' ? 'mmHg' : ($bloodTypeBadge !== '—' ? 'Recorded' : 'Add in APE')) ?></small>
+                    </a>
+                    <a class="sp-mstat" href="<?= h(url('diagnostics', ['cat' => 'laboratory', 'view' => 'results'])) ?>">
+                        <span>Lab Files</span>
+                        <strong class="numeric"><?= $totalReports ?></strong>
+                        <small><?= $approvedReports ?> approved</small>
+                    </a>
+                    <a class="sp-mstat" href="<?= h(url('profile', ['year' => $year])) ?>">
+                        <span><?= $year ?> APE</span>
+                        <strong class="numeric"><?= $apePct ?>%</strong>
+                        <small><?= $apeStepsDone ?> of 3 done</small>
+                    </a>
                 </div>
             </div>
-            <div class="sp-mobile-cta-row">
-                <a class="sp-mcta is-primary" href="<?= h(url('intake', ['year' => $year])) ?>">+ Upload lab</a>
-                <a class="sp-mcta" href="<?= h(url('history')) ?>">Medical history</a>
+
+            <!-- 2x2 Tactile Diagnostic Quick-Launch Grid -->
+            <div class="sp-mhub" aria-label="Diagnostic shortcuts">
+                <a class="sp-mhub-tile" href="<?= h(url('diagnostics', ['cat' => 'laboratory', 'view' => 'results'])) ?>">
+                    <span class="sp-mhub-ic is-chem"><?php ui_icon('flask'); ?></span>
+                    <span class="sp-mhub-txt">
+                        <strong>Laboratory</strong>
+                        <small>Chem · Hema · Lab</small>
+                    </span>
+                </a>
+                <a class="sp-mhub-tile" href="<?= h(url('diagnostics', ['cat' => 'ecg', 'view' => 'results'])) ?>">
+                    <span class="sp-mhub-ic is-hema"><?php ui_icon('ecg'); ?></span>
+                    <span class="sp-mhub-txt">
+                        <strong>ECG</strong>
+                        <small>Tracings &amp; notes</small>
+                    </span>
+                </a>
+                <a class="sp-mhub-tile" href="<?= h(url('diagnostics', ['cat' => 'xray', 'view' => 'results'])) ?>">
+                    <span class="sp-mhub-ic is-endo"><?php ui_icon('xray'); ?></span>
+                    <span class="sp-mhub-txt">
+                        <strong>X-Ray</strong>
+                        <small>Films &amp; reading</small>
+                    </span>
+                </a>
+                <a class="sp-mhub-tile" href="<?= h(url('diagnostics', ['cat' => 'treatment', 'view' => 'results'])) ?>">
+                    <span class="sp-mhub-ic is-urin"><?php ui_icon('visit'); ?></span>
+                    <span class="sp-mhub-txt">
+                        <strong>Treatment</strong>
+                        <small>Visits &amp; guidance</small>
+                    </span>
+                </a>
             </div>
         </section>
 
@@ -1198,11 +1469,24 @@ if (!function_exists('hrd_render_lollipop')) {
                             $activeConsult = $openConsultByFinding[$fItem['finding_key']] ?? null;
                             $tierClass = $idx === 0 ? 'is-obsidian' : ($idx === 1 ? 'is-slate' : 'is-porcelain');
                             $stepIndent = 'sp-step-' . min(3, $idx);
-                            $measuredTxt = $fItem['measured_at'] ? date('d.m.Y', strtotime($fItem['measured_at'])) : 'Date missing';
+                            $measuredTxt = $fItem['measured_at'] ? date('d M Y', strtotime($fItem['measured_at'])) : 'Date missing';
+                            $rawRange = trim((string)$fItem['applicable_range']);
+                            $rawReason = trim((string)$fItem['comparison_reason']);
+                            $isPolicyPending = stripos($rawRange, 'pending clinic sign-off') !== false
+                                || stripos($rawReason, 'pending clinic sign-off') !== false;
+                            $cleanRange = stripos($rawRange, 'pending clinic sign-off') !== false ? '' : $rawRange;
+                            if ($isPolicyPending && stripos($rawReason, 'No printed reference range') !== false) {
+                                $cleanSub = 'No printed reference range on file · For clinic review.';
+                            } elseif ($isPolicyPending) {
+                                $cleanSub = 'For clinic nurse or doctor verification.';
+                            } else {
+                                $cleanSub = $rawReason !== '' ? $rawReason : 'Within recorded reference range.';
+                            }
                         ?>
                             <article class="sp-card <?= $tierClass ?> <?= $stepIndent ?>" data-finding-system="<?= h($fItem['system']) ?>">
                                 <div class="sp-card-top">
                                     <span class="sp-card-dot <?= $fItem['check_in_eligible'] ? 'is-gold' : '' ?>" aria-hidden="true"></span>
+                                    <span class="sp-card-badge"><?= h($fItem['comparison_label']) ?></span>
                                     <time class="sp-card-date numeric"><?= h($measuredTxt) ?></time>
                                 </div>
 
@@ -1210,13 +1494,11 @@ if (!function_exists('hrd_render_lollipop')) {
                                     <h3 class="sp-card-title"><?= h($fItem['metric_name']) ?></h3>
                                     <p class="sp-card-val numeric">
                                         <strong><?= h(trim($fItem['value_raw'] . ' ' . $fItem['unit'])) ?></strong>
-                                        <?php if ($fItem['applicable_range'] !== ''): ?>
-                                            <span>Range <?= h($fItem['applicable_range']) ?></span>
+                                        <?php if ($cleanRange !== ''): ?>
+                                            <span>Ref <?= h($cleanRange) ?></span>
                                         <?php endif; ?>
                                     </p>
-                                    <p class="sp-card-sub">
-                                        <?= h($fItem['comparison_label']) ?><?= $fItem['comparison_reason'] !== '' ? ' · ' . h($fItem['comparison_reason']) : '' ?>
-                                    </p>
+                                    <p class="sp-card-sub"><?= h($cleanSub) ?></p>
                                 </div>
 
                                 <div class="sp-card-foot">

@@ -254,8 +254,9 @@ if (upload) {
                 };
             }
             view.srcObject = stream;
-            await refreshCameraList(track ? track.getSettings().deviceId : "");
             panel.hidden = false;
+            await view.play().catch(() => {});
+            await refreshCameraList(track ? track.getSettings().deviceId : "");
             if (captureBtn) captureBtn.disabled = !(view.videoWidth > 0);
             showMessage("");
         } catch {
@@ -1803,7 +1804,11 @@ if (welcomeSuccess && welcomeStage) {
         doneBtn.addEventListener("click", revealWelcome);
     }
     document.addEventListener("keydown", event => {
-        if (!dismissed && (event.key === "Escape" || event.key === "Enter")) {
+        if (dismissed) return;
+        if (event.key === "Escape") {
+            event.preventDefault();
+            revealWelcome();
+        } else if (event.key === "Enter" && !(document.activeElement && document.activeElement.tagName === "A")) {
             event.preventDefault();
             revealWelcome();
         }
@@ -1855,5 +1860,85 @@ if (navDropdowns.length > 0) {
                 if (trig) trig.focus();
             }
         }
+    });
+}
+
+// --- 22. ICT Employment Classification Toggle (PERMANENT vs NON-PLANTILLA -> COS / JO Dropdown) ---
+document.querySelectorAll("[data-emp-cat-scope]").forEach(scope => {
+    const opts = Array.from(scope.querySelectorAll("[data-emp-cat-opt]"));
+    const nonpWrap = scope.querySelector("[data-non-plantilla-wrap]");
+    const nonpSelect = scope.querySelector("[data-non-plantilla-select]");
+    if (!opts.length) return;
+
+    const syncCat = () => {
+        let selected = "permanent";
+        opts.forEach(opt => {
+            const radio = opt.querySelector('input[type="radio"]');
+            const isChecked = Boolean(radio && radio.checked);
+            opt.classList.toggle("is-active", isChecked);
+            if (isChecked) selected = radio.value;
+        });
+        const showSub = selected === "non_plantilla";
+        if (nonpWrap) nonpWrap.hidden = !showSub;
+        if (nonpSelect) nonpSelect.required = showSub;
+    };
+
+    opts.forEach(opt => {
+        const radio = opt.querySelector('input[type="radio"]');
+        if (radio) radio.addEventListener("change", syncCat);
+    });
+    syncCat();
+});
+
+// --- 23. Security Password Spotlight Focus ---
+if (window.location.hash === "#update-password") {
+    const pwCard = document.getElementById("update-password");
+    if (pwCard) {
+        pwCard.scrollIntoView({ behavior: "smooth", block: "center" });
+        const firstPwInput = pwCard.querySelector("input[type=password]");
+        if (firstPwInput) {
+            window.setTimeout(() => firstPwInput.focus(), 220);
+        }
+    }
+}
+
+// --- 24. Mobile Fixed Bottom Dock Upward Popover Sheets (Records / More) ---
+const mobileSheets = Array.from(document.querySelectorAll("[data-mobile-sheet]"));
+const mobileSheetTriggers = Array.from(document.querySelectorAll("[data-mobile-sheet-open]"));
+const mobileSheetBackdrop = document.querySelector("[data-mobile-sheet-backdrop]");
+if (mobileSheets.length && mobileSheetTriggers.length) {
+    const closeAllMobileSheets = () => {
+        mobileSheets.forEach(sheet => { sheet.hidden = true; });
+        mobileSheetTriggers.forEach(trig => {
+            trig.setAttribute("aria-expanded", "false");
+            trig.classList.remove("is-sheet-open");
+        });
+        if (mobileSheetBackdrop) mobileSheetBackdrop.hidden = true;
+    };
+
+    mobileSheetTriggers.forEach(trig => {
+        trig.addEventListener("click", () => {
+            const targetKey = trig.getAttribute("data-mobile-sheet-open");
+            const sheet = mobileSheets.find(s => s.getAttribute("data-mobile-sheet") === targetKey);
+            if (!sheet) return;
+            const opening = sheet.hidden;
+            closeAllMobileSheets();
+            if (opening) {
+                sheet.hidden = false;
+                trig.setAttribute("aria-expanded", "true");
+                trig.classList.add("is-sheet-open");
+                if (mobileSheetBackdrop) mobileSheetBackdrop.hidden = false;
+            }
+        });
+    });
+
+    document.querySelectorAll("[data-mobile-sheet-close]").forEach(btn => {
+        btn.addEventListener("click", closeAllMobileSheets);
+    });
+    if (mobileSheetBackdrop) {
+        mobileSheetBackdrop.addEventListener("click", closeAllMobileSheets);
+    }
+    document.addEventListener("keydown", event => {
+        if (event.key === "Escape") closeAllMobileSheets();
     });
 }

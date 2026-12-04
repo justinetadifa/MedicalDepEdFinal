@@ -26,7 +26,7 @@ if ($action === 'switch_workspace') {
 if ($workspaceMode === 'employee') {
     $permitted = ['upload', 'upload_batch_item', 'sample', 'save_profile', 'submit_checkin', 'consult_action', 'change_password', 'upload_avatar', 'remove_avatar'];
 } elseif ($user['role'] === 'ict') {
-    $permitted = ['assign_access', 'toggle_account_status', 'link_account_employee', 'change_password', 'upload_avatar', 'remove_avatar'];
+    $permitted = ['ict_provision_account', 'ict_update_employment', 'ict_reset_general_password', 'assign_access', 'toggle_account_status', 'link_account_employee', 'change_password', 'upload_avatar', 'remove_avatar'];
 } else {
     $permitted = ['upload', 'upload_batch_item', 'sample', 'new_manual', 'save_report', 'save_interpretation', 'retry_ocr', 'receive_paper', 'save_profile',
         'assess_ape', 'save_visit', 'add_employee', 'consult_action', 'change_password', 'upload_avatar', 'remove_avatar'];
@@ -526,10 +526,10 @@ if ($action === 'change_password') {
         redirect('security');
     }
     try {
-        save_account_password($db, $actor, $newPw);
+        save_account_password($db, $actor, $newPw, false);
         record_event($db, $actor, 'account', $actor, 'password_updated');
         session_regenerate_id(true);
-        flash($existingHash !== '' ? 'Your password has been updated.' : 'Your sign-in password has been saved.');
+        flash($existingHash !== '' ? 'Your personal password has been updated. Your account is now secured.' : 'Your sign-in password has been saved.');
     } catch (Throwable) {
         flash('Could not save your password right now. Please try again.', 'error');
     }
@@ -579,6 +579,176 @@ if ($action === 'remove_avatar') {
         flash('Your profile picture has been removed.');
     }
     redirect('security');
+}
+
+// --- ICT Provision New DepEd Employee Account (email + Permanent / Non-Plantilla COS/JO + general password) ---
+if ($action === 'ict_provision_account') {
+    if ($user['role'] !== 'ict' || $workspaceMode !== 'staff') {
+        problem(403, 'Only ICT staff can provision DepEd employee accounts.');
+    }
+    $firstName = mb_strtoupper(mb_substr(post('first_name'), 0, 60, 'UTF-8'), 'UTF-8');
+    $middleName = mb_strtoupper(mb_substr(post('middle_name'), 0, 60, 'UTF-8'), 'UTF-8');
+    $lastName = mb_strtoupper(mb_substr(post('last_name'), 0, 60, 'UTF-8'), 'UTF-8');
+    $sex = post('sex');
+    $rawEmail = post('email_local');
+    $office = post('office');
+    $empCat = post('employment_category');
+    $nonPlantillaType = post('non_plantilla_type');
+    $assignedRole = post('assigned_role', 'personnel');
+    $employeeNoInput = strtoupper(trim(post('employee_no')));
+    $initialPw = is_string($_POST['initial_password'] ?? null) ? $_POST['initial_password'] : '';
+
+    $_SESSION['ict_provision_draft'] = [
+        'first_name' => $firstName,
+        'middle_name' => $middleName,
+        'last_name' => $lastName,
+        'sex' => $sex,
+        'email_local' => $rawEmail,
+        'office' => $office,
+        'employment_category' => $empCat,
+        'non_plantilla_type' => $nonPlantillaType,
+        'assigned_role' => $assignedRole,
+        'employee_no' => $employeeNoInput,
+    ];
+
+    try {
+        if ($firstName === '' || $lastName === '') {
+            throw new DomainException('Enter both the employee\'s first name and last name.');
+        }
+        if (!isset(REGISTRATION_SEX_OPTIONS[$sex])) {
+            throw new DomainException('Select the employee\'s sex (Male or Female).');
+        }
+        $email = compose_registration_email($config, $rawEmail);
+        if ($email === '' || !allowed_email($config, $email)) {
+            $hint = '@' . registration_email_domain($config);
+            throw new DomainException("Enter a valid DepEd email ending in {$hint}.");
+        }
+        if (!in_array($office, DEPED_OFFICES, true)) {
+            throw new DomainException('Choose a valid DepEd Regional Office I designated office.');
+        }
+        $employmentStatus = resolve_employment_status($empCat, $nonPlantillaType);
+        if ($employmentStatus === null) {
+            throw new DomainException('Choose Permanent or Non-Plantilla (Contract of Service / Job Order).');
+        }
+        if (!isset(ASSIGNABLE_ROLES[$assignedRole])) {
+            throw new DomainException('Choose a valid workspace role.');
+        }
+        if ($employeeNoInput !== '' && !preg_match('/\A[A-Z0-9-]{2,24}\z/', $employeeNoInput)) {
+            throw new DomainException('Employee ID must use 2 to 24 letters, numbers, or hyphens (or leave blank to auto-generate).');
+        }
+        $pwErr = validate_new_password($initialPw, $initialPw);
+        if ($pwErr !== null) {
+            throw new DomainException('Initial general password must be at least 8 characters and include 1 uppercase letter and 1 number.');
+        }
+        if (row($db, 'SELECT id FROM accounts WHERE email = ? LIMIT 1', [$email])) {
+            throw new DomainException("An account for {$email} already exists in the directory.");
+        }
+        if ($employeeNoInput !== '' && row($db, 'SELECT id FROM employees WHERE employee_no = ? LIMIT 1', [$employeeNoInput])) {
+            throw new DomainException("Employee ID {$employeeNoInput} is already assigned.");
+        }
+
+        $fullName = registration_full_name($firstName, $middleName, $lastName);
+        $db->beginTransaction();
+        try {
+            $employeeNo = $employeeNoInput;
+            if ($employeeNo === '') {
+                $prefix = 'RO1-' . date('Y') . '-';
+                for ($attempt = 0; $attempt < 12; $attempt++) {
+                    $cand = $prefix . str_pad((string)random_int(1000, 9999), 4, '0', STR_PAD_LEFT);
+                    if (!row($db, 'SELECT id FROM employees WHERE employee_no = ?', [$cand])) {
+                        $employeeNo = $cand;
+                        break;
+                    }
+                }
+                if ($employeeNo === '') {
+                    $employeeNo = 'RO1-' . strtoupper(bin2hex(random_bytes(4)));
+                }
+            }
+            execute(
+                $db,
+                'INSERT INTO employees (employee_no, full_name, office, sex, employment_status) VALUES (?, ?, ?, ?, ?)',
+                [$employeeNo, $fullName, $office, $sex, $employmentStatus]
+            );
+            $newEmpId = (int)$db->lastInsertId();
+            $pwHash = password_hash($initialPw, PASSWORD_DEFAULT);
+            execute(
+                $db,
+                'INSERT INTO accounts (email, display_name, role, employee_id, password_hash, must_change_password, enabled)
+                 VALUES (?, ?, ?, ?, ?, 1, 1)',
+                [$email, $fullName, $assignedRole, $newEmpId, $pwHash]
+            );
+            $newAccId = (int)$db->lastInsertId();
+            record_event($db, $actor, 'account', $newAccId, 'account_provisioned');
+            $db->commit();
+        } catch (Throwable $inner) {
+            $db->rollBack();
+            throw $inner;
+        }
+        unset($_SESSION['ict_provision_draft']);
+        flash("Provisioned {$email} ({$employmentStatus} · " . ROLE_LABELS[$assignedRole] . "). Employee will be prompted to change their general password upon sign-in.");
+    } catch (DomainException $error) {
+        flash($error->getMessage(), 'error');
+    } catch (PDOException) {
+        flash('Could not create the DepEd account right now. Check for duplicate email or employee ID and try again.', 'error');
+    }
+    redirect('accounts');
+}
+
+// --- ICT Update Employment Classification (Permanent / Non-Plantilla COS or JO) ---
+if ($action === 'ict_update_employment') {
+    if ($user['role'] !== 'ict' || $workspaceMode !== 'staff') {
+        problem(403, 'Only ICT staff can update employment classifications.');
+    }
+    $targetEmpId = max(0, (int)post('employee_id'));
+    $empChoice = post('employment_choice');
+    $resolved = match ($empChoice) {
+        'permanent' => 'Permanent',
+        'cos' => 'Non-Plantilla – Contract of Service (COS)',
+        'jo' => 'Non-Plantilla – Job Order (JO)',
+        default => null,
+    };
+    if ($targetEmpId <= 0 || $resolved === null) {
+        flash('Choose a valid employment classification (Permanent, COS, or JO).', 'error');
+        redirect('accounts');
+    }
+    $emp = row($db, 'SELECT id, full_name FROM employees WHERE id = ?', [$targetEmpId]);
+    if (!$emp) {
+        flash('Linked employee record not found.', 'error');
+        redirect('accounts');
+    }
+    execute($db, 'UPDATE employees SET employment_status = ? WHERE id = ?', [$resolved, $targetEmpId]);
+    record_event($db, $actor, 'employee', $targetEmpId, 'employment_updated');
+    flash("Updated employment classification for {$emp['full_name']} to {$resolved}.");
+    redirect('accounts');
+}
+
+// --- ICT Reset / Issue General Password (flags must_change_password = 1) ---
+if ($action === 'ict_reset_general_password') {
+    if ($user['role'] !== 'ict' || $workspaceMode !== 'staff') {
+        problem(403, 'Only ICT staff can issue general passwords.');
+    }
+    $targetAccId = max(0, (int)post('account_id'));
+    $target = row($db, 'SELECT id, display_name, email FROM accounts WHERE id = ? AND enabled = 1', [$targetAccId]);
+    if (!$target) {
+        flash('Active account not found.', 'error');
+        redirect('accounts');
+    }
+    if ($targetAccId === $actor) {
+        flash('Use Account & security to update your own password.', 'error');
+        redirect('accounts');
+    }
+    $genPw = is_string($_POST['general_password'] ?? null) && $_POST['general_password'] !== ''
+        ? $_POST['general_password']
+        : DEFAULT_GENERAL_PASSWORD;
+    $pwErr = validate_new_password($genPw, $genPw);
+    if ($pwErr !== null) {
+        flash('General password must be at least 8 characters with 1 uppercase letter and 1 number.', 'error');
+        redirect('accounts');
+    }
+    save_account_password($db, $targetAccId, $genPw, true);
+    record_event($db, $actor, 'account', $targetAccId, 'general_password_issued');
+    flash("Issued general password (" . $genPw . ") for {$target['display_name']} ({$target['email']}). They will be prompted to change it on next sign-in.");
+    redirect('accounts');
 }
 
 // --- ICT Account Enable / Disable Toggle (guards self & last active ICT admin) ---

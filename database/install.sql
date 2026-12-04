@@ -10,7 +10,7 @@ CREATE TABLE IF NOT EXISTS employees (
   birth_date DATE NULL,
   sex VARCHAR(30) NOT NULL DEFAULT '',
   position_title VARCHAR(120) NOT NULL DEFAULT '',
-  employment_status VARCHAR(40) NOT NULL DEFAULT '',
+  employment_status VARCHAR(80) NOT NULL DEFAULT '',
   active TINYINT NOT NULL DEFAULT 1,
   INDEX employee_name (full_name)
 ) ENGINE=InnoDB;
@@ -22,6 +22,7 @@ CREATE TABLE IF NOT EXISTS accounts (
   role ENUM('personnel','nurse','doctor','ict') NOT NULL,
   employee_id INT UNSIGNED NULL UNIQUE,
   password_hash VARCHAR(255) NULL DEFAULT NULL,
+  must_change_password TINYINT NOT NULL DEFAULT 0,
   avatar_key VARCHAR(80) NULL DEFAULT NULL,
   enabled TINYINT NOT NULL DEFAULT 1,
   FOREIGN KEY (employee_id) REFERENCES employees (id)
