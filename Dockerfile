@@ -1,4 +1,4 @@
-FROM php:8.2-apache
+FROM php:8.2-apache-bookworm
 
 ENV ALLOW_REMOTE=1 \
     PORT=8080 \
@@ -16,6 +16,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         libfreetype6-dev \
         libglib2.0-0 \
         libgl1 \
+        libgomp1 \
     && docker-php-ext-configure gd --with-freetype --with-jpeg \
     && docker-php-ext-install -j"$(nproc)" pdo_mysql gd \
     && a2enmod rewrite headers \
@@ -32,11 +33,12 @@ RUN { \
 
 WORKDIR /var/www/html
 
-# Install Python RapidOCR dependencies first for better Docker layer caching
+# Install Python RapidOCR dependencies first for better Docker layer caching and verify import
 COPY ocr/requirements.txt /var/www/html/ocr/requirements.txt
 RUN python3 -m venv /opt/ocr-venv \
     && /opt/ocr-venv/bin/pip install --no-cache-dir --upgrade pip \
-    && /opt/ocr-venv/bin/pip install --no-cache-dir -r /var/www/html/ocr/requirements.txt
+    && /opt/ocr-venv/bin/pip install --no-cache-dir -r /var/www/html/ocr/requirements.txt \
+    && /opt/ocr-venv/bin/python -c "from rapidocr_onnxruntime import RapidOCR; RapidOCR(); print('RapidOCR ready')"
 
 COPY . /var/www/html
 COPY docker/apache.conf /etc/apache2/sites-available/000-default.conf
