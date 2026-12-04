@@ -16,12 +16,12 @@ if (is_file($root . '/app/config.local.php')) {
 }
 
 $pdo = null;
-for ($attempt = 1; $attempt <= 20; $attempt++) {
+for ($attempt = 1; $attempt <= 6; $attempt++) {
     try {
         $pdo = Database::getInstance($config);
         break;
     } catch (Throwable $e) {
-        fwrite(STDOUT, "[init-db] Waiting for database ({$config['db_host']}:{$config['db_port']}/{$config['db_name']}) attempt {$attempt}/20...\n");
+        fwrite(STDOUT, "[init-db] Waiting for database ({$config['db_host']}:{$config['db_port']}/{$config['db_name']}) attempt {$attempt}/6...\n");
         sleep(2);
     }
 }
@@ -44,7 +44,13 @@ $execSqlFile = static function (PDO $db, string $path) use ($stripUse): void {
     }
     $clean = $stripUse($raw);
     $db->setAttribute(PDO::ATTR_EMULATE_PREPARES, true);
-    $db->exec($clean);
+    $stmt = $db->query($clean);
+    if ($stmt instanceof PDOStatement) {
+        do {
+            $stmt->fetchAll();
+        } while ($stmt->nextRowset());
+        $stmt->closeCursor();
+    }
     $db->setAttribute(PDO::ATTR_EMULATE_PREPARES, false);
 };
 
