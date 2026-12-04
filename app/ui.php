@@ -6,12 +6,13 @@ const PAGE_TITLES = [
     'register_email' => 'Email Verification', 'register_verify' => 'Email Verification',
     'register_password' => 'Create a Password', 'welcome' => 'Welcome',
     'verify' => 'Enter your code', 'problem' => 'Page unavailable',
-    'clinic' => 'Clinic overview', 'health' => 'My health', 'profile' => 'APE health profile',
-    'ape' => 'Annual physical exams', 'reports' => 'Clinical reports', 'report' => 'Report details',
+    'clinic' => 'Clinic overview', 'health' => 'My health', 'history' => 'Past medical history', 'profile' => 'APE health profile',
+    'ape' => 'Annual physical exams', 'diagnostics' => 'Clinical diagnostics',
+    'reports' => 'Clinical reports', 'report' => 'Report details',
     'review' => 'Review report', 'intake' => 'Upload report', 'employees' => 'Employees', 'chart' => 'Employee chart',
     'visits' => 'Clinic visits', 'visit_new' => 'Record clinic visit', 'visit' => 'Clinic visit', 'summary' => 'Clinic reports',
     'consults' => 'Consultations', 'consult' => 'Consultation details', 'checkin' => 'Clinic check-in',
-    'accounts' => 'User directory', 'security' => 'Account & security',
+    'accounts' => 'User directory', 'security' => 'Account & security', 'avatar' => 'Profile photo',
 ];
 
 function url(string $page, array $params = []): string
@@ -56,6 +57,15 @@ function ui_icon(string $name, string $class = 'icon'): void
         'message' => '<path d="M21 12a8.5 8.5 0 0 1-8.5 8.5c-1.4 0-2.7-.3-3.9-.9L3 21l1.4-5.2A8.5 8.5 0 1 1 21 12Z"/><path d="M8.5 11.5h7m-7 3h4.5"/>',
         'alert' => '<path d="M10.3 3.9 1.8 18.2A2 2 0 0 0 3.5 21h17a2 2 0 0 0 1.7-2.8L13.7 3.9a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4m0 4h.01"/>',
         'download' => '<path d="M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>',
+        'history' => '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3.2 2"/>',
+        'camera' => '<path d="M4 8a2 2 0 0 1 2-2h2.2l1.4-2h4.8l1.4 2H18a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8Z"/><circle cx="12" cy="13" r="3.5"/>',
+        'print' => '<path d="M6 9V4h12v5M6 18H4a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1h16a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-2"/><rect x="6" y="14" width="12" height="6" rx="1"/>',
+        'flask' => '<path d="M10 3v5.5L5.2 17a2.5 2.5 0 0 0 2.2 3.7h9.2a2.5 2.5 0 0 0 2.2-3.7L14 8.5V3M8.5 3h7M7.5 14.5h9"/>',
+        'ecg' => '<path d="M3 12h4l2.2-6 3.6 12 2.4-6H21"/>',
+        'xray' => '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M12 7v10M8.5 9.5h7M8 13h8M9 16h6"/>',
+        'upload' => '<path d="M12 16V4m0 0-4 4m4-4 4 4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>',
+        'notes' => '<path d="M6 4h12a1 1 0 0 1 1 1v14l-4-2.5L11 19l-5-2.5V5a1 1 0 0 1 1-1Z"/><path d="M9 9h6m-6 3.5h4.5"/>',
+        'chevron-down' => '<path d="m6 9 6 6 6-6"/>',
     };
     ?><svg class="<?= h($class) ?>" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor"
         stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><?= $shape ?></svg><?php
@@ -135,11 +145,11 @@ function employee_select(array $employees, int $selected = 0): void
     <?php
 }
 
-function input_field(string $label, string $name, mixed $value = '', string $type = 'text', int $limit = 120, bool $required = false): void
+function input_field(string $label, string $name, mixed $value = '', string $type = 'text', int $limit = 120, bool $required = false, bool $uppercase = false): void
 {
     ?><label><?= h($label) ?>
         <input type="<?= h($type) ?>" name="<?= h($name) ?>" value="<?= h($value ?? '') ?>"
-            <?= $type === 'text' ? 'maxlength="' . $limit . '"' : '' ?> <?= $required ? 'required' : '' ?>>
+            <?= $type === 'text' ? 'maxlength="' . $limit . '"' : '' ?> <?= $required ? 'required' : '' ?><?= $uppercase ? ' autocapitalize="characters" data-force-uppercase' : '' ?>>
     </label><?php
 }
 

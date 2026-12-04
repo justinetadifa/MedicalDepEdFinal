@@ -22,6 +22,7 @@ CREATE TABLE IF NOT EXISTS accounts (
   role ENUM('personnel','nurse','doctor','ict') NOT NULL,
   employee_id INT UNSIGNED NULL UNIQUE,
   password_hash VARCHAR(255) NULL DEFAULT NULL,
+  avatar_key VARCHAR(80) NULL DEFAULT NULL,
   enabled TINYINT NOT NULL DEFAULT 1,
   FOREIGN KEY (employee_id) REFERENCES employees (id)
 ) ENGINE=InnoDB;
@@ -79,6 +80,9 @@ CREATE TABLE IF NOT EXISTS reports (
   extraction_note TEXT NULL,
   source_identity VARCHAR(255) NOT NULL DEFAULT '',
   review_message VARCHAR(600) NOT NULL DEFAULT '',
+  interpretation TEXT NULL DEFAULT NULL,
+  interpretation_by INT UNSIGNED NULL DEFAULT NULL,
+  interpretation_at DATETIME NULL DEFAULT NULL,
   submitted_by INT UNSIGNED NULL,
   reviewed_by INT UNSIGNED NULL,
   legacy_reviewer VARCHAR(120) NULL,
@@ -92,6 +96,7 @@ CREATE TABLE IF NOT EXISTS reports (
   FOREIGN KEY (submitted_by) REFERENCES accounts (id),
   FOREIGN KEY (reviewed_by) REFERENCES accounts (id),
   FOREIGN KEY (received_by) REFERENCES accounts (id),
+  FOREIGN KEY (interpretation_by) REFERENCES accounts (id),
   UNIQUE (employee_id, source_hash),
   INDEX reports_employee_year (employee_id, ape_year),
   INDEX reports_by_status (review_status, report_date),

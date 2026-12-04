@@ -159,7 +159,7 @@
                 <!-- 4. Optional Employee Note -->
                 <label>5. Short note for the clinic nurse or doctor <span class="opt-tag">(optional)</span>
                     <textarea name="employee_note" maxlength="1500" rows="3"
-                              placeholder="e.g. Been stressed and irritable with deadlines this past week, or questions about this lab result."><?= h($savedNote) ?></textarea>
+                              placeholder="Share recent stress, workload, symptoms, or questions about this lab result."><?= h($savedNote) ?></textarea>
                 </label>
 
                 <div class="actions">
@@ -639,7 +639,7 @@
                                         </select>
                                     </label>
                                     <label>Optional brief update visible to employee
-                                        <input type="text" name="public_note" maxlength="400" placeholder="e.g. Forwarded to the clinic physician for review.">
+                                        <input type="text" name="public_note" maxlength="400" placeholder="Optional short status update visible to employee">
                                     </label>
                                 </div>
                                 <button type="submit" class="button secondary">Escalate to doctor</button>

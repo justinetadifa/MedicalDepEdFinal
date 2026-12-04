@@ -21,33 +21,131 @@ if ($shell) {
     }
     if ($workspaceMode === 'employee') {
         $nav = [
-            'health' => ['My health', 'My health', 'health'],
-            'consults' => ['My consultations', 'Consultations', 'message'],
-            'profile' => ['APE profile', 'APE profile', 'calendar'],
-            'reports' => ['My reports', 'My reports', 'report'],
+            'health' => ['label' => 'My health', 'short' => 'My health', 'icon' => 'health', 'href' => url('health')],
+            'history' => ['label' => 'Past medical history', 'short' => 'History', 'icon' => 'history', 'href' => url('history')],
+            'lab_menu' => [
+                'label' => 'Laboratory results', 'short' => 'Laboratory', 'icon' => 'flask',
+                'items' => [
+                    ['label' => 'Upload Laboratory Result', 'sub' => 'Scan & OCR multiple lab sheets', 'icon' => 'upload', 'href' => url('intake', ['type' => 'laboratory'])],
+                    ['label' => 'View Uploaded Lab Results', 'sub' => 'Filter by test, panel & date', 'icon' => 'report', 'href' => url('diagnostics', ['cat' => 'laboratory', 'view' => 'results']),
+                     'chips' => [
+                         ['Chemistry', url('diagnostics', ['cat' => 'laboratory', 'view' => 'results', 'panel' => 'Chemistry'])],
+                         ['Hematology', url('diagnostics', ['cat' => 'laboratory', 'view' => 'results', 'panel' => 'Hematology'])],
+                         ['Urinalysis', url('diagnostics', ['cat' => 'laboratory', 'view' => 'results', 'panel' => 'Urinalysis'])],
+                         ['Endocrinology', url('diagnostics', ['cat' => 'laboratory', 'view' => 'results', 'panel' => 'Endocrinology/Tumor Markers'])],
+                     ]],
+                    ['label' => 'Interpretation', 'sub' => 'Clinic impressions & flagged findings', 'icon' => 'notes', 'href' => url('diagnostics', ['cat' => 'laboratory', 'view' => 'interpretation'])],
+                ],
+            ],
+            'ecg_menu' => [
+                'label' => 'ECG results', 'short' => 'ECG', 'icon' => 'ecg',
+                'items' => [
+                    ['label' => 'Upload ECG Result', 'sub' => 'Upload scanned ECG tracings', 'icon' => 'upload', 'href' => url('intake', ['type' => 'ecg'])],
+                    ['label' => 'View ECG Result', 'sub' => 'Inspect uploaded ECG records', 'icon' => 'eye', 'href' => url('diagnostics', ['cat' => 'ecg', 'view' => 'results'])],
+                    ['label' => 'Interpretation', 'sub' => 'Clinician ECG reading & notes', 'icon' => 'notes', 'href' => url('diagnostics', ['cat' => 'ecg', 'view' => 'interpretation'])],
+                ],
+            ],
+            'xray_menu' => [
+                'label' => 'X-Ray results', 'short' => 'X-Ray', 'icon' => 'xray',
+                'items' => [
+                    ['label' => 'Upload X-Ray Result', 'sub' => 'Upload scanned chest X-Ray reports', 'icon' => 'upload', 'href' => url('intake', ['type' => 'xray'])],
+                    ['label' => 'View X-Ray Result', 'sub' => 'Inspect uploaded X-Ray films & reports', 'icon' => 'eye', 'href' => url('diagnostics', ['cat' => 'xray', 'view' => 'results'])],
+                    ['label' => 'Interpretation', 'sub' => 'Radiology & physician impression', 'icon' => 'notes', 'href' => url('diagnostics', ['cat' => 'xray', 'view' => 'interpretation'])],
+                ],
+            ],
+            'treatment_menu' => [
+                'label' => 'Treatment record', 'short' => 'Treatment', 'icon' => 'visit',
+                'items' => [
+                    ['label' => 'Treatment Record', 'sub' => 'Clinic visits, care & prescriptions', 'icon' => 'visit', 'href' => url('diagnostics', ['cat' => 'treatment', 'view' => 'results'])],
+                    ['label' => 'Interpretation', 'sub' => 'Clinician guidance & follow-ups', 'icon' => 'notes', 'href' => url('diagnostics', ['cat' => 'treatment', 'view' => 'interpretation'])],
+                    ['label' => 'APE Health Profile', 'sub' => 'Annual Physical Exam summary', 'icon' => 'calendar', 'href' => url('profile')],
+                    ['label' => 'All My Uploads', 'sub' => 'Track pending & submitted files', 'icon' => 'report', 'href' => url('reports')],
+                ],
+            ],
+            'consults' => ['label' => 'My consultations', 'short' => 'Consults', 'icon' => 'message', 'href' => url('consults'), 'badge' => $employeeConsultBadge, 'badge_class' => 'is-reply'],
         ];
     } elseif ($user['role'] === 'ict') {
-        $nav = ['accounts' => ['User directory', 'Directory', 'account']];
+        $nav = ['accounts' => ['label' => 'User directory', 'short' => 'Directory', 'icon' => 'account', 'href' => url('accounts')]];
     } else {
         $nav = [
-            'clinic' => ['Overview', 'Overview', 'overview'],
-            'consults' => ['Consultations', 'Consultations', 'message'],
-            'ape' => ['Annual physical exams', 'Exams', 'calendar'],
-            'reports' => ['Clinical reports', 'Reports', 'report'],
-            'visits' => ['Clinic visits', 'Visits', 'visit'],
-            'employees' => ['Employees', 'Employees', 'users'],
-            'summary' => ['Clinic summaries', 'Summaries', 'chart'],
+            'clinic' => ['label' => 'Overview', 'short' => 'Overview', 'icon' => 'overview', 'href' => url('clinic')],
+            'lab_menu' => [
+                'label' => 'Laboratory results', 'short' => 'Laboratory', 'icon' => 'flask',
+                'items' => [
+                    ['label' => 'Upload Laboratory Result', 'sub' => 'Batch upload & RapidOCR extract', 'icon' => 'upload', 'href' => url('intake', ['type' => 'laboratory'])],
+                    ['label' => 'View Uploaded Lab Results', 'sub' => 'Chemistry, Hematology, Urinalysis & Endo', 'icon' => 'report', 'href' => url('diagnostics', ['cat' => 'laboratory', 'view' => 'results']),
+                     'chips' => [
+                         ['Chemistry', url('diagnostics', ['cat' => 'laboratory', 'view' => 'results', 'panel' => 'Chemistry'])],
+                         ['Hematology', url('diagnostics', ['cat' => 'laboratory', 'view' => 'results', 'panel' => 'Hematology'])],
+                         ['Urinalysis', url('diagnostics', ['cat' => 'laboratory', 'view' => 'results', 'panel' => 'Urinalysis'])],
+                         ['Endocrinology', url('diagnostics', ['cat' => 'laboratory', 'view' => 'results', 'panel' => 'Endocrinology/Tumor Markers'])],
+                     ]],
+                    ['label' => 'Interpretation', 'sub' => 'Write & review lab interpretations', 'icon' => 'notes', 'href' => url('diagnostics', ['cat' => 'laboratory', 'view' => 'interpretation'])],
+                    ['label' => 'Division Review Queue', 'sub' => 'Triage reports by DepEd division', 'icon' => 'overview', 'href' => url('reports')],
+                ],
+            ],
+            'ecg_menu' => [
+                'label' => 'ECG results', 'short' => 'ECG', 'icon' => 'ecg',
+                'items' => [
+                    ['label' => 'Upload ECG Result', 'sub' => 'Batch upload ECG tracings', 'icon' => 'upload', 'href' => url('intake', ['type' => 'ecg'])],
+                    ['label' => 'View ECG Result', 'sub' => 'Inspect all uploaded ECGs', 'icon' => 'eye', 'href' => url('diagnostics', ['cat' => 'ecg', 'view' => 'results'])],
+                    ['label' => 'Interpretation', 'sub' => 'Enter & review ECG impressions', 'icon' => 'notes', 'href' => url('diagnostics', ['cat' => 'ecg', 'view' => 'interpretation'])],
+                ],
+            ],
+            'xray_menu' => [
+                'label' => 'X-Ray results', 'short' => 'X-Ray', 'icon' => 'xray',
+                'items' => [
+                    ['label' => 'Upload X-Ray Result', 'sub' => 'Batch upload chest X-Ray scans', 'icon' => 'upload', 'href' => url('intake', ['type' => 'xray'])],
+                    ['label' => 'View X-Ray Result', 'sub' => 'Inspect all uploaded X-Rays', 'icon' => 'eye', 'href' => url('diagnostics', ['cat' => 'xray', 'view' => 'results'])],
+                    ['label' => 'Interpretation', 'sub' => 'Enter & review X-Ray findings', 'icon' => 'notes', 'href' => url('diagnostics', ['cat' => 'xray', 'view' => 'interpretation'])],
+                ],
+            ],
+            'treatment_menu' => [
+                'label' => 'Treatment & Consults', 'short' => 'Treatment', 'icon' => 'visit', 'badge' => $clinicConsultBadge, 'badge_class' => '',
+                'items' => [
+                    ['label' => 'Treatment Records', 'sub' => 'All clinic visits & prescriptions', 'icon' => 'visit', 'href' => url('visits')],
+                    ['label' => 'Record Treatment / Visit', 'sub' => 'Log SOAP notes, Rx & disposition', 'icon' => 'upload', 'href' => url('visit_new')],
+                    ['label' => 'Consultations Queue', 'sub' => $clinicConsultBadge > 0 ? $clinicConsultBadge . ' active employee check-ins' : 'Employee triage messages', 'icon' => 'message', 'href' => url('consults'), 'badge' => $clinicConsultBadge],
+                    ['label' => 'Treatment Interpretation', 'sub' => 'Assessments, plans & follow-ups', 'icon' => 'notes', 'href' => url('diagnostics', ['cat' => 'treatment', 'view' => 'interpretation'])],
+                ],
+            ],
+            'employees' => ['label' => 'Employees', 'short' => 'Employees', 'icon' => 'users', 'href' => url('employees')],
+            'exams_menu' => [
+                'label' => 'Exams & Summaries', 'short' => 'Exams', 'icon' => 'calendar',
+                'items' => [
+                    ['label' => 'Annual Physical Exams', 'sub' => 'APE roster & clinician assessments', 'icon' => 'calendar', 'href' => url('ape')],
+                    ['label' => 'Clinic Summaries', 'sub' => 'Division compliance & monthly stats', 'icon' => 'chart', 'href' => url('summary')],
+                ],
+            ],
         ];
     }
+    $activeDiagCat = $page === 'diagnostics' ? query('cat', 'laboratory') : ($page === 'intake' ? query('type', 'laboratory') : '');
+    if (in_array($page, ['report', 'review'], true) && isset($report['document_type'])) {
+        $activeDiagCat = (string)$report['document_type'];
+    }
     $selected = match ($page) {
-        'visit', 'visit_new' => 'visits',
-        'intake', 'report', 'review' => 'reports',
-        'consult', 'checkin' => 'consults',
-        'profile' => $workspaceMode === 'employee' ? 'profile' : 'employees',
+        'diagnostics' => match ($activeDiagCat) {
+            'ecg' => 'ecg_menu',
+            'xray' => 'xray_menu',
+            'treatment' => 'treatment_menu',
+            default => 'lab_menu',
+        },
+        'intake', 'report', 'review' => match ($activeDiagCat) {
+            'ecg' => 'ecg_menu',
+            'xray' => 'xray_menu',
+            default => 'lab_menu',
+        },
+        'reports' => 'lab_menu',
+        'visit', 'visit_new', 'visits' => 'treatment_menu',
+        'consults', 'consult', 'checkin' => $workspaceMode === 'employee' ? 'consults' : 'treatment_menu',
+        'ape', 'summary' => 'exams_menu',
+        'history' => $workspaceMode === 'employee' ? 'history' : 'employees',
+        'profile' => $workspaceMode === 'employee' ? 'treatment_menu' : 'employees',
         'chart' => 'employees',
         default => $page,
     };
     preg_match('/^\X/u', trim($user['display_name']), $initial);
+    $userAvatarUrl = account_avatar_url($user);
 }
 ?>
 <!doctype html>
@@ -79,16 +177,61 @@ if ($shell) {
             <span><strong>Employee Health</strong><small>DepEd · Regional Office I</small></span>
         </a>
         <nav class="topbar-nav" aria-label="<?= h($workspace) ?>">
-            <?php foreach ($nav as $link => [$label, $short, $icon]): ?>
-                <a class="topbar-pill" href="<?= h(url($link)) ?>" <?= $selected === $link ? 'aria-current="page"' : '' ?>>
-                    <?php ui_icon($icon, 'topbar-pill-icon'); ?>
-                    <span><?= h($short) ?></span>
-                    <?php if ($link === 'consults' && $clinicConsultBadge > 0): ?>
-                        <span class="nav-count-badge" aria-label="<?= $clinicConsultBadge ?> open consultations"><?= $clinicConsultBadge ?></span>
-                    <?php elseif ($link === 'consults' && $employeeConsultBadge > 0): ?>
-                        <span class="nav-count-badge is-reply" aria-label="<?= $employeeConsultBadge ?> clinic <?= $employeeConsultBadge === 1 ? 'reply' : 'replies' ?> awaiting you"><?= $employeeConsultBadge ?></span>
-                    <?php endif; ?>
-                </a>
+            <?php foreach ($nav as $link => $item):
+                $isActive = $selected === $link;
+                $hasMenu = !empty($item['items']);
+                $badgeCount = (int)($item['badge'] ?? 0);
+                $badgeCls = (string)($item['badge_class'] ?? '');
+            ?>
+                <?php if ($hasMenu): ?>
+                    <div class="nav-dd" data-nav-dd>
+                        <button type="button"
+                                class="topbar-pill nav-dd-trigger<?= $isActive ? ' is-current' : '' ?>"
+                                data-nav-dd-trigger
+                                aria-expanded="false"
+                                aria-haspopup="menu"
+                                <?= $isActive ? 'aria-current="page"' : '' ?>>
+                            <?php ui_icon($item['icon'], 'topbar-pill-icon'); ?>
+                            <span><?= h($item['short']) ?></span>
+                            <?php if ($badgeCount > 0): ?>
+                                <span class="nav-count-badge <?= h($badgeCls) ?>"><?= $badgeCount ?></span>
+                            <?php endif; ?>
+                            <?php ui_icon('chevron-down', 'nav-dd-caret'); ?>
+                        </button>
+                        <div class="nav-dd-menu" data-nav-dd-menu role="menu" hidden>
+                            <div class="nav-dd-head"><?= h($item['label']) ?></div>
+                            <?php foreach ($item['items'] as $sub): ?>
+                                <div class="nav-dd-entry">
+                                    <a class="nav-dd-item" role="menuitem" href="<?= h($sub['href']) ?>">
+                                        <span class="nav-dd-icon-box" aria-hidden="true"><?php ui_icon($sub['icon'], 'nav-dd-icon'); ?></span>
+                                        <span class="nav-dd-copy">
+                                            <strong><?= h($sub['label']) ?></strong>
+                                            <?php if (!empty($sub['sub'])): ?><small><?= h($sub['sub']) ?></small><?php endif; ?>
+                                        </span>
+                                        <?php if (!empty($sub['badge'])): ?>
+                                            <span class="nav-count-badge"><?= (int)$sub['badge'] ?></span>
+                                        <?php endif; ?>
+                                    </a>
+                                    <?php if (!empty($sub['chips'])): ?>
+                                        <div class="nav-dd-chips" aria-label="Laboratory panels">
+                                            <?php foreach ($sub['chips'] as [$cLabel, $cHref]): ?>
+                                                <a class="nav-dd-chip" role="menuitem" href="<?= h($cHref) ?>"><?= h($cLabel) ?></a>
+                                            <?php endforeach; ?>
+                                        </div>
+                                    <?php endif; ?>
+                                </div>
+                            <?php endforeach; ?>
+                        </div>
+                    </div>
+                <?php else: ?>
+                    <a class="topbar-pill" href="<?= h($item['href']) ?>" <?= $isActive ? 'aria-current="page"' : '' ?>>
+                        <?php ui_icon($item['icon'], 'topbar-pill-icon'); ?>
+                        <span><?= h($item['short']) ?></span>
+                        <?php if ($badgeCount > 0): ?>
+                            <span class="nav-count-badge <?= h($badgeCls) ?>" aria-label="<?= $badgeCount ?> active items"><?= $badgeCount ?></span>
+                        <?php endif; ?>
+                    </a>
+                <?php endif; ?>
             <?php endforeach; ?>
         </nav>
         <div class="topbar-tools">
@@ -101,8 +244,14 @@ if ($shell) {
                 </form>
             <?php endif; ?>
             <?php if ($config['demo_mode']): ?><span class="system-label">Practice data</span><?php endif; ?>
-            <a class="topbar-account<?= $page === 'security' ? ' is-current' : '' ?>" href="<?= h(url('security')) ?>" title="Account and password settings">
-                <span class="avatar" aria-hidden="true"><?= h(strtoupper($initial[0] ?? '?')) ?></span>
+            <a class="topbar-account<?= $page === 'security' ? ' is-current' : '' ?>" href="<?= h(url('security')) ?>" title="Account, profile picture, and password settings">
+                <span class="avatar<?= $userAvatarUrl ? ' has-photo' : '' ?>" aria-hidden="true">
+                    <?php if ($userAvatarUrl): ?>
+                        <img class="avatar-img" src="<?= h($userAvatarUrl) ?>" alt="">
+                    <?php else: ?>
+                        <?= h(strtoupper($initial[0] ?? '?')) ?>
+                    <?php endif; ?>
+                </span>
                 <span><strong><?= h($user['display_name']) ?></strong><small><?= h($workspaceMode === 'employee' ? 'DepEd Employee' : ROLE_LABELS[$user['role']]) ?></small></span>
             </a>
             <a class="quiet mobile-sec-btn" href="<?= h(url('security')) ?>" aria-label="Account and password settings" title="Account and password settings"><?php ui_icon('lock'); ?></a>
@@ -136,10 +285,12 @@ $screen = match ($page) {
     'login', 'register', 'register_email', 'register_verify', 'register_password', 'welcome', 'verify', 'setup', 'problem' => 'login',
     'clinic', 'health', 'accounts' => 'home',
     'reports', 'intake', 'report', 'review' => 'labs',
+    'diagnostics' => 'diagnostics',
     'ape', 'profile', 'employees' => 'ape',
     'chart' => 'chart',
     'visits', 'visit', 'visit_new', 'summary' => 'visits',
     'consults', 'consult', 'checkin' => 'consults',
+    'history' => 'history',
     'security' => 'security',
 };
 require __DIR__ . '/screens/' . $screen . '.php';

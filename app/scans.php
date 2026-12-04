@@ -57,16 +57,16 @@ function scan_path(array $config, string $key): string
 }
 
 /**
- * Validate an uploaded file (or bundled demo sample) and move it into private storage.
+ * Validate a single normalized $_FILES entry (or bundled demo sample) and move it into private storage.
  * Checks PHP upload errors, 8 MB size limit, real MIME type via finfo, and image pixel bounds.
  */
-function stage_scan(array $config, bool $sample): array
+function stage_scan(array $config, bool $sample, ?array $fileOverride = null): array
 {
     if ($sample) {
         $original = __DIR__ . '/../samples/northstar-report.pdf';
         $name = 'northstar-report.pdf';
     } else {
-        $file = $_FILES['report_file'] ?? null;
+        $file = $fileOverride ?? ($_FILES['report_file'] ?? null);
         if (!is_array($file)) {
             throw new RuntimeException('Choose a PDF, JPG, or PNG file, or capture a page with your camera.');
         }
@@ -111,6 +111,36 @@ function stage_scan(array $config, bool $sample): array
         copy(__DIR__ . '/../samples/northstar-report.png', $target . '.preview.png');
     }
     return ['key' => $key, 'mime' => $mime, 'name' => $name, 'hash' => hash_file('sha256', $target)];
+}
+
+/** Normalize a multi-file $_FILES['report_files'] array into an ordered list of single-file entries. */
+function uploaded_file_entries(string $multiField = 'report_files', string $singleField = 'report_file'): array
+{
+    if (isset($_FILES[$multiField]) && is_array($_FILES[$multiField]['name'] ?? null)) {
+        $entries = [];
+        $count = count($_FILES[$multiField]['name']);
+        for ($i = 0; $i < $count; $i++) {
+            $err = (int)($_FILES[$multiField]['error'][$i] ?? UPLOAD_ERR_NO_FILE);
+            if ($err === UPLOAD_ERR_NO_FILE) {
+                continue;
+            }
+            $entries[] = [
+                'name' => (string)($_FILES[$multiField]['name'][$i] ?? ''),
+                'type' => (string)($_FILES[$multiField]['type'][$i] ?? ''),
+                'tmp_name' => (string)($_FILES[$multiField]['tmp_name'][$i] ?? ''),
+                'error' => $err,
+                'size' => (int)($_FILES[$multiField]['size'][$i] ?? 0),
+            ];
+        }
+        if ($entries) {
+            return $entries;
+        }
+    }
+    if (isset($_FILES[$singleField]) && is_array($_FILES[$singleField])
+        && (int)($_FILES[$singleField]['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
+        return [$_FILES[$singleField]];
+    }
+    return [];
 }
 
 function delete_scan(array $config, array $scan): void
@@ -230,6 +260,181 @@ function deliver_scan(array $config, array $report, bool $preview, bool $inline 
     header('Content-Type: ' . $mime);
     $disposition = ($mime === 'application/pdf' && !$inline) ? 'attachment' : 'inline';
     header('Content-Disposition: ' . $disposition . '; filename="clinical-source.' . SCAN_TYPES[$mime] . '"');
+    header('Content-Length: ' . filesize($path));
+    readfile($path);
+    exit;
+}
+
+const MAX_AVATAR_BYTES = 2 * 1024 * 1024;
+const AVATAR_MIMES = ['image/jpeg', 'image/png', 'image/webp'];
+
+/** Resolve the private avatars directory inside storage_dir (outside Apache htdocs). */
+function avatar_root(array $config): string
+{
+    $base = !empty($_SERVER['DOCUMENT_ROOT']) ? scan_root($config) : (string)$config['storage_dir'];
+    if (!is_dir($base) && !mkdir($base, 0700, true) && !is_dir($base)) {
+        throw new RuntimeException('The profile photo storage folder could not be created.');
+    }
+    $dir = rtrim($base, '\\/') . DIRECTORY_SEPARATOR . 'avatars';
+    if (!is_dir($dir) && !mkdir($dir, 0700, true) && !is_dir($dir)) {
+        throw new RuntimeException('The profile photo directory could not be created.');
+    }
+    $real = realpath($dir);
+    if ($real === false) {
+        throw new RuntimeException('The profile photo directory could not be opened.');
+    }
+    return $real;
+}
+
+/** Validate avatar key format strictly and return its full private filesystem path. */
+function avatar_path(array $config, string $key): string
+{
+    if (!preg_match('/\Aav_[a-f0-9]{24}\.jpg\z/', $key)) {
+        throw new RuntimeException('Invalid profile photo reference.');
+    }
+    return avatar_root($config) . DIRECTORY_SEPARATOR . $key;
+}
+
+/** Build the authenticated cache-busted URL for an account's uploaded profile photo, or null if unset. */
+function account_avatar_url(?array $account): ?string
+{
+    $key = (string)($account['avatar_key'] ?? '');
+    $id = (int)($account['id'] ?? 0);
+    if ($id < 1 || !preg_match('/\Aav_[a-f0-9]{24}\.jpg\z/', $key)) {
+        return null;
+    }
+    return url('avatar', ['id' => $id, 'v' => substr($key, 3, 10)]);
+}
+
+/** Look up the linked account's avatar metadata for an employee ID (if any). */
+function employee_avatar_url(PDO $db, int $employeeId): ?string
+{
+    if ($employeeId < 1) {
+        return null;
+    }
+    $acc = row($db, 'SELECT id, avatar_key FROM accounts WHERE employee_id = ? AND avatar_key IS NOT NULL LIMIT 1', [$employeeId]);
+    return $acc ? account_avatar_url($acc) : null;
+}
+
+/**
+ * Validate, center-crop to 480x480 square, strip EXIF metadata via GD JPEG re-encode,
+ * and store a user profile photo inside private storage outside htdocs.
+ */
+function save_avatar_upload(array $config, ?array $file, bool $allowNonUploaded = false): string
+{
+    if (!is_array($file)) {
+        throw new DomainException('Choose a JPG, PNG, or WebP photo to upload.');
+    }
+    $err = $file['error'] ?? UPLOAD_ERR_NO_FILE;
+    if ($err === UPLOAD_ERR_INI_SIZE || $err === UPLOAD_ERR_FORM_SIZE) {
+        throw new DomainException('Profile photo exceeds the 2 MB limit. Choose a smaller image.');
+    }
+    if ($err === UPLOAD_ERR_NO_FILE) {
+        throw new DomainException('Choose a JPG, PNG, or WebP photo first.');
+    }
+    if ($err !== UPLOAD_ERR_OK || !is_string($file['tmp_name'] ?? null) || (!$allowNonUploaded && !is_uploaded_file($file['tmp_name']))) {
+        throw new DomainException('Could not read the uploaded photo. Try again.');
+    }
+    $tmp = $file['tmp_name'];
+    $size = @filesize($tmp);
+    if ($size === false || $size < 1) {
+        throw new DomainException('The selected image file is empty.');
+    }
+    if ($size > MAX_AVATAR_BYTES) {
+        throw new DomainException('Profile photo must be 2 MB or smaller.');
+    }
+    $finfo = new finfo(FILEINFO_MIME_TYPE);
+    $mime = (string)$finfo->file($tmp);
+    if (!in_array($mime, AVATAR_MIMES, true)) {
+        throw new DomainException('Upload a JPG, PNG, or WebP image.');
+    }
+    $info = @getimagesize($tmp);
+    if (!is_array($info) || $info[0] < 40 || $info[1] < 40 || $info[0] > 6000 || $info[1] > 6000) {
+        throw new DomainException('Image dimensions must be between 40×40 and 6000×6000 pixels.');
+    }
+
+    $src = match ($mime) {
+        'image/jpeg' => @imagecreatefromjpeg($tmp),
+        'image/png' => @imagecreatefrompng($tmp),
+        'image/webp' => function_exists('imagecreatefromwebp') ? @imagecreatefromwebp($tmp) : false,
+        default => false,
+    };
+    if (!$src) {
+        throw new DomainException('That image could not be processed. Try a standard JPG or PNG photo.');
+    }
+
+    // Honor common smartphone EXIF orientation for JPEGs before cropping.
+    if ($mime === 'image/jpeg' && function_exists('exif_read_data')) {
+        $exif = @exif_read_data($tmp);
+        $orient = (int)($exif['Orientation'] ?? 1);
+        $angle = match ($orient) {
+            3 => 180,
+            6 => -90,
+            8 => 90,
+            default => 0,
+        };
+        if ($angle !== 0) {
+            $rot = @imagerotate($src, $angle, 0);
+            if ($rot) {
+                imagedestroy($src);
+                $src = $rot;
+            }
+        }
+    }
+
+    $w = imagesx($src);
+    $h = imagesy($src);
+    $side = min($w, $h);
+    $srcX = (int)floor(($w - $side) / 2);
+    // Bias slightly upward on tall portraits so faces stay nicely centered.
+    $srcY = $h > $w ? (int)floor(($h - $side) / 3) : (int)floor(($h - $side) / 2);
+
+    $target = 480;
+    $dst = imagecreatetruecolor($target, $target);
+    $bg = imagecolorallocate($dst, 232, 228, 218); // warm stone matte backdrop for transparent PNGs
+    imagefill($dst, 0, 0, $bg);
+    imagecopyresampled($dst, $src, 0, 0, $srcX, $srcY, $target, $target, $side, $side);
+    imagedestroy($src);
+
+    $key = 'av_' . bin2hex(random_bytes(12)) . '.jpg';
+    $destPath = avatar_path($config, $key);
+    $ok = @imagejpeg($dst, $destPath, 88);
+    imagedestroy($dst);
+    if (!$ok || !is_file($destPath)) {
+        throw new RuntimeException('Could not save the profile photo.');
+    }
+    return $key;
+}
+
+/** Delete an old avatar file safely (no error if already missing). */
+function delete_avatar_file(array $config, ?string $key): void
+{
+    if (!is_string($key) || !preg_match('/\Aav_[a-f0-9]{24}\.jpg\z/', $key)) {
+        return;
+    }
+    try {
+        $path = avatar_path($config, $key);
+        if (is_file($path)) {
+            @unlink($path);
+        }
+    } catch (Throwable) {
+    }
+}
+
+/** Stream an authorized user profile photo from private storage. */
+function deliver_avatar(array $config, string $key): never
+{
+    try {
+        $path = avatar_path($config, $key);
+    } catch (Throwable) {
+        problem(404, 'Profile photo unavailable.');
+    }
+    if (!is_file($path)) {
+        problem(404, 'Profile photo unavailable.');
+    }
+    header('Cache-Control: private, max-age=3600');
+    header('Content-Type: image/jpeg');
+    header('Content-Disposition: inline; filename="profile-photo.jpg"');
     header('Content-Length: ' . filesize($path));
     readfile($path);
     exit;

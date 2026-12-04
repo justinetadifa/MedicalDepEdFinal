@@ -299,9 +299,11 @@ if ($page === 'reports'): ?>
     <?php endif; ?>
 <?php elseif ($page === 'intake'): ?>
     <?php
-    // Restore employee & APE year after a failed/retake upload (keeps blank APE year intact for clinic non-APE reports).
+    // Restore employee, document type, & APE year after a failed/retake upload or dropdown deep-link (?type=ecg|xray|laboratory).
     $intakeOld = ($old['form'] ?? '') === 'intake' ? ($old['data'] ?? []) : null;
     $selectedEmployee = $intakeOld !== null ? (int)($intakeOld['employee_id'] ?? 0) : (int)query('employee');
+    $rawIntakeType = $intakeOld['document_type'] ?? query('type', 'laboratory');
+    $intakeType = isset(DOCUMENT_TYPES[$rawIntakeType]) ? $rawIntakeType : 'laboratory';
     if ($intakeOld !== null && array_key_exists('ape_year', $intakeOld)) {
         $intakeYear = (string)$intakeOld['ape_year'];
     } elseif (isset($_GET['year'])) {
@@ -312,55 +314,126 @@ if ($page === 'reports'): ?>
     if (!$clinic && $intakeYear === '') {
         $intakeYear = (string)$year;
     }
+    $intakeCatMap = [
+        'laboratory' => ['Upload Laboratory Result', 'Chemistry, Hematology, Urinalysis & Endocrinology — upload as many scanned pages as needed for automatic OCR extraction.', 'flask', 'laboratory'],
+        'ecg'        => ['Upload ECG Result', 'Upload one or multiple scanned ECG tracings or cardiologist reports (PDF, JPG, or PNG).', 'ecg', 'ecg'],
+        'xray'       => ['Upload X-Ray Result', 'Upload one or multiple Chest X-Ray films or radiology reports (PDF, JPG, or PNG).', 'xray', 'xray'],
+        'other'      => ['Upload Clinical Report', 'Attach additional diagnostic or medical clearance scans for clinic review.', 'report', 'laboratory'],
+    ];
+    [$intakeTitle, $intakeSubtitle, $intakeIcon, $intakeBackCat] = $intakeCatMap[$intakeType];
     ?>
-    <a class="text-link" href="<?= h(url('reports')) ?>">← Reports</a>
-    <div class="page-heading"><div><h1>Upload report</h1><p>Choose a PDF, JPG, or PNG from a flatbed scanner or capture the full page with a built-in or USB document camera.</p></div></div>
+    <a class="text-link" href="<?= h(url('diagnostics', ['cat' => $intakeBackCat, 'view' => 'results'])) ?>">← Back to <?= h(ucfirst($intakeBackCat)) ?> results</a>
+    <div class="page-heading">
+        <div>
+            <span class="diag-kicker"><?php ui_icon($intakeIcon, 'diag-kicker-icon'); ?><span>Multi-file Batch OCR Intake</span></span>
+            <h1><?= h($intakeTitle) ?></h1>
+            <p><?= h($intakeSubtitle) ?></p>
+        </div>
+    </div>
     <div class="intake-layout">
         <section class="card panel">
-            <h2>Attach a report</h2>
-            <form method="post" enctype="multipart/form-data" class="stack" data-upload-form>
+            <h2>Select category &amp; queue scanned files</h2>
+            <form method="post" enctype="multipart/form-data" class="stack" data-upload-form
+                  data-batch-endpoint="<?= h(url('intake')) ?>"
+                  data-csrf="<?= h(csrf_token()) ?>"
+                  data-is-clinic="<?= $clinic ? '1' : '0' ?>"
+                  data-results-base="<?= h(url('diagnostics', ['view' => 'results'])) ?>">
                 <?= form_action('upload') ?>
                 <?php if ($clinic) employee_select($employees, $selectedEmployee); ?>
-                <?php document_type_field($intakeOld['document_type'] ?? 'laboratory'); ?>
+
+                <!-- Visual 4-Category Document Type Selector -->
+                <div class="batch-type-field">
+                    <span class="batch-field-label">Diagnostic category</span>
+                    <div class="batch-type-grid" role="radiogroup" aria-label="Diagnostic category">
+                        <?php foreach ([
+                            'laboratory' => ['Laboratory', 'Chemistry · Hema · Urinalysis · Endo', 'flask'],
+                            'ecg'        => ['ECG', 'Tracings & heart rhythm reports', 'ecg'],
+                            'xray'       => ['X-Ray', 'Chest films & radiology sheets', 'xray'],
+                            'other'      => ['Other', 'Additional clinical attachments', 'report'],
+                        ] as $tKey => [$tName, $tHint, $tIcon]): ?>
+                            <label class="batch-type-card<?= $intakeType === $tKey ? ' is-selected' : '' ?>" data-type-card>
+                                <input type="radio" name="document_type" value="<?= h($tKey) ?>" <?= $intakeType === $tKey ? 'checked' : '' ?>>
+                                <span class="batch-type-icon" aria-hidden="true"><?php ui_icon($tIcon); ?></span>
+                                <span class="batch-type-copy">
+                                    <strong><?= h($tName) ?></strong>
+                                    <small><?= h($tHint) ?></small>
+                                </span>
+                            </label>
+                        <?php endforeach; ?>
+                    </div>
+                </div>
+
                 <label>APE year <?= $clinic ? '(leave blank for a non-APE report)' : '(required for laboratory reports)' ?>
                     <input type="number" name="ape_year" min="1900" max="2099" value="<?= h($intakeYear) ?>">
                 </label>
+
                 <div class="actions">
-                    <button type="button" class="button secondary" data-upload-trigger>Upload file</button>
-                    <button type="button" class="button secondary" data-camera-open>Use camera</button>
+                    <button type="button" class="button secondary" data-upload-trigger><?php ui_icon('upload', 'diag-btn-icon'); ?><span>Add scanned files</span></button>
+                    <button type="button" class="button secondary" data-camera-open><?php ui_icon('camera', 'diag-btn-icon'); ?><span>Capture page with camera</span></button>
+                    <button type="button" class="quiet" data-batch-clear hidden>Clear queue</button>
                 </div>
-                <label class="upload-field">Report file
-                    <input type="file" name="report_file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" required>
-                    <small>PDF, JPG, or PNG · up to 8 MB · up to 5 pages for OCR</small>
+
+                <div class="batch-dropzone" data-batch-dropzone>
+                    <input type="file" name="report_files[]" class="batch-file-input"
+                           accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" multiple>
+                    <span class="batch-drop-orb" aria-hidden="true"><?php ui_icon('upload'); ?></span>
+                    <strong>Drop as many scanned files here as you need</strong>
+                    <small>Select multiple PDF, JPG, or PNG scans at once (up to 8 MB each · up to 5 pages per PDF). Each file is scanned and extracted by RapidOCR automatically.</small>
                     <span class="file-summary" data-file-summary hidden></span>
-                </label>
+                </div>
+
+                <!-- Live Multi-File Queue & Per-File OCR Progress -->
+                <div class="batch-queue-wrap" data-batch-queue-wrap hidden>
+                    <div class="batch-queue-head">
+                        <strong data-batch-queue-count>0 files queued</strong>
+                        <small>You can keep adding files or camera pages before starting OCR extraction.</small>
+                    </div>
+                    <ul class="batch-queue-list" data-batch-queue></ul>
+                </div>
+
+                <div class="batch-progress-box" data-batch-progress hidden aria-live="polite">
+                    <div class="batch-progress-meta">
+                        <strong data-batch-progress-label>Scanning files with RapidOCR…</strong>
+                        <span class="numeric" data-batch-progress-pct>0%</span>
+                    </div>
+                    <progress class="batch-progress-meter" max="100" value="0" data-batch-progress-bar></progress>
+                </div>
+
+                <div class="batch-summary-box" data-batch-summary hidden role="status" aria-live="polite"></div>
+
                 <p data-camera-message class="notice" role="status" aria-live="polite" hidden></p>
                 <div class="camera-box" data-camera-panel hidden>
                     <label>Camera or USB document camera<select data-camera-list></select></label>
                     <video data-camera-view autoplay playsinline muted></video>
-                    <small data-camera-hint>Keep the full page flat, well-lit, and in focus before capturing.</small>
+                    <small data-camera-hint>Keep the full page flat, well-lit, and in focus. You can capture multiple pages into the batch queue.</small>
                     <div class="actions">
-                        <button type="button" class="button primary" data-capture disabled>Capture page</button>
+                        <button type="button" class="button primary" data-capture disabled>Capture &amp; add page</button>
                         <button type="button" class="quiet" data-camera-close>Close camera</button>
                     </div>
                 </div>
                 <div class="capture-preview" data-capture-preview hidden>
                     <div class="capture-preview-head">
                         <div>
-                            <strong data-capture-title>Captured page preview</strong>
-                            <small data-capture-meta>Check that text, numbers, and units are sharp before submitting.</small>
+                            <strong data-capture-title>Last captured page preview</strong>
+                            <small data-capture-meta>Added to your batch queue — capture another page or start scanning.</small>
                         </div>
                         <div class="actions">
-                            <button type="button" class="button secondary" data-retake>Retake</button>
-                            <button type="button" class="quiet" data-clear-capture>Remove</button>
+                            <button type="button" class="button secondary" data-retake>Capture another</button>
+                            <button type="button" class="quiet" data-clear-capture>Hide preview</button>
                         </div>
                     </div>
-                    <div class="capture-frame"><img data-capture-image alt="Preview of the captured laboratory report"></div>
+                    <div class="capture-frame"><img data-capture-image alt="Preview of the captured clinical scan"></div>
                 </div>
-                <button class="button primary" type="submit" data-submit-report><?= $clinic ? 'Read report' : 'Submit for review' ?></button>
+                <div class="actions">
+                    <button class="button primary" type="submit" data-submit-report><?= $clinic ? 'Scan & extract all files' : 'Upload & extract all files' ?></button>
+                </div>
             </form>
         </section>
         <aside class="stack">
+            <section class="card panel">
+                <h2>Unlimited multi-page OCR</h2>
+                <p>Drop multiple lab sheets (Chemistry, Hematology, Urinalysis, Endocrinology), ECG tracings, or Chest X-Rays in one batch. Files are uploaded and extracted sequentially so large stacks never hit upload size limits.</p>
+            </section>
             <?php if ($clinic): ?>
                 <section class="card panel"><h2>Enter a report manually</h2><p>Use this for a readable report with an unfamiliar layout, when OCR is unavailable, or when you already have the verified values.</p>
                     <form method="post" class="stack" data-once-form>
@@ -371,7 +444,7 @@ if ($page === 'reports'): ?>
                     </form>
                 </section>
             <?php else: ?>
-                <section class="card panel"><h2>After uploading</h2><p>Your upload stays Pending until a nurse or doctor reviews and approves it. Bring the paper original to the clinic so staff can record its receipt.</p></section>
+                <section class="card panel"><h2>After uploading</h2><p>Each uploaded file is scanned by OCR and staged as Pending until a nurse or doctor reviews and approves it. Bring paper originals to the clinic so staff can record receipt.</p></section>
             <?php endif; ?>
             <?php if ($config['demo_mode'] && ($clinic || $ownId === 1)): ?>
                 <section class="card panel sample-panel"><h2>Try a sample report</h2><p>Use the fictional lab report for Mara Santos to test upload and review.</p>
@@ -481,7 +554,7 @@ if ($page === 'reports'): ?>
                 <div class="review-meta-grid">
                     <label class="review-meta-wide">Laboratory or facility
                         <input type="text" name="laboratory" value="<?= h($report['laboratory'] ?? '') ?>" maxlength="120"
-                               placeholder="e.g. Medisense Laboratory Center, Inc."
+                               placeholder="Diagnostic laboratory or clinic name"
                                class="<?= $flagMissing && empty($report['laboratory']) ? 'needs-check' : '' ?>">
                     </label>
                     <label>Report number
@@ -561,7 +634,7 @@ if ($page === 'reports'): ?>
                                     </select>
                                 </label>
                                 <label>Flag or remark
-                                    <input type="text" name="remark[]" value="<?= h($remark) ?>" maxlength="200" placeholder="e.g. High, Low, Verified">
+                                    <input type="text" name="remark[]" value="<?= h($remark) ?>" maxlength="200" placeholder="Flag or lab remark">
                                 </label>
                             </div>
                         </div>
@@ -578,10 +651,15 @@ if ($page === 'reports'): ?>
                 </div>
                 <?php endif; ?>
 
+                <label class="review-interp-field">
+                    <span>Clinical interpretation / impression <small>(optional — visible to employee once saved)</small></span>
+                    <textarea name="interpretation" maxlength="3000" rows="3" placeholder="Enter physician or nurse clinical interpretation, impression, or recommended follow-up"><?= h($report['interpretation'] ?? '') ?></textarea>
+                </label>
+
                 <details class="review-note-drawer" <?= !empty($report['review_message']) ? 'open' : '' ?>>
                     <summary>Optional message to employee while Pending</summary>
                     <div class="review-note-body">
-                        <textarea name="review_message" maxlength="600" rows="2" placeholder="e.g. Please submit the paper original to the clinic."><?= h($report['review_message'] ?? '') ?></textarea>
+                        <textarea name="review_message" maxlength="600" rows="2" placeholder="Optional note for the employee regarding this report"><?= h($report['review_message'] ?? '') ?></textarea>
                     </div>
                 </details>
 
@@ -667,6 +745,37 @@ if ($page === 'reports'): ?>
             <?php else: ?><p class="empty">The clinic is reviewing this upload. Approved results will appear here.</p><?php endif; ?>
             <?php if (!$approved && $report['review_message']): ?>
                 <div class="panel guidance"><strong>Message from the clinic</strong><p><?= nl2br(h($report['review_message'])) ?></p></div>
+            <?php endif; ?>
+            <?php if (!empty($report['interpretation']) || $clinic): ?>
+                <div class="panel report-interp-panel">
+                    <div class="diag-interp-box-head">
+                        <strong>Clinical Interpretation</strong>
+                        <?php if (!empty($report['interpreter_name'])): ?>
+                            <small>
+                                <?= h($report['interpreter_name']) ?>
+                                <?php if (!empty($report['interpreter_role'])): ?> (<?= h(ROLE_LABELS[$report['interpreter_role']] ?? $report['interpreter_role']) ?>)<?php endif; ?>
+                                <?php if (!empty($report['interpretation_at'])): ?> · <?= h(date_label(substr((string)$report['interpretation_at'], 0, 10))) ?><?php endif; ?>
+                            </small>
+                        <?php endif; ?>
+                    </div>
+                    <?php if (!empty($report['interpretation'])): ?>
+                        <p><?= nl2br(h($report['interpretation'])) ?></p>
+                    <?php else: ?>
+                        <p class="diag-interp-empty">No clinical interpretation recorded yet.</p>
+                    <?php endif; ?>
+                    <?php if ($clinic): ?>
+                        <form method="post" class="diag-interp-form" data-once-form>
+                            <?= form_action('save_interpretation', ['report_id' => $report['id'], 'return_page' => 'report']) ?>
+                            <label>
+                                <span><?= !empty($report['interpretation']) ? 'Update interpretation' : 'Add interpretation' ?></span>
+                                <textarea name="interpretation" rows="3" maxlength="3000" placeholder="Enter physician or nurse interpretation / impression"><?= h($report['interpretation'] ?? '') ?></textarea>
+                            </label>
+                            <div class="actions">
+                                <button type="submit" class="button primary"><?= !empty($report['interpretation']) ? 'Update interpretation' : 'Save interpretation' ?></button>
+                            </div>
+                        </form>
+                    <?php endif; ?>
+                </div>
             <?php endif; ?>
         </section>
         <aside class="card panel">

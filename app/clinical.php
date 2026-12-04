@@ -311,3 +311,310 @@ function deliver_csv(string $filename, array $headers, array $rows): never
     fclose($out);
     exit;
 }
+
+/**
+ * Assemble a complete, privacy-scoped longitudinal Past Medical History dataset for an employee.
+ * Combines multi-year APE profiles, clinic visits, approved lab reports, and online consultations
+ * while respecting strict personnel vs. clinic note boundaries.
+ */
+function employee_medical_history(PDO $db, array $employee, bool $clinic, int $year): array
+{
+    $empId = (int)$employee['id'];
+
+    $profiles = rows($db, 'SELECT p.*, a.display_name AS assessor
+        FROM ape_profiles p LEFT JOIN accounts a ON a.id = p.assessed_by
+        WHERE p.employee_id = ? ORDER BY p.ape_year DESC', [$empId]);
+
+    $visits = rows($db, 'SELECT id, visit_date, reason, chief_complaint, case_category, assessment, treatment,
+            prescription, disposition, followup_date, share_guidance, systolic, diastolic, pulse,
+            respiration, temperature, spo2, bmi, provider_name, provider_role
+        FROM visits WHERE employee_id = ? ORDER BY visit_date DESC, id DESC LIMIT 40', [$empId]);
+
+    $reports = rows($db, "SELECT r.id, r.ape_year, r.report_no, r.report_date, r.laboratory, r.document_type,
+            r.review_status, r.created_at,
+            (SELECT COUNT(*) FROM report_results t WHERE t.report_id = r.id) AS test_count
+        FROM reports r WHERE r.employee_id = ? AND r.review_status = 'reviewed'
+        ORDER BY COALESCE(r.report_date, DATE(r.created_at)) DESC, r.id DESC LIMIT 40", [$empId]);
+
+    $pendingLabs = (int)(row($db, "SELECT COUNT(*) AS c FROM reports WHERE employee_id = ? AND review_status = 'needs_review'", [$empId])['c'] ?? 0);
+
+    $consults = rows($db, "SELECT id, trigger_metric, trigger_value, trigger_unit, status, priority, followup_date, created_at
+        FROM consultations WHERE employee_id = ? ORDER BY created_at DESC, id DESC LIMIT 25", [$empId]);
+
+    // Compute current age from birth_date when available.
+    $age = null;
+    if (!empty($employee['birth_date']) && valid_date((string)$employee['birth_date'])) {
+        $age = (new DateTimeImmutable((string)$employee['birth_date']))->diff(new DateTimeImmutable('today'))->y;
+    }
+
+    // Aggregate latest structured medical-background values across multi-year APE profiles.
+    $latestProfile = $profiles[0] ?? null;
+    $currentYearProfile = null;
+    foreach ($profiles as $p) {
+        if ((int)$p['ape_year'] === $year) {
+            $currentYearProfile = $p;
+            break;
+        }
+    }
+
+    $pickLatestText = static function (array $rows, string $field): array {
+        $items = [];
+        foreach ($rows as $row) {
+            $val = trim((string)($row[$field] ?? ''));
+            if ($val !== '') {
+                $items[] = ['year' => (int)$row['ape_year'], 'text' => $val];
+            }
+        }
+        return $items;
+    };
+
+    $conditionsList = $pickLatestText($profiles, 'conditions_reported');
+    $allergiesList  = $pickLatestText($profiles, 'allergies');
+    $medsList       = $pickLatestText($profiles, 'medications');
+    $familyList     = $pickLatestText($profiles, 'family_history');
+    $surgeryList    = $pickLatestText($profiles, 'surgery_hospitalization');
+    $lifestyleList  = $pickLatestText($profiles, 'lifestyle');
+    $screeningList  = $pickLatestText($profiles, 'screening_history');
+
+    // Also collect distinct clinic-prescribed medicines (visible to clinic staff).
+    $visitPrescriptions = [];
+    if ($clinic) {
+        foreach ($visits as $v) {
+            $rx = trim((string)($v['prescription'] ?? ''));
+            if ($rx !== '') {
+                $visitPrescriptions[] = ['date' => (string)$v['visit_date'], 'text' => $rx];
+            }
+        }
+    }
+
+    // Latest blood type, weight, height, BMI, blood pressure, and heart rate.
+    $bloodType = '';
+    $weightKg = null;
+    $heightM = null;
+    foreach ($profiles as $p) {
+        if ($bloodType === '' && trim((string)$p['blood_type']) !== '') {
+            $bloodType = trim((string)$p['blood_type']);
+        }
+        if ($weightKg === null && $p['weight_kg'] !== null && (float)$p['weight_kg'] > 0) {
+            $weightKg = (float)$p['weight_kg'];
+        }
+        if ($heightM === null && $p['height_m'] !== null && (float)$p['height_m'] > 0) {
+            $heightM = (float)$p['height_m'];
+        }
+    }
+    $latestBmi = ($weightKg !== null && $heightM !== null && $heightM > 0)
+        ? round($weightKg / ($heightM * $heightM), 1)
+        : null;
+    foreach ($visits as $v) {
+        if ($latestBmi === null && $v['bmi'] !== null && (float)$v['bmi'] > 0) {
+            $latestBmi = (float)$v['bmi'];
+            break;
+        }
+    }
+
+    // Build chronological heart-rate & blood-pressure series across visits + APE profiles (oldest -> newest).
+    $vitalSeries = [];
+    foreach ($visits as $v) {
+        if ($v['pulse'] !== null || ($v['systolic'] !== null && $v['diastolic'] !== null)) {
+            $vitalSeries[] = [
+                'date' => (string)$v['visit_date'],
+                'label' => display_date((string)$v['visit_date']),
+                'pulse' => $v['pulse'] !== null ? (int)$v['pulse'] : null,
+                'systolic' => $v['systolic'] !== null ? (int)$v['systolic'] : null,
+                'diastolic' => $v['diastolic'] !== null ? (int)$v['diastolic'] : null,
+                'source' => 'Visit',
+            ];
+        }
+    }
+    foreach ($profiles as $p) {
+        if ($p['pulse'] !== null || ($p['systolic'] !== null && $p['diastolic'] !== null)) {
+            $pDate = (string)($p['assessment_date'] ?: ($p['profile_received_at'] ? substr((string)$p['profile_received_at'], 0, 10) : $p['ape_year'] . '-01-01'));
+            $vitalSeries[] = [
+                'date' => $pDate,
+                'label' => (string)$p['ape_year'] . ' APE',
+                'pulse' => $p['pulse'] !== null ? (int)$p['pulse'] : null,
+                'systolic' => $p['systolic'] !== null ? (int)$p['systolic'] : null,
+                'diastolic' => $p['diastolic'] !== null ? (int)$p['diastolic'] : null,
+                'source' => 'APE',
+            ];
+        }
+    }
+    usort($vitalSeries, static fn(array $a, array $b): int => strcmp($a['date'], $b['date']));
+    $vitalSeries = array_slice($vitalSeries, -14);
+
+    $latestPulse = null;
+    $latestBp = null;
+    $latestVitalDate = '';
+    foreach (array_reverse($vitalSeries) as $pt) {
+        if ($latestPulse === null && $pt['pulse'] !== null) {
+            $latestPulse = $pt['pulse'];
+            if ($latestVitalDate === '') $latestVitalDate = $pt['label'];
+        }
+        if ($latestBp === null && $pt['systolic'] !== null && $pt['diastolic'] !== null) {
+            $latestBp = $pt['systolic'] . '/' . $pt['diastolic'];
+            if ($latestVitalDate === '') $latestVitalDate = $pt['label'];
+        }
+    }
+
+    // Current-year APE readiness percentage (3 steps: Profile, Approved Lab, Clinician Assessment).
+    $hasYearProfile = $currentYearProfile !== null && !empty($currentYearProfile['profile_received_at']);
+    $hasYearLab = false;
+    foreach ($reports as $r) {
+        if ((int)$r['ape_year'] === $year && $r['document_type'] === 'laboratory') {
+            $hasYearLab = true;
+            break;
+        }
+    }
+    $hasYearAssessment = $currentYearProfile !== null && !empty($currentYearProfile['assessed_at']);
+    $apeStepsDone = ($hasYearProfile ? 1 : 0) + ($hasYearLab ? 1 : 0) + ($hasYearAssessment ? 1 : 0);
+    $apeScorePct = (int)round(($apeStepsDone / 3) * 100);
+
+    // Most recent check-up date (latest visit or latest clinician APE assessment).
+    $lastCheckupDate = '';
+    if ($visits) {
+        $lastCheckupDate = (string)$visits[0]['visit_date'];
+    }
+    foreach ($profiles as $p) {
+        $ad = (string)($p['assessment_date'] ?: ($p['assessed_at'] ? substr((string)$p['assessed_at'], 0, 10) : ''));
+        if ($ad !== '' && ($lastCheckupDate === '' || $ad > $lastCheckupDate)) {
+            $lastCheckupDate = $ad;
+        }
+    }
+
+    // Historical Documentation Coverage across 8 real clinical domains.
+    $coverageDomains = [
+        'Conditions' => !empty($conditionsList),
+        'Allergies' => !empty($allergiesList),
+        'Medications' => !empty($medsList) || !empty($visitPrescriptions),
+        'Family history' => !empty($familyList),
+        'Surgeries' => !empty($surgeryList),
+        'Baseline vitals' => !empty($vitalSeries),
+        'Approved lab' => !empty($reports),
+        'Clinic visit' => !empty($visits),
+    ];
+    $coveredCount = count(array_filter($coverageDomains));
+    $coveragePct = (int)round(($coveredCount / count($coverageDomains)) * 100);
+
+    // Latest clinician summary/guidance banner.
+    $clinicalBannerTitle = 'Annual Health Summary';
+    $clinicalBannerText = 'Complete your ' . $year . ' APE profile and laboratory upload to keep your medical history current.';
+    $clinicalBannerUrl = $clinic ? url('profile', ['id' => $empId, 'year' => $year]) : url('profile', ['year' => $year]);
+    if ($visits && trim((string)$visits[0]['share_guidance']) !== '') {
+        $clinicalBannerTitle = 'Latest Clinic Guidance · ' . display_date((string)$visits[0]['visit_date']);
+        $clinicalBannerText = mb_strimwidth(trim((string)$visits[0]['share_guidance']), 0, 115, '…');
+        $clinicalBannerUrl = $clinic ? url('visit', ['id' => $visits[0]['id']]) : url('health');
+    } elseif ($latestProfile && trim((string)$latestProfile['clinical_assessment']) !== '') {
+        $clinicalBannerTitle = (int)$latestProfile['ape_year'] . ' APE Clinician Assessment';
+        $clinicalBannerText = mb_strimwidth(trim((string)$latestProfile['clinical_assessment']), 0, 115, '…');
+        $clinicalBannerUrl = $clinic ? url('profile', ['id' => $empId, 'year' => (int)$latestProfile['ape_year']]) : url('profile', ['year' => (int)$latestProfile['ape_year']]);
+    }
+
+    // Unified chronological medical history timeline (visits + approved labs + APE years + consultations).
+    $timeline = [];
+    foreach ($visits as $v) {
+        $detail = $clinic
+            ? trim(($v['assessment'] ?: $v['chief_complaint'] ?: $v['treatment']) ?: $v['disposition'])
+            : trim(($v['share_guidance'] ?: $v['disposition']));
+        $vitalsBits = [];
+        if ($v['systolic'] !== null && $v['diastolic'] !== null) $vitalsBits[] = 'BP ' . $v['systolic'] . '/' . $v['diastolic'];
+        if ($v['pulse'] !== null) $vitalsBits[] = $v['pulse'] . ' bpm';
+        if ($v['bmi'] !== null) $vitalsBits[] = 'BMI ' . $v['bmi'];
+        $timeline[] = [
+            'type' => 'visit',
+            'tag' => 'Clinic visit',
+            'date' => (string)$v['visit_date'],
+            'date_label' => display_date((string)$v['visit_date']),
+            'title' => (string)$v['reason'],
+            'subtitle' => $detail !== '' ? mb_strimwidth($detail, 0, 110, '…') : (string)$v['disposition'],
+            'meta' => implode(' · ', array_filter([$v['provider_name'], implode(' · ', $vitalsBits)])),
+            'badge' => (string)$v['disposition'],
+            'href' => $clinic ? url('visit', ['id' => $v['id']]) : '',
+        ];
+    }
+    foreach ($reports as $r) {
+        $rDate = (string)($r['report_date'] ?: substr((string)$r['created_at'], 0, 10));
+        $docName = DOCUMENT_TYPES[$r['document_type']] ?? 'Clinical report';
+        $timeline[] = [
+            'type' => 'lab',
+            'tag' => $r['document_type'] === 'laboratory' ? 'Lab panel' : $docName,
+            'date' => $rDate,
+            'date_label' => display_date($rDate),
+            'title' => $r['report_no'] ? $docName . ' · ' . $r['report_no'] : $docName . ' #' . $r['id'],
+            'subtitle' => trim(($r['laboratory'] ?: 'Approved clinical report') . ((int)$r['test_count'] > 0 ? ' · ' . (int)$r['test_count'] . ' verified reading' . ((int)$r['test_count'] === 1 ? '' : 's') : '')),
+            'meta' => $r['ape_year'] ? (int)$r['ape_year'] . ' APE record' : 'Non-APE report',
+            'badge' => 'Submitted',
+            'href' => url('report', ['id' => $r['id']]),
+        ];
+    }
+    foreach ($profiles as $p) {
+        $pDate = (string)($p['assessment_date'] ?: ($p['profile_received_at'] ? substr((string)$p['profile_received_at'], 0, 10) : $p['ape_year'] . '-01-01'));
+        $summaryBits = [];
+        if (trim((string)$p['conditions_reported']) !== '') $summaryBits[] = 'Conditions noted';
+        if (trim((string)$p['allergies']) !== '') $summaryBits[] = 'Allergies noted';
+        if (!empty($p['assessed_at'])) $summaryBits[] = 'Clinician assessed';
+        $timeline[] = [
+            'type' => 'ape',
+            'tag' => 'Annual exam',
+            'date' => $pDate,
+            'date_label' => (int)$p['ape_year'] . ' APE',
+            'title' => (int)$p['ape_year'] . ' Annual Physical Exam Profile',
+            'subtitle' => trim((string)$p['clinical_assessment']) !== ''
+                ? mb_strimwidth(trim((string)$p['clinical_assessment']), 0, 110, '…')
+                : ($summaryBits ? implode(' · ', $summaryBits) : 'Personal health history recorded'),
+            'meta' => !empty($p['assessor']) ? 'Assessed by ' . $p['assessor'] : 'Health profile saved',
+            'badge' => !empty($p['assessed_at']) ? 'Assessed' : 'Profile saved',
+            'href' => $clinic ? url('profile', ['id' => $empId, 'year' => (int)$p['ape_year']]) : url('profile', ['year' => (int)$p['ape_year']]),
+        ];
+    }
+    foreach ($consults as $c) {
+        $cDate = substr((string)$c['created_at'], 0, 10);
+        $timeline[] = [
+            'type' => 'consult',
+            'tag' => 'Consultation',
+            'date' => $cDate,
+            'date_label' => display_date($cDate),
+            'title' => $c['trigger_metric'] . ' · ' . trim($c['trigger_value'] . ' ' . $c['trigger_unit']),
+            'subtitle' => 'Online clinic check-in' . ($c['followup_date'] ? ' · Follow-up ' . display_date((string)$c['followup_date']) : ''),
+            'meta' => CONSULT_PRIORITY_LABELS[$c['priority']] ?? (string)$c['priority'],
+            'badge' => CONSULT_STATUS_LABELS[$c['status']] ?? (string)$c['status'],
+            'href' => url('consult', ['id' => $c['id']]),
+        ];
+    }
+    usort($timeline, static fn(array $a, array $b): int => strcmp($b['date'], $a['date']));
+
+    return [
+        'age' => $age,
+        'blood_type' => $bloodType,
+        'weight_kg' => $weightKg,
+        'height_m' => $heightM,
+        'bmi' => $latestBmi,
+        'ape_score_pct' => $apeScorePct,
+        'ape_steps_done' => $apeStepsDone,
+        'last_checkup_date' => $lastCheckupDate,
+        'latest_pulse' => $latestPulse,
+        'latest_bp' => $latestBp,
+        'latest_vital_date' => $latestVitalDate,
+        'vital_series' => $vitalSeries,
+        'coverage_pct' => $coveragePct,
+        'covered_count' => $coveredCount,
+        'coverage_total' => count($coverageDomains),
+        'coverage_domains' => $coverageDomains,
+        'banner_title' => $clinicalBannerTitle,
+        'banner_text' => $clinicalBannerText,
+        'banner_url' => $clinicalBannerUrl,
+        'conditions' => $conditionsList,
+        'allergies' => $allergiesList,
+        'medications' => $medsList,
+        'visit_prescriptions' => $visitPrescriptions,
+        'family_history' => $familyList,
+        'surgeries' => $surgeryList,
+        'lifestyle' => $lifestyleList,
+        'screenings' => $screeningList,
+        'profiles' => $profiles,
+        'visits_count' => count($visits),
+        'reports_count' => count($reports),
+        'pending_labs' => $pendingLabs,
+        'consults_count' => count($consults),
+        'timeline' => $timeline,
+    ];
+}

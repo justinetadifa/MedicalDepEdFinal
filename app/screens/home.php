@@ -937,7 +937,13 @@ if (!function_exists('hrd_render_lollipop')) {
         <section class="sp-mobile-top" aria-label="Employee summary and quick actions">
             <div class="sp-mobile-id-row">
                 <div class="sp-avatar-wrap" aria-hidden="true">
-                    <span class="sp-avatar"><?= h($initials) ?></span>
+                    <span class="sp-avatar<?= !empty($employeeAvatarUrl) ? ' has-photo' : '' ?>">
+                        <?php if (!empty($employeeAvatarUrl)): ?>
+                            <img class="avatar-img" src="<?= h($employeeAvatarUrl) ?>" alt="">
+                        <?php else: ?>
+                            <?= h($initials) ?>
+                        <?php endif; ?>
+                    </span>
                     <span class="sp-avatar-dot"></span>
                 </div>
                 <div class="sp-identity">
@@ -951,7 +957,7 @@ if (!function_exists('hrd_render_lollipop')) {
             </div>
             <div class="sp-mobile-cta-row">
                 <a class="sp-mcta is-primary" href="<?= h(url('intake', ['year' => $year])) ?>">+ Upload lab</a>
-                <a class="sp-mcta" href="<?= h(url('profile', ['year' => $year])) ?>">APE profile</a>
+                <a class="sp-mcta" href="<?= h(url('history')) ?>">Medical history</a>
             </div>
         </section>
 
@@ -961,16 +967,22 @@ if (!function_exists('hrd_render_lollipop')) {
             <!-- 1. LEFT MONOLITH: Sculpted Employee Profile & Live Vitals Rail -->
             <aside class="sp-rail" aria-label="Employee profile and vital signs">
                 <div class="sp-profile-head">
-                    <div class="sp-avatar-wrap" aria-hidden="true">
-                        <span class="sp-avatar"><?= h($initials) ?></span>
+                    <a class="sp-avatar-wrap" href="<?= h(url('security')) ?>" title="Update profile picture">
+                        <span class="sp-avatar<?= !empty($employeeAvatarUrl) ? ' has-photo' : '' ?>">
+                            <?php if (!empty($employeeAvatarUrl)): ?>
+                                <img class="avatar-img" src="<?= h($employeeAvatarUrl) ?>" alt="<?= h($fullNameTrim) ?>">
+                            <?php else: ?>
+                                <?= h($initials) ?>
+                            <?php endif; ?>
+                        </span>
                         <span class="sp-avatar-dot"></span>
-                    </div>
+                    </a>
                     <div class="sp-identity">
                         <h1><?= h($fullNameTrim) ?></h1>
                         <p class="sp-meta-line"><?= h($sexOfficeLine) ?></p>
                         <div class="sp-id-pills">
                             <span class="sp-chip" title="Blood type"><?= h($bloodTypeBadge !== '—' ? $bloodTypeBadge : 'Blood —') ?></span>
-                            <a class="sp-chip" href="<?= h(url('profile', ['year' => $year])) ?>" title="Update height, weight, and APE profile"><?= h($anthropoBadge) ?></a>
+                            <a class="sp-chip" href="<?= h(url('history')) ?>" title="Open Past medical history">History ↗</a>
                         </div>
                     </div>
                 </div>

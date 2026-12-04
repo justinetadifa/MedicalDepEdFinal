@@ -44,10 +44,11 @@
             <h2>Add an employee</h2>
             <form method="post" class="stack">
                 <?= form_action('add_employee') ?>
-                <?php input_field('Employee ID', 'employee_no', '', 'text', 24, true);
-                input_field('Full name', 'full_name', '', 'text', 120, true);
+                <?php input_field('Employee ID', 'employee_no', '', 'text', 24, true, true);
+                input_field('Full name', 'full_name', '', 'text', 120, true, true);
                 input_field('Office or unit', 'office', '', 'text', 120, true);
-                input_field('Position', 'position_title'); input_field('Employment status', 'employment_status', '', 'text', 40); ?>
+                input_field('Position', 'position_title', '', 'text', 120, false, true);
+                input_field('Employment status', 'employment_status', '', 'text', 40, false, true); ?>
                 <button class="button primary">Save employee</button>
             </form>
         </section>
@@ -79,7 +80,7 @@
                     <?php measurement('Systolic BP (mmHg)', 'systolic', $profile); measurement('Diastolic BP (mmHg)', 'diastolic', $profile);
                     measurement('Pulse (bpm)', 'pulse', $profile); measurement('Weight (kg)', 'weight_kg', $profile, '0.01');
                     measurement('Height (m)', 'height_m', $profile, '0.01');
-                    input_field('Blood type', 'blood_type', $profile['blood_type'] ?? '', 'text', 12); ?>
+                    input_field('Blood type', 'blood_type', $profile['blood_type'] ?? '', 'text', 12, false, true); ?>
                 </div></fieldset>
                 <div class="field-grid">
                 <?php foreach (APE_FIELDS as $key => $label) textarea_field($label, $key, $profile); ?>

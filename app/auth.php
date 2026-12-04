@@ -72,27 +72,26 @@ function resolve_registration_office(string $role, string $submittedOffice): ?st
     return null;
 }
 
-/** Format last, first, and optional middle name cleanly into a single display name. */
+/** Format first, middle, and last name cleanly into a single ALL CAPS display name. */
 function registration_full_name(string $firstName, string $middleName, string $lastName): string
 {
-    $parts = array_values(array_filter([$firstName, $middleName, $lastName], static fn(string $p): bool => $p !== ''));
-    return substr(implode(' ', $parts), 0, 120);
+    $parts = array_values(array_filter(
+        array_map(static fn(string $p): string => mb_strtoupper(trim($p), 'UTF-8'), [$firstName, $middleName, $lastName]),
+        static fn(string $p): bool => $p !== ''
+    ));
+    return mb_substr(implode(' ', $parts), 0, 120, 'UTF-8');
 }
 
 /**
- * Build the personalized greeting label using the user's FIRST name and sex honorific:
- * - Male   -> "Sir Jervyn"
- * - Female -> "Ma'am Maria"
- * Normalizes all-lowercase or ALL-CAPS input into clean title case while preserving mixed case.
+ * Build the personalized greeting label using the user's FIRST name (in ALL CAPS) and sex honorific:
+ * - Male   -> "Sir JUAN"
+ * - Female -> "Ma'am MARIA"
  */
 function registration_greeting_name(string $firstName, string $sex = ''): string
 {
-    $clean = trim(preg_replace('/\s+/', ' ', $firstName) ?? '');
+    $clean = mb_strtoupper(trim(preg_replace('/\s+/', ' ', $firstName) ?? ''), 'UTF-8');
     if ($clean === '') {
         return 'there';
-    }
-    if ($clean === strtolower($clean) || $clean === strtoupper($clean)) {
-        $clean = ucwords(strtolower($clean));
     }
     $prefix = match (strtolower(trim($sex))) {
         'male' => 'Sir ',
@@ -494,8 +493,8 @@ function registration_email_domain(array $config): string
 }
 
 /**
- * Normalize split DepEd email input: accepts either just the local username (e.g. "jervyntadifa19")
- * or a full pasted address (e.g. "jervyntadifa19@deped.gov.ph") without doubling the domain.
+ * Normalize split DepEd email input: accepts either just the local username
+ * or a full pasted address (including redundant @deped.gov.ph suffixes) without doubling the domain.
  */
 function compose_registration_email(array $config, string $rawInput): string
 {
@@ -503,8 +502,15 @@ function compose_registration_email(array $config, string $rawInput): string
     if ($clean === '') {
         return '';
     }
-    if (str_contains($clean, '@')) {
-        return substr($clean, 0, 190);
+    $domain = strtolower(registration_email_domain($config));
+    // Collapse any repeated @deped.gov.ph suffixes and stray trailing @ cleanly.
+    $pattern = '/(?:\s*@' . preg_quote($domain, '/') . ')+$/i';
+    $stripped = rtrim((string)preg_replace($pattern, '', $clean), "@ \t\r\n");
+    if ($stripped === '') {
+        return '';
     }
-    return substr($clean . '@' . registration_email_domain($config), 0, 190);
+    if (str_contains($stripped, '@')) {
+        return substr($stripped, 0, 190);
+    }
+    return substr($stripped . '@' . $domain, 0, 190);
 }

@@ -89,3 +89,29 @@ SET @sql_vc := IF(@has_vc = 0,
 PREPARE stmt_vc FROM @sql_vc;
 EXECUTE stmt_vc;
 DEALLOCATE PREPARE stmt_vc;
+
+-- 5. Add nullable avatar_key column on accounts for private user profile photos if missing.
+SET @has_av := (
+  SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+  WHERE TABLE_SCHEMA = @db_name AND TABLE_NAME = 'accounts' AND COLUMN_NAME = 'avatar_key'
+);
+SET @sql_av := IF(@has_av = 0,
+  'ALTER TABLE accounts ADD COLUMN avatar_key VARCHAR(80) NULL DEFAULT NULL AFTER password_hash',
+  'SELECT 1'
+);
+PREPARE stmt_av FROM @sql_av;
+EXECUTE stmt_av;
+DEALLOCATE PREPARE stmt_av;
+
+-- 6. Add persistent clinician interpretation fields on reports (for Laboratory, ECG, and X-Ray interpretations).
+SET @has_interp := (
+  SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+  WHERE TABLE_SCHEMA = @db_name AND TABLE_NAME = 'reports' AND COLUMN_NAME = 'interpretation'
+);
+SET @sql_interp := IF(@has_interp = 0,
+  'ALTER TABLE reports ADD COLUMN interpretation TEXT NULL DEFAULT NULL AFTER review_message, ADD COLUMN interpretation_by INT UNSIGNED NULL DEFAULT NULL AFTER interpretation, ADD COLUMN interpretation_at DATETIME NULL DEFAULT NULL AFTER interpretation_by, ADD CONSTRAINT fk_reports_interpretation_by FOREIGN KEY (interpretation_by) REFERENCES accounts (id)',
+  'SELECT 1'
+);
+PREPARE stmt_interp FROM @sql_interp;
+EXECUTE stmt_interp;
+DEALLOCATE PREPARE stmt_interp;

@@ -83,16 +83,33 @@ if ($action !== '') {
 
 // Server-side page allowlist per active workspace: ICT staff view has zero clinical access.
 if ($workspaceMode === 'employee') {
-    $available = ['welcome', 'health', 'profile', 'reports', 'report', 'intake', 'source', 'print_result', 'consults', 'consult', 'checkin', 'security'];
+    $available = ['welcome', 'health', 'history', 'diagnostics', 'profile', 'reports', 'report', 'intake', 'source', 'avatar', 'print_result', 'consults', 'consult', 'checkin', 'security'];
 } elseif ($user['role'] === 'ict') {
-    $available = ['welcome', 'accounts', 'security'];
+    $available = ['welcome', 'accounts', 'security', 'avatar'];
 } else {
-    $available = ['welcome', 'clinic', 'ape', 'profile', 'chart', 'reports', 'report', 'review', 'intake', 'source', 'employees',
+    $available = ['welcome', 'clinic', 'ape', 'history', 'diagnostics', 'profile', 'chart', 'reports', 'report', 'review', 'intake', 'source', 'avatar', 'employees',
         'visits', 'visit', 'visit_new', 'summary', 'print_result', 'print_visit', 'print_register', 'consults', 'consult', 'security',
         'export_ape', 'export_summary', 'export_consults'];
 }
 if (!in_array($page, $available, true)) {
     problem(403, 'This page is unavailable in your workspace.');
+}
+
+// Authenticated private profile photo streaming with strict RBAC.
+if ($page === 'avatar') {
+    $targetAccId = $id > 0 ? $id : (int)$user['id'];
+    $targetAcc = row($db, 'SELECT id, role, avatar_key FROM accounts WHERE id = ? AND enabled = 1', [$targetAccId]);
+    if (!$targetAcc || empty($targetAcc['avatar_key'])) {
+        problem(404, 'Profile photo not found.');
+    }
+    $allowed = $targetAccId === (int)$user['id']
+        || $clinic
+        || $user['role'] === 'ict'
+        || in_array($targetAcc['role'], ['nurse', 'doctor'], true);
+    if (!$allowed) {
+        problem(403, 'You do not have access to that profile photo.');
+    }
+    deliver_avatar($config, (string)$targetAcc['avatar_key']);
 }
 
 // Enforce record ownership and pending-source visibility on the server before rendering or streaming files.
@@ -126,6 +143,7 @@ if ($page === 'chart') {
     if (!$employee) {
         problem(404, 'That employee could not be found.');
     }
+    $employeeAvatarUrl = employee_avatar_url($db, (int)$employee['id']);
     $section = query('section') === 'treatment' ? 'treatment' : 'laboratory';
     if ($section === 'laboratory') {
         $resultFrom = query('from');
@@ -139,11 +157,87 @@ if ($page === 'chart') {
             FROM visits WHERE employee_id = ? ORDER BY visit_date DESC, id DESC', [$id]);
     }
 }
+if ($page === 'history') {
+    $employee = employee_by_id($db, $ownId ?? $id);
+    if (!$employee) {
+        problem(404, 'The account needs to be linked to an employee record.');
+    }
+    $employeeAvatarUrl = employee_avatar_url($db, (int)$employee['id']);
+    $historyData = employee_medical_history($db, $employee, $clinic, $year);
+    $section = 'pmh';
+}
+if ($page === 'diagnostics') {
+    $rawCat = query('cat', 'laboratory');
+    $diagCat = in_array($rawCat, ['laboratory', 'ecg', 'xray', 'treatment'], true) ? $rawCat : 'laboratory';
+    $diagView = query('view', 'results') === 'interpretation' ? 'interpretation' : 'results';
+    $rawPanel = query('panel');
+    $diagPanel = in_array($rawPanel, LAB_PANELS, true) ? $rawPanel : '';
+    $diagFrom = query('from');
+    $diagTo = query('to');
+    $rawDiagStatus = query('status', 'all');
+    $diagStatus = in_array($rawDiagStatus, ['all', 'needs_review', 'reviewed'], true) ? $rawDiagStatus : 'all';
+
+    $diagEmployees = $clinic ? rows($db, 'SELECT id, employee_no, full_name, office FROM employees WHERE active = 1 ORDER BY full_name') : [];
+    $diagEmployeeId = $ownId !== null ? $ownId : max(0, (int)query('employee'));
+    $diagSelectedEmployee = $diagEmployeeId > 0 ? employee_by_id($db, $diagEmployeeId) : null;
+    if ($ownId !== null && !$diagSelectedEmployee) {
+        problem(404, 'The account needs to be linked to an employee record.');
+    }
+    if ($clinic && $diagEmployeeId > 0 && !$diagSelectedEmployee) {
+        $diagEmployeeId = 0;
+    }
+
+    $diagLabRowsAll = [];
+    $diagLabRows = [];
+    $diagPanelCounts = array_fill_keys(LAB_PANELS, 0);
+    $diagLabEvals = [];
+    $diagReports = [];
+    $diagTreatments = [];
+    $diagReportResultsById = [];
+
+    if ($diagCat === 'laboratory') {
+        $diagLabRowsAll = diagnostic_lab_rows($db, $diagEmployeeId ?: null, $search, $diagFrom, $diagTo);
+        foreach ($diagLabRowsAll as $lRow) {
+            $pKey = $lRow['resolved_panel'];
+            $diagPanelCounts[$pKey] = ($diagPanelCounts[$pKey] ?? 0) + 1;
+        }
+        $diagLabRows = $diagPanel !== ''
+            ? array_values(array_filter($diagLabRowsAll, static fn(array $r): bool => $r['resolved_panel'] === $diagPanel))
+            : $diagLabRowsAll;
+        foreach ($diagLabRows as $idx => $lRow) {
+            $diagLabEvals[$idx] = evaluate_lab_result_row(
+                $lRow,
+                ['id' => $lRow['report_id'], 'employee_id' => $lRow['employee_id'], 'report_date' => $lRow['report_date'], 'review_status' => 'reviewed', 'document_type' => 'laboratory'],
+                ['id' => $lRow['employee_id'], 'sex' => (string)($lRow['sex'] ?? '')]
+            );
+        }
+        $diagReports = diagnostic_reports_by_type($db, 'laboratory', $diagEmployeeId ?: null, $search, $diagStatus, $diagFrom, $diagTo);
+        if ($diagView === 'interpretation' && $diagReports) {
+            $rIds = array_map(static fn(array $r): int => (int)$r['id'], $diagReports);
+            $placeholders = implode(',', array_fill(0, count($rIds), '?'));
+            $allRes = rows($db, "SELECT report_id, row_order, test_name, result_value, unit, panel, reference_range, remark
+                FROM report_results WHERE report_id IN ($placeholders) ORDER BY report_id, row_order", $rIds);
+            foreach ($allRes as $resRow) {
+                $diagReportResultsById[(int)$resRow['report_id']][] = $resRow;
+            }
+        }
+    } elseif ($diagCat === 'ecg' || $diagCat === 'xray') {
+        $diagReports = diagnostic_reports_by_type($db, $diagCat, $diagEmployeeId ?: null, $search, $diagStatus, $diagFrom, $diagTo);
+    } else {
+        $diagTreatments = diagnostic_treatments($db, $diagEmployeeId ?: null, $search, $diagFrom, $diagTo);
+    }
+    if ($clinic && $diagSelectedEmployee) {
+        $employee = $diagSelectedEmployee;
+        $employeeAvatarUrl = employee_avatar_url($db, (int)$employee['id']);
+        $section = $diagCat;
+    }
+}
 if (in_array($page, ['health', 'profile'], true)) {
     $employee = employee_by_id($db, $ownId ?? $id);
     if (!$employee) {
         problem(404, 'The account needs to be linked to an employee record.');
     }
+    $employeeAvatarUrl = employee_avatar_url($db, (int)$employee['id']);
     $profile = row($db, 'SELECT * FROM ape_profiles WHERE employee_id = ? AND ape_year = ?', [$employee['id'], $year]) ?? [];
     $labCounts = row($db, "SELECT COUNT(*) AS received,
         SUM(CASE WHEN review_status = 'reviewed' THEN 1 ELSE 0 END) AS approved

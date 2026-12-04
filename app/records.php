@@ -154,16 +154,17 @@ function group_reports_by_division(array $reports): array
 
 function lab_panel(array $test): string
 {
-    if (!empty($test['panel'])) {
+    if (!empty($test['panel']) && in_array($test['panel'], LAB_PANELS, true)) {
         return $test['panel'];
     }
-    $name = strtolower(trim(preg_replace('/\s*\([^)]*\)$/', '', $test['test_name'])));
+    $name = strtolower(trim((string)preg_replace('/\s*\([^)]*\)$/', '', (string)($test['test_name'] ?? ''))));
+    $unit = strtolower(trim((string)($test['unit'] ?? '')));
     return match (true) {
-        (bool)preg_match('/^(urine\b|specific gravity$|pus cells$)/', $name)
-            || (bool)preg_match('/\/[hl]pf$/i', $test['unit']) => 'Urinalysis',
-        (bool)preg_match('/^(hemoglobin|hematocrit|wbc|rbc|platelet|hgb|hct|mcv|mch|rdw|mpv|plt|neutrophil|lymphocyte|monocyte|eosinophil|basophil|esr)/', $name) => 'Hematology',
-        (bool)preg_match('/^(tsh|ft[34]|psa|afp|cea|ca 125|ca 19-9)$/', $name) => 'Endocrinology/Tumor Markers',
-        (bool)preg_match('/glucose|blood sugar|cholesterol|triglycerides|creatinine|uric acid|bilirubin|^(fbs|fbg|rbs|tc|tg|bun|sgpt|sgot|alt|ast|hdl|ldl|sodium|potassium|chloride|hba1c)$/', $name) => 'Chemistry',
+        (bool)preg_match('/^(urine\b|specific gravity$|sp\.?\s*gravity$|spgravity$|pus cells$|color$|colour$|appearance$|transparency$|reaction$|ph$|ketones?$|nitrite$|urobilinogen$|leukocyte|leucocyte|epithelial|bacteria$|mucus|casts?$|crystals?$|amorphous|yeast|calcium oxalate)/', $name)
+            || (bool)preg_match('/\/[hl]pf$/i', $unit) => 'Urinalysis',
+        (bool)preg_match('/^(hemoglobin|hematocrit|red blood cell|white blood cell|wbc|rbc|platelet|hgb|hct|mcv|mchc?|rdw|mpv|plt|neutrophil|segmenter|lymphocyte|monocyte|eosinophil|basophil|esr)/', $name) => 'Hematology',
+        (bool)preg_match('/^(tsh|ft[34]|free t[34]|total t[34]|t3|t4|psa|afp|cea|ca\s*125|ca\s*19-9|ca\s*15-3|beta[- ]?hcg|cortisol|prolactin|insulin|thyroid)/', $name) => 'Endocrinology/Tumor Markers',
+        (bool)preg_match('/glucose|blood sugar|cholesterol|triglyceride|creatinine|uric acid|urea nitrogen|bilirubin|albumin|globulin|total protein|alkaline phosphatase|phosphatase|^(fbs|fbg|rbs|tc|tg|bun|bua|crea|sgpt|sgot|alt|ast|alp|hdl|ldl|vldl|sodium|potassium|chloride|calcium|hba1c|protein)\b/', $name) => 'Chemistry',
         default => 'Unclassified',
     };
 }
@@ -251,9 +252,11 @@ function report_list(PDO $db, string $search = '', string $status = 'all', ?int 
 function report_by_id(PDO $db, int $id): ?array
 {
     $record = row($db, 'SELECT r.*, e.full_name, e.employee_no, e.office,
-        COALESCE(u.display_name, r.legacy_reviewer) AS reviewer, p.display_name AS receiver
+        COALESCE(u.display_name, r.legacy_reviewer) AS reviewer, p.display_name AS receiver,
+        ib.display_name AS interpreter_name, ib.role AS interpreter_role
         FROM reports r JOIN employees e ON e.id = r.employee_id
         LEFT JOIN accounts u ON u.id = r.reviewed_by LEFT JOIN accounts p ON p.id = r.received_by
+        LEFT JOIN accounts ib ON ib.id = r.interpretation_by
         WHERE r.id = ?', [$id]);
     if ($record) {
         $record['results'] = rows($db, 'SELECT row_order, test_name, result_value, unit, panel, reference_range, remark, review_reasons FROM report_results
@@ -366,12 +369,27 @@ function save_report(PDO $db, int $id, int $revision, array $details, array $tes
         $existing = row($db, 'SELECT document_type, document_check FROM reports WHERE id = ?', [$id]);
         $check = $details['document_type'] !== 'laboratory' ? 'attachment_review'
             : ($existing['document_type'] === 'laboratory' ? $existing['document_check'] : 'manual_review');
-        $change = execute($db, 'UPDATE reports SET ape_year = ?, report_no = ?, report_date = ?, laboratory = ?, review_message = ?,
-            document_type = ?, document_check = ?, review_status = ?, reviewed_by = ?, reviewed_at = ?, edit_version = edit_version + 1
-            WHERE id = ? AND review_status = ? AND edit_version = ?', [
+        $hasInterpInput = array_key_exists('interpretation', $details);
+        $interpText = $hasInterpInput ? trim((string)$details['interpretation']) : null;
+        $interpSql = $hasInterpInput
+            ? ', interpretation = ?, interpretation_by = CASE WHEN ? <> \'\' THEN ? ELSE NULL END, interpretation_at = CASE WHEN ? <> \'\' THEN CURRENT_TIMESTAMP ELSE NULL END'
+            : '';
+        $params = [
             $details['ape_year'], $details['report_no'] ?: null, $details['report_date'] ?: null, $details['laboratory'], $approve ? '' : $details['review_message'],
-            $details['document_type'], $check, $status, $approve ? $actor : null, $approve ? date('Y-m-d H:i:s') : null, $id, 'needs_review', $revision,
-        ]);
+            $details['document_type'], $check, $status, $approve ? $actor : null, $approve ? date('Y-m-d H:i:s') : null,
+        ];
+        if ($hasInterpInput) {
+            $params[] = $interpText !== '' ? $interpText : null;
+            $params[] = $interpText;
+            $params[] = $actor;
+            $params[] = $interpText;
+        }
+        $params[] = $id;
+        $params[] = 'needs_review';
+        $params[] = $revision;
+        $change = execute($db, 'UPDATE reports SET ape_year = ?, report_no = ?, report_date = ?, laboratory = ?, review_message = ?,
+            document_type = ?, document_check = ?, review_status = ?, reviewed_by = ?, reviewed_at = ?' . $interpSql . ', edit_version = edit_version + 1
+            WHERE id = ? AND review_status = ? AND edit_version = ?', $params);
         if ($change->rowCount() !== 1) {
             throw new LogicException('Another reviewer changed this report. Reopen it to see the latest version.');
         }
@@ -405,6 +423,146 @@ function receive_original(PDO $db, int $id, int $actor): void
         $db->rollBack();
         throw $error;
     }
+}
+
+/** Save or update a formal clinic interpretation on a Laboratory, ECG, or X-Ray report. */
+function save_report_interpretation(PDO $db, int $reportId, string $interpretation, int $actor): void
+{
+    $clean = trim($interpretation);
+    $db->beginTransaction();
+    try {
+        execute($db, 'UPDATE reports
+            SET interpretation = ?, interpretation_by = ?, interpretation_at = ?
+            WHERE id = ?', [
+            $clean !== '' ? $clean : null,
+            $clean !== '' ? $actor : null,
+            $clean !== '' ? date('Y-m-d H:i:s') : null,
+            $reportId,
+        ]);
+        record_event($db, $actor, 'report', $reportId, 'interpretation_saved');
+        $db->commit();
+    } catch (Throwable $error) {
+        $db->rollBack();
+        throw $error;
+    }
+}
+
+/**
+ * Query longitudinal approved laboratory measurement rows filtered by employee (optional for clinic),
+ * panel category (Chemistry, Hematology, Urinalysis, Endocrinology/Tumor Markers), test keyword,
+ * and result date range.
+ */
+function diagnostic_lab_rows(PDO $db, ?int $employeeId, string $testSearch = '', string $from = '', string $to = ''): array
+{
+    $where = ["r.document_type = 'laboratory'", "r.review_status = 'reviewed'"];
+    $params = [];
+    if ($employeeId !== null && $employeeId > 0) {
+        $where[] = 'r.employee_id = ?';
+        $params[] = $employeeId;
+    }
+    if (valid_date($from)) {
+        $where[] = 'r.report_date >= ?';
+        $params[] = $from;
+    }
+    if (valid_date($to)) {
+        $where[] = 'r.report_date <= ?';
+        $params[] = $to;
+    }
+    if ($testSearch !== '') {
+        $where[] = '(t.test_name LIKE ? OR t.remark LIKE ? OR r.laboratory LIKE ? OR r.report_no LIKE ? OR e.full_name LIKE ?)';
+        $like = '%' . $testSearch . '%';
+        array_push($params, $like, $like, $like, $like, $like);
+    }
+    $sql = 'SELECT r.id AS report_id, r.employee_id, r.report_no, r.report_date, r.laboratory, r.storage_key, r.source_mime,
+        r.review_status, r.document_type, r.interpretation, e.full_name, e.employee_no, e.office, e.sex,
+        t.row_order, t.test_name, t.result_value, t.unit, t.panel, t.reference_range, t.remark
+        FROM reports r
+        JOIN report_results t ON t.report_id = r.id
+        JOIN employees e ON e.id = r.employee_id
+        WHERE ' . implode(' AND ', $where) . '
+        ORDER BY (r.report_date IS NULL) ASC, r.report_date DESC, r.id DESC, t.row_order ASC
+        LIMIT 800';
+    $list = rows($db, $sql, $params);
+    foreach ($list as &$item) {
+        $item['resolved_panel'] = lab_panel($item);
+    }
+    unset($item);
+    return $list;
+}
+
+/**
+ * Query reports scoped to a clinical document type ('laboratory', 'ecg', 'xray') with optional
+ * employee filter, keyword search, status filter, and result date range.
+ */
+function diagnostic_reports_by_type(PDO $db, string $docType, ?int $employeeId, string $search = '', string $status = 'all', string $from = '', string $to = ''): array
+{
+    $where = ['r.document_type = ?'];
+    $params = [$docType];
+    if ($employeeId !== null && $employeeId > 0) {
+        $where[] = 'r.employee_id = ?';
+        $params[] = $employeeId;
+    }
+    if (in_array($status, ['needs_review', 'reviewed'], true)) {
+        $where[] = 'r.review_status = ?';
+        $params[] = $status;
+    }
+    if (valid_date($from)) {
+        $where[] = 'COALESCE(r.report_date, DATE(r.created_at)) >= ?';
+        $params[] = $from;
+    }
+    if (valid_date($to)) {
+        $where[] = 'COALESCE(r.report_date, DATE(r.created_at)) <= ?';
+        $params[] = $to;
+    }
+    if ($search !== '') {
+        $where[] = '(r.report_no LIKE ? OR r.laboratory LIKE ? OR r.source_name LIKE ? OR COALESCE(r.interpretation, \'\') LIKE ? OR e.full_name LIKE ? OR e.office LIKE ?)';
+        $like = '%' . $search . '%';
+        array_push($params, $like, $like, $like, $like, $like, $like);
+    }
+    return rows($db, 'SELECT r.*, e.full_name, e.employee_no, e.office,
+        COALESCE(u.display_name, r.legacy_reviewer) AS reviewer,
+        ib.display_name AS interpreter_name, ib.role AS interpreter_role,
+        (SELECT COUNT(*) FROM report_results t WHERE t.report_id = r.id) AS test_count
+        FROM reports r
+        JOIN employees e ON e.id = r.employee_id
+        LEFT JOIN accounts u ON u.id = r.reviewed_by
+        LEFT JOIN accounts ib ON ib.id = r.interpretation_by
+        WHERE ' . implode(' AND ', $where) . '
+        ORDER BY (r.review_status = \'needs_review\') DESC, COALESCE(r.report_date, DATE(r.created_at)) DESC, r.id DESC
+        LIMIT 250', $params);
+}
+
+/**
+ * Query treatment records (clinical visits) scoped by employee (required for personnel; optional for clinic)
+ * with search and date-range filtering.
+ */
+function diagnostic_treatments(PDO $db, ?int $employeeId, string $search = '', string $from = '', string $to = ''): array
+{
+    $where = [];
+    $params = [];
+    if ($employeeId !== null && $employeeId > 0) {
+        $where[] = 'v.employee_id = ?';
+        $params[] = $employeeId;
+    }
+    if (valid_date($from)) {
+        $where[] = 'v.visit_date >= ?';
+        $params[] = $from;
+    }
+    if (valid_date($to)) {
+        $where[] = 'v.visit_date <= ?';
+        $params[] = $to;
+    }
+    if ($search !== '') {
+        $where[] = '(v.reason LIKE ? OR v.treatment LIKE ? OR v.prescription LIKE ? OR v.assessment LIKE ? OR v.share_guidance LIKE ? OR v.disposition LIKE ? OR e.full_name LIKE ?)';
+        $like = '%' . $search . '%';
+        array_push($params, $like, $like, $like, $like, $like, $like, $like);
+    }
+    $sql = 'SELECT v.*, e.full_name, e.employee_no, e.office AS employee_office
+        FROM visits v
+        JOIN employees e ON e.id = v.employee_id'
+        . ($where ? ' WHERE ' . implode(' AND ', $where) : '')
+        . ' ORDER BY v.visit_date DESC, v.id DESC LIMIT 200';
+    return rows($db, $sql, $params);
 }
 
 function lab_test_key(string $label): string

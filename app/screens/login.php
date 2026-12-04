@@ -107,15 +107,52 @@
     <div class="welcome-backdrop" aria-hidden="true">
         <span class="welcome-mist welcome-mist-left"></span>
         <span class="welcome-mist welcome-mist-right"></span>
+        <span class="welcome-mist welcome-mist-gold"></span>
     </div>
 
-    <main class="welcome-stage" aria-labelledby="welcome-heading">
-        <section class="welcome-monolith hero-blur-reveal hero-d1">
-            <img class="welcome-logo hero-blur-reveal hero-d2"
+    <!-- Stage 1: Animated "Account Created" Success Indicator Overlay (reveals Welcome monolith on Done) -->
+    <div class="welcome-success-overlay" data-welcome-success role="dialog" aria-modal="true" aria-labelledby="welcome-success-title">
+        <div class="welcome-success-veil" aria-hidden="true"></div>
+        <div class="welcome-success-card">
+            <div class="ws-badge-stage" aria-hidden="true">
+                <span class="ws-badge-glow"></span>
+                <span class="ws-ring ws-ring-1"></span>
+                <span class="ws-ring ws-ring-2"></span>
+                <span class="ws-spark s1"></span>
+                <span class="ws-spark s2"></span>
+                <span class="ws-spark s3"></span>
+                <span class="ws-spark s4"></span>
+                <span class="ws-spark s5"></span>
+                <span class="ws-spark s6"></span>
+                <svg class="ws-badge-svg" viewBox="0 0 100 100" width="108" height="108">
+                    <defs>
+                        <linearGradient id="wsSealGrad" x1="15%" y1="10%" x2="85%" y2="90%">
+                            <stop offset="0%" stop-color="#cefd92" />
+                            <stop offset="52%" stop-color="#aaf269" />
+                            <stop offset="100%" stop-color="#84e046" />
+                        </linearGradient>
+                    </defs>
+                    <path class="ws-seal-shape" fill="url(#wsSealGrad)"
+                          d="M50.0 4.5 C52.7 4.5 55.7 7.5 58.1 9.3 C60.5 11.1 61.9 14.3 64.4 15.4 C66.8 16.4 70.1 15.1 73.1 15.5 C76.0 15.9 80.3 15.9 82.2 17.8 C84.1 19.7 84.1 24.0 84.5 26.9 C84.9 29.9 83.6 33.2 84.6 35.6 C85.7 38.1 88.9 39.5 90.7 41.9 C92.5 44.3 95.5 47.3 95.5 50.0 C95.5 52.7 92.5 55.7 90.7 58.1 C88.9 60.5 85.7 61.9 84.6 64.4 C83.6 66.8 84.9 70.1 84.5 73.1 C84.1 76.0 84.1 80.3 82.2 82.2 C80.3 84.1 76.0 84.1 73.1 84.5 C70.1 84.9 66.8 83.6 64.4 84.6 C61.9 85.7 60.5 88.9 58.1 90.7 C55.7 92.5 52.7 95.5 50.0 95.5 C47.3 95.5 44.3 92.5 41.9 90.7 C39.5 88.9 38.1 85.7 35.6 84.6 C33.2 83.6 29.9 84.9 26.9 84.5 C24.0 84.1 19.7 84.1 17.8 82.2 C15.9 80.3 15.9 76.0 15.5 73.1 C15.1 70.1 16.4 66.8 15.4 64.4 C14.3 61.9 11.1 60.5 9.3 58.1 C7.5 55.7 4.5 52.7 4.5 50.0 C4.5 47.3 7.5 44.3 9.3 41.9 C11.1 39.5 14.3 38.1 15.4 35.6 C16.4 33.2 15.1 29.9 15.5 26.9 C15.9 24.0 15.9 19.7 17.8 17.8 C19.7 15.9 24.0 15.9 26.9 15.5 C29.9 15.1 33.2 16.4 35.6 15.4 C38.1 14.3 39.5 11.1 41.9 9.3 C44.3 7.5 47.3 4.5 50.0 4.5 Z" />
+                    <path class="ws-check-path" d="M35 51.5 L45.5 62 L66 39.5" fill="none" stroke="#064e2b" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+            </div>
+            <h2 class="ws-title" id="welcome-success-title">Account Created!</h2>
+            <p class="ws-sub">Your DepEd Employee Health account has been set up successfully.</p>
+            <p class="ws-account-pill"><?= h($user['display_name']) ?> · <?= h($user['email']) ?></p>
+            <button type="button" class="ws-done-btn" data-welcome-success-done>Done</button>
+        </div>
+    </div>
+
+    <!-- Stage 2: Welcome Monolith (starts in soft bokeh depth behind overlay, then rack-focuses into crisp staggered reveal) -->
+    <main class="welcome-stage is-blurred-behind" data-welcome-stage aria-labelledby="welcome-heading">
+        <section class="welcome-monolith">
+            <span class="welcome-monolith-sheen" aria-hidden="true"></span>
+            <img class="welcome-logo welcome-fx fx-1"
                  src="assets/enhanced-logo.png"
                  alt="Department of Education Region I — Employee Health Portal">
 
-            <div class="welcome-hero-row hero-blur-reveal hero-d3">
+            <div class="welcome-hero-row welcome-fx fx-2">
                 <?php portal_mascot('welcome-mascot'); ?>
                 <div class="welcome-greeting">
                     <h1 class="welcome-hi" id="welcome-heading">Hi, <?= h($welcomeGreeting) ?>!</h1>
@@ -123,15 +160,15 @@
                 </div>
             </div>
 
-            <p class="welcome-sub hero-blur-reveal hero-d4">Now you can...</p>
+            <p class="welcome-sub welcome-fx fx-3">Now you can...</p>
 
-            <nav class="welcome-pills hero-blur-reveal hero-d5" aria-label="Quick portal actions">
-                <?php foreach ($welcomeActions as [$pillLabel, $pillHref]): ?>
-                    <a class="welcome-pill" href="<?= h($pillHref) ?>"><?= h($pillLabel) ?></a>
+            <nav class="welcome-pills" aria-label="Quick portal actions">
+                <?php foreach ($welcomeActions as $pIdx => [$pillLabel, $pillHref]): ?>
+                    <a class="welcome-pill welcome-fx fx-p<?= (int)$pIdx + 1 ?>" href="<?= h($pillHref) ?>"><?= h($pillLabel) ?></a>
                 <?php endforeach; ?>
             </nav>
 
-            <div class="welcome-cta-wrap hero-blur-reveal hero-d6">
+            <div class="welcome-cta-wrap welcome-fx fx-cta">
                 <a class="welcome-continue-btn" href="<?= h(url(home_page($user))) ?>">
                     <span>CONTINUE</span>
                     <span class="reg-next-circle" aria-hidden="true"><?php ui_icon('chevron-right', 'reg-next-icon'); ?></span>
@@ -205,7 +242,7 @@
             </div>
         </aside>
 
-        <section class="reg-column" aria-labelledby="reg-card-title">
+        <section class="reg-column <?= $page === 'register' ? 'reg-column-wide' : '' ?>" aria-labelledby="reg-card-title">
             <?php if ($page === 'register'): ?>
                 <!-- Step 1 Header: Circular Back button beside compact ACCESS YOUR / HEALTH RECORDS lockup -->
                 <div class="reg-header-row hero-blur-reveal hero-d2">
@@ -228,24 +265,24 @@
                     <form method="post" class="reg-form" data-register-form novalidate>
                         <?= form_action('register_start') ?>
 
-                        <!-- 3-column Name inputs ordered First -> Middle -> Last so first_name always feeds the Sir/Ma'am greeting -->
+                        <!-- 3-column Name inputs ordered First -> Middle -> Last; auto-uppercased immediately as typed -->
                         <div class="reg-name-grid">
                             <label class="reg-field">
                                 <span class="reg-label">FIRST NAME</span>
                                 <input class="reg-name-input" type="text" name="first_name" maxlength="60"
-                                       autocomplete="given-name" placeholder="e.g. Jervyn"
+                                       autocomplete="given-name" autocapitalize="characters" data-force-uppercase
                                        value="<?= h($draft['first_name'] ?? '') ?>" required>
                             </label>
                             <label class="reg-field">
                                 <span class="reg-label">MIDDLE NAME</span>
                                 <input class="reg-name-input" type="text" name="middle_name" maxlength="60"
-                                       autocomplete="additional-name" placeholder="Optional"
+                                       autocomplete="additional-name" autocapitalize="characters" placeholder="OPTIONAL" data-force-uppercase
                                        value="<?= h($draft['middle_name'] ?? '') ?>">
                             </label>
                             <label class="reg-field">
                                 <span class="reg-label">LAST NAME</span>
                                 <input class="reg-name-input" type="text" name="last_name" maxlength="60"
-                                       autocomplete="family-name" placeholder="e.g. Tadifa"
+                                       autocomplete="family-name" autocapitalize="characters" data-force-uppercase
                                        value="<?= h($draft['last_name'] ?? '') ?>" required>
                             </label>
                         </div>
@@ -264,79 +301,140 @@
                             </div>
                         </fieldset>
 
-                        <!-- All users register as DepEd Employees; Clinic/ICT access is assigned later by ICT/Admin -->
-                        <div class="reg-field" data-office-field>
-                            <span class="reg-label" id="designated-office-label">DESIGNATED OFFICE</span>
+                        <?php
+                        // All 21 official DEPED_OFFICES organized into 4 color-coded functional clusters
+                        // so employees see every office at once with one-tap checkbox selection and zero dropdown scrolling.
+                        $officeClusters = [
+                            [
+                                'id' => 'admin',
+                                'title' => 'Administrative Division',
+                                'items' => [
+                                    ['Administrative Division', 'Admin Main'],
+                                    ['Admin – Asset Management', 'Asset Management'],
+                                    ['Admin – Cash Section', 'Cash Section'],
+                                    ['Admin – General Services Unit', 'General Services'],
+                                    ['Admin – Payroll Services Unit', 'Payroll Services'],
+                                    ['Admin – Procurement Unit', 'Procurement'],
+                                    ['Admin – Records Section', 'Records Section'],
+                                ],
+                            ],
+                            [
+                                'id' => 'div',
+                                'title' => 'Functional Divisions',
+                                'items' => [
+                                    ['Education Support Services Division (ESSD)', 'ESSD · Support'],
+                                    ['Field Technical Assistance Division (FTAD)', 'FTAD · Tech Assist'],
+                                    ['Finance Division', 'Finance Division'],
+                                    ['Human Resources Development Division (HRDD)', 'HRDD · HR'],
+                                    ['Policy Planning and Research Division (PPRD)', 'PPRD · Planning'],
+                                    ['Quality Assurance Division (QAD)', 'QAD · Quality'],
+                                ],
+                            ],
+                            [
+                                'id' => 'ord',
+                                'title' => 'Office of the Regional Director',
+                                'items' => [
+                                    ['Office of the Regional Director', 'Regional Director (ORD)'],
+                                    ['Office of the Assistant Regional Director', 'Asst. Regional Director'],
+                                    ['ORD – ICT Unit', 'ICT Unit'],
+                                    ['ORD – Legal Unit', 'Legal Unit'],
+                                    ['ORD – Public Affairs Unit (PAU)', 'Public Affairs (PAU)'],
+                                ],
+                            ],
+                            [
+                                'id' => 'clmd',
+                                'title' => 'Curriculum & Learning (CLMD)',
+                                'items' => [
+                                    ['Curriculum & Learning Management Division (CLMD)', 'CLMD Main'],
+                                    ['CLMD – Learning Resource Management Section (LRMS)', 'LRMS'],
+                                    ['CLMD – National Educations Academy of the Philippines (NEAP-R1)', 'NEAP-R1'],
+                                ],
+                            ],
+                        ];
+                        ?>
+                        <!-- Collapsible Color-Coded Mega-Dropdown + Instant Search (hidden until user opens dropdown or clicks Search) -->
+                        <fieldset class="reg-field reg-office-fieldset" data-office-field>
+                            <div class="reg-office-top">
+                                <legend class="reg-label" id="designated-office-label">DESIGNATED OFFICE</legend>
+                            </div>
 
-                            <div class="reg-office-employee" data-office-employee-wrap>
-                                <input type="hidden" name="office" value="<?= h($draftOffice) ?>" data-office-value>
+                            <!-- Sleek Compact Dropdown Trigger + Search Offices Button -->
+                            <div class="reg-office-controls">
+                                <button type="button"
+                                        class="reg-office-trigger <?= $draftOffice === '' ? 'is-placeholder' : '' ?>"
+                                        data-office-dropdown-trigger
+                                        aria-labelledby="designated-office-label"
+                                        aria-haspopup="true"
+                                        aria-expanded="false"
+                                        aria-controls="office-mega-panel">
+                                    <span class="reg-office-trigger-text" data-office-trigger-text><?= h($draftOffice !== '' ? $draftOffice : 'Select your designated office') ?></span>
+                                    <span class="reg-caret" aria-hidden="true"></span>
+                                </button>
+                                <button type="button" class="reg-office-search-btn" data-office-dropdown-search-btn>
+                                    <?php ui_icon('search', 'reg-search-icon'); ?>
+                                    <span>Search offices</span>
+                                </button>
+                            </div>
 
-                                <div class="reg-office-controls">
-                                    <button type="button"
-                                            class="reg-office-trigger <?= $draftOffice === '' ? 'is-placeholder' : '' ?>"
-                                            data-office-trigger
-                                            aria-labelledby="designated-office-label"
-                                            aria-haspopup="listbox"
-                                            aria-expanded="false"
-                                            aria-controls="office-listbox-panel">
-                                        <span class="reg-office-trigger-text" data-office-trigger-text><?= h($draftOffice !== '' ? $draftOffice : 'Select your designated office') ?></span>
-                                        <span class="reg-caret" aria-hidden="true"></span>
-                                    </button>
-                                    <button type="button" class="reg-office-search-btn" data-office-search-btn>
-                                        <?php ui_icon('search', 'reg-search-icon'); ?>
-                                        <span>Search offices</span>
-                                    </button>
-                                </div>
-
-                                <!-- Searchable 21-office dropdown panel -->
-                                <div class="reg-office-menu" id="office-listbox-panel" data-office-menu hidden>
-                                    <div class="reg-office-search-bar">
-                                        <?php ui_icon('search', 'reg-search-input-icon'); ?>
+                            <!-- Collapsible Color-Coded 21-Office Checkbox Panel (hidden by default until opened) -->
+                            <div class="reg-office-mega-panel" id="office-mega-panel" data-office-mega-panel hidden>
+                                <div class="reg-mega-head">
+                                    <div class="reg-office-live-search">
+                                        <?php ui_icon('search', 'reg-live-search-ic'); ?>
                                         <input type="search"
-                                               class="reg-office-search-input"
-                                               data-office-search
-                                               placeholder="Type an office name or abbreviation (e.g. payroll, QAD)…"
-                                               aria-label="Search designated offices"
+                                               class="reg-live-search-input"
+                                               data-office-live-search
+                                               placeholder="Search office or unit…"
+                                               aria-label="Search designated office"
                                                autocomplete="off">
+                                        <button type="button" class="reg-live-search-clear" data-office-search-clear aria-label="Clear office search" hidden>×</button>
                                     </div>
-                                    <ul class="reg-office-list" role="listbox" aria-labelledby="designated-office-label" data-office-list>
-                                        <?php foreach (DEPED_OFFICES as $idx => $officeName): ?>
-                                            <li role="option"
-                                                class="reg-office-option <?= $draftOffice === $officeName ? 'is-selected' : '' ?>"
-                                                id="deped-office-opt-<?= $idx ?>"
-                                                data-office-option="<?= h($officeName) ?>"
-                                                aria-selected="<?= $draftOffice === $officeName ? 'true' : 'false' ?>"
-                                                tabindex="-1">
-                                                <?= h($officeName) ?>
-                                            </li>
-                                        <?php endforeach; ?>
-                                    </ul>
-                                    <p class="reg-office-empty" data-office-empty hidden>No offices found. Try another name or abbreviation.</p>
+                                    <button type="button" class="reg-mega-close" data-office-mega-close aria-label="Close designated office picker">Done</button>
                                 </div>
 
-                                <noscript>
-                                    <select name="office" class="reg-noscript-select" aria-label="Select your designated office">
-                                        <option value="">Select your designated office</option>
-                                        <?php foreach (DEPED_OFFICES as $officeName): ?>
-                                            <option value="<?= h($officeName) ?>" <?= $draftOffice === $officeName ? 'selected' : '' ?>><?= h($officeName) ?></option>
-                                        <?php endforeach; ?>
-                                    </select>
-                                </noscript>
+                                <div class="reg-office-matrix" role="radiogroup" aria-label="Designated office" data-office-matrix>
+                                    <?php foreach ($officeClusters as $cluster): ?>
+                                        <div class="reg-office-cat is-cat-<?= h($cluster['id']) ?>" data-office-cat>
+                                            <div class="reg-office-cat-head">
+                                                <span class="reg-office-cat-dot" aria-hidden="true"></span>
+                                                <span><?= h($cluster['title']) ?></span>
+                                            </div>
+                                            <div class="reg-office-chips">
+                                                <?php foreach ($cluster['items'] as [$officialName, $shortLabel]):
+                                                    $isChecked = $draftOffice === $officialName;
+                                                    $searchHaystack = strtolower($officialName . ' ' . $shortLabel . ' ' . $cluster['title']);
+                                                ?>
+                                                    <label class="reg-office-chip" title="<?= h($officialName) ?>" data-office-chip data-office-haystack="<?= h($searchHaystack) ?>">
+                                                        <input type="radio"
+                                                               name="office"
+                                                               value="<?= h($officialName) ?>"
+                                                               data-office-radio
+                                                               <?= $isChecked ? 'checked' : '' ?>
+                                                               required>
+                                                        <span class="reg-office-pill">
+                                                            <span class="reg-cb-box" aria-hidden="true"></span>
+                                                            <span class="reg-cb-text"><?= h($shortLabel) ?></span>
+                                                        </span>
+                                                    </label>
+                                                <?php endforeach; ?>
+                                            </div>
+                                        </div>
+                                    <?php endforeach; ?>
+                                </div>
+                                <p class="reg-office-no-match" data-office-no-match hidden>No matching office found. Try another keyword or clear search.</p>
                             </div>
 
-                            <!-- ICT staff / Clinic staff read-only auto-assigned office -->
-                            <div class="reg-office-staff" data-office-staff-wrap <?= $isStaffRole ? '' : 'hidden' ?>>
-                                <input type="text"
-                                       class="reg-office-readonly"
-                                       data-office-readonly
-                                       value="<?= h($staffOfficeValue) ?>"
-                                       aria-labelledby="designated-office-label"
-                                       readonly>
-                                <span class="reg-office-lock-tag">Auto-assigned</span>
-                            </div>
+                            <noscript>
+                                <select name="office" class="reg-noscript-select" aria-label="Select your designated office">
+                                    <option value="">Select your designated office</option>
+                                    <?php foreach (DEPED_OFFICES as $officeName): ?>
+                                        <option value="<?= h($officeName) ?>" <?= $draftOffice === $officeName ? 'selected' : '' ?>><?= h($officeName) ?></option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </noscript>
 
                             <p class="reg-field-error" data-office-error role="alert" hidden></p>
-                        </div>
+                        </fieldset>
 
                         <div class="reg-actions">
                             <button type="submit" class="reg-next-btn">
@@ -387,7 +485,9 @@
                                            name="email_local"
                                            maxlength="120"
                                            autocomplete="username"
-                                           placeholder="<?= $config['demo_mode'] ? 'username (e.g. jervyn.tadifa)' : 'firstname.lastname' ?>"
+                                           placeholder="DepEd email username"
+                                           data-email-local-input
+                                           data-email-domain="<?= h($emailDomain) ?>"
                                            value="<?= h($savedEmailInput) ?>"
                                            required
                                            autofocus>
@@ -656,7 +756,7 @@
                            inputmode="email"
                            autocomplete="username"
                            maxlength="190"
-                           placeholder="firstname.lastname@<?= h($signinDomain) ?>"
+                           placeholder="Enter your DepEd email"
                            value="<?= h($savedSigninEmail) ?>"
                            required
                            autofocus>

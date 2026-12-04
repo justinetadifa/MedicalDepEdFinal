@@ -92,7 +92,7 @@ document.querySelectorAll("form[data-once-form]").forEach(form => {
     });
 });
 
-// --- 3. Lab upload & built-in / USB document camera workflow (intake screen) ---
+// --- 3. Unlimited multi-file batch scan upload, camera capture & live RapidOCR extraction (intake screen) ---
 const upload = document.querySelector("[data-upload-form]");
 if (upload) {
     const panel = upload.querySelector("[data-camera-panel]");
@@ -112,13 +112,69 @@ if (upload) {
     const fileSummary = upload.querySelector("[data-file-summary]");
     const submit = upload.querySelector("[data-submit-report]") || upload.querySelector("button[type=submit]");
     const file = upload.querySelector("input[type=file]");
-    const defaultSubmitText = submit.textContent;
+    const dropzone = upload.querySelector("[data-batch-dropzone]");
+    const queueWrap = upload.querySelector("[data-batch-queue-wrap]");
+    const queueList = upload.querySelector("[data-batch-queue]");
+    const queueCount = upload.querySelector("[data-batch-queue-count]");
+    const clearQueueBtn = upload.querySelector("[data-batch-clear]");
+    const progressBox = upload.querySelector("[data-batch-progress]");
+    const progressLabel = upload.querySelector("[data-batch-progress-label]");
+    const progressPct = upload.querySelector("[data-batch-progress-pct]");
+    const progressBar = upload.querySelector("[data-batch-progress-bar]");
+    const summaryBox = upload.querySelector("[data-batch-summary]");
+    const typeCards = Array.from(upload.querySelectorAll("[data-type-card]"));
+    const isClinic = upload.dataset.isClinic === "1";
+    const batchEndpoint = upload.dataset.batchEndpoint || window.location.href;
+    const csrfToken = upload.dataset.csrf || (upload.querySelector('input[name="csrf_token"]')?.value ?? "");
+    const resultsBase = upload.dataset.resultsBase || "?page=diagnostics&view=results";
+    const defaultSubmitText = submit ? submit.textContent : "Upload & extract all files";
+
+    const DOC_TYPE_LABELS = {
+        laboratory: "Laboratory",
+        ecg: "ECG",
+        xray: "X-Ray",
+        other: "Other",
+    };
 
     let stream;
     let previewUrl = "";
     let lastDeviceId = "";
-    let fromCamera = false;
     let submitting = false;
+    let captureCounter = 0;
+    let itemSeq = 0;
+    const queue = [];
+
+    function activeDocType() {
+        const checked = upload.querySelector('input[name="document_type"]:checked');
+        if (checked) return checked.value;
+        const sel = upload.querySelector('select[name="document_type"]');
+        return sel ? sel.value : "laboratory";
+    }
+
+    function syncTypeCards() {
+        const current = activeDocType();
+        typeCards.forEach(card => {
+            const radio = card.querySelector('input[type="radio"]');
+            card.classList.toggle("is-selected", Boolean(radio && radio.value === current));
+        });
+    }
+
+    typeCards.forEach(card => {
+        const radio = card.querySelector('input[type="radio"]');
+        if (radio) {
+            radio.addEventListener("change", () => {
+                syncTypeCards();
+                const nextType = activeDocType();
+                queue.forEach(item => {
+                    if (item.state === "queued") {
+                        item.docType = nextType;
+                    }
+                });
+                renderQueue();
+            });
+        }
+    });
+    syncTypeCards();
 
     function formatSize(bytes) {
         if (bytes >= 1024 * 1024) {
@@ -128,6 +184,7 @@ if (upload) {
     }
 
     function showMessage(message, kind = "") {
+        if (!status) return;
         status.textContent = message;
         status.className = kind ? "notice " + kind : "notice";
         status.hidden = !message;
@@ -138,25 +195,8 @@ if (upload) {
             URL.revokeObjectURL(previewUrl);
             previewUrl = "";
         }
-        if (previewImg) {
-            previewImg.removeAttribute("src");
-        }
-        if (previewBox) {
-            previewBox.hidden = true;
-        }
-    }
-
-    function updateFileSummary(selected) {
-        if (!fileSummary) {
-            return;
-        }
-        if (!selected) {
-            fileSummary.textContent = "";
-            fileSummary.hidden = true;
-            return;
-        }
-        fileSummary.textContent = "Selected: " + selected.name + " (" + formatSize(selected.size) + ")";
-        fileSummary.hidden = false;
+        if (previewImg) previewImg.removeAttribute("src");
+        if (previewBox) previewBox.hidden = true;
     }
 
     function stopCamera() {
@@ -167,42 +207,31 @@ if (upload) {
             });
             stream = undefined;
         }
-        view.srcObject = null;
-        if (captureBtn) {
-            captureBtn.disabled = true;
-        }
-        panel.hidden = true;
+        if (view) view.srcObject = null;
+        if (captureBtn) captureBtn.disabled = true;
+        if (panel) panel.hidden = true;
     }
 
     async function refreshCameraList(activeDeviceId) {
-        if (!navigator.mediaDevices?.enumerateDevices) {
-            return;
-        }
-        const devices = (await navigator.mediaDevices.enumerateDevices()).filter(device => device.kind === "videoinput");
-        list.replaceChildren(
-            ...devices.map((device, index) => new Option(device.label || "Camera " + (index + 1), device.deviceId))
-        );
-        if (activeDeviceId && devices.some(device => device.deviceId === activeDeviceId)) {
+        if (!navigator.mediaDevices?.enumerateDevices || !list) return;
+        const devices = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === "videoinput");
+        list.replaceChildren(...devices.map((d, i) => new Option(d.label || "Camera " + (i + 1), d.deviceId)));
+        if (activeDeviceId && devices.some(d => d.deviceId === activeDeviceId)) {
             list.value = activeDeviceId;
         } else if (list.options[0]) {
             list.value = list.options[0].value;
         }
-        if (list.value) {
-            lastDeviceId = list.value;
-        }
+        if (list.value) lastDeviceId = list.value;
     }
 
     async function startCamera(deviceId) {
-        if (submitting) {
-            return;
-        }
+        if (submitting || !view || !panel) return;
         if (!navigator.mediaDevices?.getUserMedia) {
-            showMessage("Camera access requires http://localhost or HTTPS. Use Upload file instead.", "error");
+            showMessage("Camera access requires http://localhost or HTTPS. Use Add scanned files instead.", "error");
             return;
         }
-        open.disabled = true;
+        if (open) open.disabled = true;
         stopCamera();
-        revokePreview();
         try {
             const preferredId = deviceId || lastDeviceId;
             const constraints = preferredId
@@ -212,10 +241,7 @@ if (upload) {
                 stream = await navigator.mediaDevices.getUserMedia({ video: constraints, audio: false });
             } catch (firstError) {
                 if (preferredId) {
-                    stream = await navigator.mediaDevices.getUserMedia({
-                        video: { width: { ideal: 1920 }, height: { ideal: 1080 } },
-                        audio: false,
-                    });
+                    stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
                 } else {
                     throw firstError;
                 }
@@ -224,118 +250,277 @@ if (upload) {
             if (track) {
                 track.onended = () => {
                     stopCamera();
-                    showMessage("The camera disconnected. Reconnect it or choose Upload file.", "error");
+                    showMessage("The camera disconnected. Reconnect it or choose Add scanned files.", "error");
                 };
             }
             view.srcObject = stream;
-            const activeDevice = track ? track.getSettings().deviceId : "";
-            await refreshCameraList(activeDevice);
+            await refreshCameraList(track ? track.getSettings().deviceId : "");
             panel.hidden = false;
-            if (captureBtn) {
-                captureBtn.disabled = !(view.videoWidth > 0);
-            }
+            if (captureBtn) captureBtn.disabled = !(view.videoWidth > 0);
             showMessage("");
         } catch {
             stopCamera();
-            showMessage("Camera access failed. Check browser camera permissions or use Upload file.", "error");
+            showMessage("Camera access failed. Check browser camera permissions or use Add scanned files.", "error");
         } finally {
-            open.disabled = false;
+            if (open) open.disabled = false;
         }
     }
 
     function validateSelectedFile(selected) {
-        if (!selected) {
-            return "Choose a PDF, JPG, or PNG file, or capture a page with your camera.";
-        }
-        if (selected.size < 1) {
-            return "Try again. The selected file is empty.";
-        }
+        if (!selected) return "Choose a PDF, JPG, or PNG file, or capture a page with your camera.";
+        if (selected.size < 1) return "The selected file is empty.";
         if (selected.size > MAX_UPLOAD_BYTES) {
-            return "This file exceeds the 8 MB upload limit (" + formatSize(selected.size) + "). Split the report or scan at a lower resolution and try again.";
+            return "Exceeds the 8 MB per-file limit (" + formatSize(selected.size) + "). Split or scan at a lower resolution.";
         }
         const mimeOk = selected.type ? ALLOWED_MIME.has(selected.type) : false;
         const extOk = ALLOWED_EXT.test(selected.name || "");
-        if (!mimeOk && !extOk) {
-            return "Unsupported file type. Upload a PDF, JPG, or PNG laboratory report.";
-        }
+        if (!mimeOk && !extOk) return "Unsupported file type. Upload a PDF, JPG, or PNG scan.";
         return "";
+    }
+
+    function isImageFile(f) {
+        return f && (f.type === "image/jpeg" || f.type === "image/png" || /\.(?:jpe?g|png)$/i.test(f.name || ""));
     }
 
     function showImagePreview(selected, capturedFromCamera, dimensionsText = "") {
         revokePreview();
-        if (!previewBox || !previewImg || !selected) {
-            return;
-        }
-        const isImage = selected.type === "image/jpeg" || selected.type === "image/png" || /\.(?:jpe?g|png)$/i.test(selected.name);
-        if (!isImage) {
-            return;
-        }
+        if (!previewBox || !previewImg || !selected || !isImageFile(selected)) return;
         previewUrl = URL.createObjectURL(selected);
         previewImg.src = previewUrl;
         if (previewTitle) {
-            previewTitle.textContent = capturedFromCamera ? "Captured page preview" : "Selected image preview";
+            previewTitle.textContent = capturedFromCamera ? "Last captured page (added to queue)" : "Selected scan preview";
         }
         if (previewMeta) {
             const parts = [formatSize(selected.size)];
-            if (dimensionsText) {
-                parts.unshift(dimensionsText);
-            }
-            previewMeta.textContent = (capturedFromCamera
-                ? "Check that all text, numbers, and units are sharp before submitting · "
-                : selected.name + " · ") + parts.join(" · ");
+            if (dimensionsText) parts.unshift(dimensionsText);
+            previewMeta.textContent = selected.name + " · " + parts.join(" · ");
         }
-        if (retakeBtn) {
-            retakeBtn.hidden = !capturedFromCamera;
-        }
+        if (retakeBtn) retakeBtn.hidden = !capturedFromCamera;
         previewBox.hidden = false;
     }
 
-    view.addEventListener("loadedmetadata", () => {
-        if (captureBtn && view.videoWidth > 0) {
-            captureBtn.disabled = false;
+    function updateSubmitLabel() {
+        if (!submit) return;
+        const pendingCount = queue.filter(i => i.state === "queued" || i.state === "error").length;
+        if (!submitting) {
+            if (pendingCount > 0) {
+                submit.textContent = (isClinic ? "Scan & extract " : "Upload & extract ")
+                    + pendingCount + (pendingCount === 1 ? " file" : " files");
+            } else {
+                submit.textContent = defaultSubmitText;
+            }
         }
-    });
+        if (clearQueueBtn) clearQueueBtn.hidden = queue.length === 0;
+        if (fileSummary) {
+            if (queue.length > 0) {
+                const totalBytes = queue.reduce((acc, i) => acc + i.file.size, 0);
+                fileSummary.textContent = queue.length + (queue.length === 1 ? " file queued" : " files queued") + " · " + formatSize(totalBytes) + " total";
+                fileSummary.hidden = false;
+            } else {
+                fileSummary.textContent = "";
+                fileSummary.hidden = true;
+            }
+        }
+    }
 
-    if (uploadTrigger) {
+    function renderQueue() {
+        if (!queueWrap || !queueList) {
+            updateSubmitLabel();
+            return;
+        }
+        queueWrap.hidden = queue.length === 0;
+        if (queueCount) {
+            const done = queue.filter(i => i.state === "extracted" || i.state === "saved" || i.state === "duplicate").length;
+            queueCount.textContent = done > 0
+                ? `${queue.length} ${queue.length === 1 ? "file" : "files"} · ${done} processed`
+                : `${queue.length} ${queue.length === 1 ? "file" : "files"} queued for OCR`;
+        }
+        const frag = document.createDocumentFragment();
+        queue.forEach(item => {
+            const li = document.createElement("li");
+            li.className = "batch-queue-item is-" + item.state;
+
+            const thumb = document.createElement("span");
+            thumb.className = "batch-q-thumb";
+            if (item.thumbUrl) {
+                const img = document.createElement("img");
+                img.src = item.thumbUrl;
+                img.alt = "";
+                thumb.appendChild(img);
+            } else {
+                thumb.textContent = "PDF";
+            }
+
+            const info = document.createElement("div");
+            info.className = "batch-q-info";
+            const title = document.createElement("strong");
+            title.textContent = item.file.name;
+            const meta = document.createElement("small");
+            meta.textContent = formatSize(item.file.size) + (item.message ? " · " + item.message : "");
+            info.append(title, meta);
+
+            const controls = document.createElement("div");
+            controls.className = "batch-q-actions";
+
+            if (item.state === "queued" || item.state === "error") {
+                const sel = document.createElement("select");
+                sel.className = "batch-q-type";
+                sel.setAttribute("aria-label", "Category for " + item.file.name);
+                sel.disabled = submitting;
+                Object.entries(DOC_TYPE_LABELS).forEach(([k, lbl]) => {
+                    sel.add(new Option(lbl, k, false, item.docType === k));
+                });
+                sel.addEventListener("change", () => { item.docType = sel.value; });
+                controls.appendChild(sel);
+            } else {
+                const pill = document.createElement("span");
+                pill.className = "batch-q-pill is-" + item.state;
+                pill.textContent = item.state === "scanning"
+                    ? "Scanning OCR…"
+                    : item.state === "extracted"
+                        ? (item.readingCount + " tests ✓")
+                        : item.state === "duplicate"
+                            ? "Already uploaded"
+                            : "Saved ✓";
+                controls.appendChild(pill);
+            }
+
+            if (item.reviewUrl && (item.state === "extracted" || item.state === "saved" || item.state === "duplicate")) {
+                const link = document.createElement("a");
+                link.className = "batch-q-link";
+                link.href = item.reviewUrl;
+                link.textContent = isClinic ? "Review →" : "Open →";
+                controls.appendChild(link);
+            }
+
+            if (!submitting && (item.state === "queued" || item.state === "error")) {
+                const rm = document.createElement("button");
+                rm.type = "button";
+                rm.className = "batch-q-remove";
+                rm.setAttribute("aria-label", "Remove " + item.file.name);
+                rm.textContent = "×";
+                rm.addEventListener("click", () => {
+                    const idx = queue.findIndex(q => q.id === item.id);
+                    if (idx !== -1) {
+                        if (queue[idx].thumbUrl) URL.revokeObjectURL(queue[idx].thumbUrl);
+                        queue.splice(idx, 1);
+                        renderQueue();
+                    }
+                });
+                controls.appendChild(rm);
+            }
+
+            li.append(thumb, info, controls);
+            frag.appendChild(li);
+        });
+        queueList.replaceChildren(frag);
+        updateSubmitLabel();
+    }
+
+    function addFilesToQueue(fileList) {
+        const chosen = Array.from(fileList || []);
+        if (!chosen.length) return;
+        const rejected = [];
+        const defaultType = activeDocType();
+        let lastValidImage = null;
+        chosen.forEach(f => {
+            const err = validateSelectedFile(f);
+            if (err) {
+                rejected.push(f.name + ": " + err);
+                return;
+            }
+            const thumbUrl = isImageFile(f) ? URL.createObjectURL(f) : "";
+            queue.push({
+                id: ++itemSeq,
+                file: f,
+                docType: defaultType,
+                state: "queued",
+                message: "Ready for RapidOCR",
+                thumbUrl,
+                reviewUrl: "",
+                reportUrl: "",
+                readingCount: 0,
+                panels: [],
+            });
+            if (isImageFile(f)) lastValidImage = f;
+        });
+        if (lastValidImage && chosen.length === 1) {
+            showImagePreview(lastValidImage, false);
+        }
+        if (rejected.length) {
+            showMessage(rejected.slice(0, 2).join(" "), "error");
+        } else {
+            showMessage("");
+        }
+        if (summaryBox) summaryBox.hidden = true;
+        renderQueue();
+    }
+
+    if (view) {
+        view.addEventListener("loadedmetadata", () => {
+            if (captureBtn && view.videoWidth > 0) captureBtn.disabled = false;
+        });
+    }
+
+    if (uploadTrigger && file) {
         uploadTrigger.addEventListener("click", () => {
-            if (!submitting) {
-                file.click();
+            if (!submitting) file.click();
+        });
+    }
+
+    if (file) {
+        file.addEventListener("change", () => {
+            stopCamera();
+            if (file.files && file.files.length > 0) {
+                addFilesToQueue(file.files);
+                file.value = "";
             }
         });
     }
 
-    file.addEventListener("change", () => {
-        stopCamera();
-        fromCamera = false;
-        const selected = file.files?.[0];
-        if (!selected) {
-            revokePreview();
-            updateFileSummary(null);
-            return;
-        }
-        const err = validateSelectedFile(selected);
-        if (err) {
-            file.value = "";
-            revokePreview();
-            updateFileSummary(null);
-            showMessage(err, "error");
-            return;
-        }
-        updateFileSummary(selected);
-        showImagePreview(selected, false);
-        showMessage("");
-    });
+    if (dropzone) {
+        ["dragenter", "dragover"].forEach(evt => {
+            dropzone.addEventListener(evt, e => {
+                e.preventDefault();
+                if (!submitting) dropzone.classList.add("is-dragover");
+            });
+        });
+        ["dragleave", "dragend"].forEach(evt => {
+            dropzone.addEventListener(evt, () => dropzone.classList.remove("is-dragover"));
+        });
+        dropzone.addEventListener("drop", e => {
+            e.preventDefault();
+            dropzone.classList.remove("is-dragover");
+            if (submitting) return;
+            if (e.dataTransfer?.files?.length) {
+                addFilesToQueue(e.dataTransfer.files);
+            }
+        });
+    }
 
-    open.addEventListener("click", () => startCamera(lastDeviceId));
-    list.addEventListener("change", () => {
-        lastDeviceId = list.value;
-        startCamera(list.value);
-    });
+    if (clearQueueBtn) {
+        clearQueueBtn.addEventListener("click", () => {
+            if (submitting) return;
+            queue.forEach(item => { if (item.thumbUrl) URL.revokeObjectURL(item.thumbUrl); });
+            queue.length = 0;
+            revokePreview();
+            if (progressBox) progressBox.hidden = true;
+            if (summaryBox) summaryBox.hidden = true;
+            showMessage("");
+            renderQueue();
+        });
+    }
+
+    if (open) open.addEventListener("click", () => startCamera(lastDeviceId));
+    if (list) {
+        list.addEventListener("change", () => {
+            lastDeviceId = list.value;
+            startCamera(list.value);
+        });
+    }
     if (navigator.mediaDevices?.addEventListener) {
         navigator.mediaDevices.addEventListener("devicechange", () => {
-            if (stream) {
-                refreshCameraList(lastDeviceId);
-            }
+            if (stream) refreshCameraList(lastDeviceId);
         });
     }
     if (closeBtn) {
@@ -349,7 +534,7 @@ if (upload) {
         return new Promise(resolve => canvas.toBlob(resolve, "image/jpeg", quality));
     }
 
-    if (captureBtn) {
+    if (captureBtn && view) {
         captureBtn.addEventListener("click", async () => {
             if (!view.videoWidth || !view.videoHeight) {
                 showMessage("Wait for the live camera preview and try capturing again.", "warn");
@@ -361,95 +546,204 @@ if (upload) {
             canvas.height = view.videoHeight;
             canvas.getContext("2d").drawImage(view, 0, 0);
             let blob = await canvasToJpegBlob(canvas, 0.93);
-            if (blob && blob.size > MAX_UPLOAD_BYTES) {
-                blob = await canvasToJpegBlob(canvas, 0.82);
-            }
-            if (!blob) {
+            if (blob && blob.size > MAX_UPLOAD_BYTES) blob = await canvasToJpegBlob(canvas, 0.82);
+            if (!blob || blob.size > MAX_UPLOAD_BYTES) {
                 captureBtn.disabled = false;
-                showMessage("Try again. The camera could not capture the page.", "error");
+                showMessage("Could not capture a valid image under 8 MB. Try again.", "error");
                 return;
             }
-            if (blob.size > MAX_UPLOAD_BYTES) {
-                captureBtn.disabled = false;
-                showMessage("The captured image exceeds the 8 MB upload limit. Lower the camera resolution or upload a compressed file.", "error");
-                return;
-            }
-            const capturedFile = new File([blob], "camera-report.jpg", { type: "image/jpeg" });
-            const transfer = new DataTransfer();
-            transfer.items.add(capturedFile);
-            file.files = transfer.files;
-            fromCamera = true;
+            captureCounter += 1;
+            const capturedFile = new File([blob], "camera-scan-" + captureCounter + ".jpg", { type: "image/jpeg" });
             stopCamera();
-            updateFileSummary(capturedFile);
+            addFilesToQueue([capturedFile]);
             showImagePreview(capturedFile, true, canvas.width + "×" + canvas.height + " px");
-            showMessage("Page captured. Review the preview below, select Retake if blurry, or submit.");
-            submit.focus();
+            showMessage("Page #" + captureCounter + " added to your batch queue. Capture more pages or start scanning.");
+            captureBtn.disabled = false;
         });
     }
 
     if (retakeBtn) {
         retakeBtn.addEventListener("click", () => {
-            if (submitting) {
-                return;
-            }
-            file.value = "";
-            fromCamera = false;
-            revokePreview();
-            updateFileSummary(null);
-            startCamera(lastDeviceId);
+            if (!submitting) startCamera(lastDeviceId);
         });
     }
-
     if (clearCaptureBtn) {
         clearCaptureBtn.addEventListener("click", () => {
-            if (submitting) {
-                return;
-            }
-            file.value = "";
-            fromCamera = false;
-            revokePreview();
-            updateFileSummary(null);
-            showMessage("");
+            if (!submitting) revokePreview();
         });
     }
 
-    upload.addEventListener("submit", event => {
-        if (submitting) {
-            event.preventDefault();
+    function renderBatchSummary(stats, firstReviewUrl, mainCat) {
+        if (!summaryBox) return;
+        const panelsList = Array.from(stats.panels);
+        const heading = stats.failed === 0
+            ? "Batch scan & OCR complete"
+            : "Batch finished with " + stats.failed + " file(s) needing attention";
+        const parts = [];
+        if (stats.uploaded > 0) parts.push(stats.uploaded + (stats.uploaded === 1 ? " scan saved" : " scans saved"));
+        if (stats.readings > 0) parts.push(stats.readings + " lab values extracted via OCR");
+        if (panelsList.length > 0) parts.push("Panels: " + panelsList.join(", "));
+        if (stats.duplicates > 0) parts.push(stats.duplicates + " already uploaded");
+        if (stats.failed > 0) parts.push(stats.failed + " failed (you can retry them)");
+
+        summaryBox.replaceChildren();
+        const strong = document.createElement("strong");
+        strong.textContent = heading;
+        const p = document.createElement("p");
+        p.textContent = parts.join(" · ");
+        const actions = document.createElement("div");
+        actions.className = "actions";
+
+        const viewUrl = resultsBase + "&cat=" + encodeURIComponent(mainCat === "other" ? "laboratory" : mainCat);
+        const viewBtn = document.createElement("a");
+        viewBtn.className = "button primary";
+        viewBtn.href = viewUrl;
+        viewBtn.textContent = "View uploaded results →";
+        actions.appendChild(viewBtn);
+
+        if (firstReviewUrl) {
+            const revBtn = document.createElement("a");
+            revBtn.className = "button secondary";
+            revBtn.href = firstReviewUrl;
+            revBtn.textContent = isClinic ? "Review first report" : "Open first report";
+            actions.appendChild(revBtn);
+        }
+
+        summaryBox.className = "batch-summary-box" + (stats.failed > 0 ? " has-errors" : "");
+        summaryBox.append(strong, p, actions);
+        summaryBox.hidden = false;
+    }
+
+    upload.addEventListener("submit", async event => {
+        event.preventDefault();
+        if (submitting) return;
+
+        const empSelect = upload.querySelector('select[name="employee_id"]');
+        if (empSelect && !empSelect.value) {
+            showMessage("Select an employee before uploading scanned reports.", "error");
+            empSelect.focus();
             return;
         }
-        const selected = file.files?.[0];
-        const err = validateSelectedFile(selected);
-        if (err) {
-            event.preventDefault();
-            showMessage(err, "error");
+        const pending = queue.filter(i => i.state === "queued" || i.state === "error");
+        if (pending.length === 0) {
+            showMessage("Add at least one PDF, JPG, or PNG scan (or capture a page) before starting OCR.", "error");
             return;
         }
+
         submitting = true;
         stopCamera();
-        submit.disabled = true;
-        submit.textContent = "Reading report…";
+        if (submit) {
+            submit.disabled = true;
+            submit.textContent = "Scanning & extracting…";
+        }
         if (open) open.disabled = true;
         if (uploadTrigger) uploadTrigger.disabled = true;
-        if (retakeBtn) retakeBtn.disabled = true;
-        if (clearCaptureBtn) clearCaptureBtn.disabled = true;
-        showMessage("Reading report… Please wait while the file is processed.");
+        if (clearQueueBtn) clearQueueBtn.disabled = true;
+        if (summaryBox) summaryBox.hidden = true;
+        showMessage("");
+
+        if (progressBox) progressBox.hidden = false;
+        const apeYearVal = upload.querySelector('input[name="ape_year"]')?.value ?? "";
+        const empIdVal = empSelect ? empSelect.value : "";
+
+        const stats = { uploaded: 0, duplicates: 0, failed: 0, readings: 0, panels: new Set() };
+        let firstReviewUrl = "";
+        const total = pending.length;
+
+        for (let i = 0; i < total; i++) {
+            const item = pending[i];
+            item.state = "scanning";
+            item.message = "Uploading & running RapidOCR…";
+            renderQueue();
+
+            const pctBefore = Math.round((i / total) * 100);
+            if (progressLabel) progressLabel.textContent = `Scanning file ${i + 1} of ${total}: ${item.file.name}`;
+            if (progressPct) progressPct.textContent = pctBefore + "%";
+            if (progressBar) progressBar.value = pctBefore;
+
+            const fd = new FormData();
+            fd.append("csrf_token", csrfToken);
+            fd.append("action", "upload_batch_item");
+            fd.append("document_type", item.docType);
+            fd.append("ape_year", apeYearVal);
+            if (empIdVal) fd.append("employee_id", empIdVal);
+            fd.append("report_file", item.file, item.file.name);
+
+            try {
+                const resp = await fetch(batchEndpoint, {
+                    method: "POST",
+                    body: fd,
+                    credentials: "same-origin",
+                    headers: { "X-Requested-With": "fetch" },
+                });
+                let data = null;
+                try {
+                    data = await resp.json();
+                } catch {
+                    data = null;
+                }
+                if (resp.ok && data && data.ok) {
+                    item.state = data.status === "duplicate" ? "duplicate" : (data.reading_count > 0 ? "extracted" : "saved");
+                    item.message = data.message || "Uploaded";
+                    item.reviewUrl = data.review_url || data.report_url || "";
+                    item.reportUrl = data.report_url || "";
+                    item.readingCount = Number(data.reading_count || 0);
+                    item.panels = Array.isArray(data.panels) ? data.panels : [];
+                    if (!firstReviewUrl && item.reviewUrl) firstReviewUrl = item.reviewUrl;
+                    if (data.status === "duplicate") {
+                        stats.duplicates += 1;
+                    } else {
+                        stats.uploaded += 1;
+                        stats.readings += item.readingCount;
+                        item.panels.forEach(p => stats.panels.add(p));
+                    }
+                } else {
+                    item.state = "error";
+                    item.message = (data && data.message) ? data.message : ("Upload failed (HTTP " + resp.status + ")");
+                    stats.failed += 1;
+                }
+            } catch {
+                item.state = "error";
+                item.message = "Network error during upload. Check XAMPP and retry.";
+                stats.failed += 1;
+            }
+            const pctAfter = Math.round(((i + 1) / total) * 100);
+            if (progressPct) progressPct.textContent = pctAfter + "%";
+            if (progressBar) progressBar.value = pctAfter;
+            renderQueue();
+        }
+
+        if (progressLabel) {
+            progressLabel.textContent = stats.failed === 0
+                ? `Completed ${total} of ${total} ${total === 1 ? "file" : "files"}`
+                : `Finished ${total} files (${stats.failed} failed)`;
+        }
+
+        submitting = false;
+        if (submit) submit.disabled = false;
+        if (open) open.disabled = false;
+        if (uploadTrigger) uploadTrigger.disabled = false;
+        if (clearQueueBtn) clearQueueBtn.disabled = false;
+        renderQueue();
+        renderBatchSummary(stats, firstReviewUrl, activeDocType());
     });
 
     window.addEventListener("pageshow", () => {
         submitting = false;
-        submit.disabled = false;
-        submit.textContent = defaultSubmitText;
+        if (submit) {
+            submit.disabled = false;
+            updateSubmitLabel();
+        }
         if (open) open.disabled = false;
         if (uploadTrigger) uploadTrigger.disabled = false;
-        if (retakeBtn) retakeBtn.disabled = false;
-        if (clearCaptureBtn) clearCaptureBtn.disabled = false;
+        if (clearQueueBtn) clearQueueBtn.disabled = false;
     });
 
     // Always release hardware camera tracks and revoke blob preview URLs when leaving the page.
     window.addEventListener("pagehide", () => {
         stopCamera();
         revokePreview();
+        queue.forEach(item => { if (item.thumbUrl) URL.revokeObjectURL(item.thumbUrl); });
     });
     window.addEventListener("beforeunload", stopCamera);
 }
@@ -721,6 +1015,164 @@ if (registerForm) {
         }
     });
 
+    const officeField = registerForm.querySelector("[data-office-field]");
+    const officeDropdownTrigger = registerForm.querySelector("[data-office-dropdown-trigger]");
+    const officeDropdownSearchBtn = registerForm.querySelector("[data-office-dropdown-search-btn]");
+    const officeTriggerLabel = registerForm.querySelector("[data-office-trigger-text]");
+    const officeMegaPanel = registerForm.querySelector("[data-office-mega-panel]");
+    const officeMegaClose = registerForm.querySelector("[data-office-mega-close]");
+    const officeRadios = Array.from(registerForm.querySelectorAll("[data-office-radio]"));
+    const officeLiveSearch = registerForm.querySelector("[data-office-live-search]");
+    const officeSearchClear = registerForm.querySelector("[data-office-search-clear]");
+    const officeMatrix = registerForm.querySelector("[data-office-matrix]");
+    const officeCats = Array.from(registerForm.querySelectorAll("[data-office-cat]"));
+    const officeChips = Array.from(registerForm.querySelectorAll("[data-office-chip]"));
+    const officeNoMatch = registerForm.querySelector("[data-office-no-match]");
+
+    if (officeRadios.length && officeMegaPanel) {
+        const openMegaPanel = (focusSearch = false) => {
+            officeMegaPanel.hidden = false;
+            if (officeDropdownTrigger) {
+                officeDropdownTrigger.setAttribute("aria-expanded", "true");
+            }
+            if (focusSearch && officeLiveSearch) {
+                officeLiveSearch.focus();
+                officeLiveSearch.select();
+            }
+        };
+
+        const closeMegaPanel = () => {
+            officeMegaPanel.hidden = true;
+            if (officeDropdownTrigger) {
+                officeDropdownTrigger.setAttribute("aria-expanded", "false");
+            }
+        };
+
+        const syncSelectedOfficeUI = () => {
+            const picked = officeRadios.find(r => r.checked);
+            if (officeTriggerLabel) {
+                officeTriggerLabel.textContent = picked ? picked.value : "Select your designated office";
+            }
+            if (officeDropdownTrigger) {
+                officeDropdownTrigger.classList.toggle("is-placeholder", !picked);
+            }
+            if (picked) {
+                showOfficeError("");
+            }
+        };
+
+        const applyOfficeSearch = rawQuery => {
+            const q = String(rawQuery || "").trim().toLowerCase();
+            if (officeSearchClear) {
+                officeSearchClear.hidden = q === "";
+            }
+            let totalVisible = 0;
+            let visibleCats = 0;
+            officeCats.forEach(cat => {
+                const chipsInCat = Array.from(cat.querySelectorAll("[data-office-chip]"));
+                let catVisible = 0;
+                chipsInCat.forEach(chip => {
+                    const hay = chip.getAttribute("data-office-haystack") || "";
+                    const match = q === "" || hay.includes(q);
+                    chip.hidden = !match;
+                    if (match) {
+                        catVisible++;
+                        totalVisible++;
+                    }
+                });
+                cat.hidden = catVisible === 0;
+                if (catVisible > 0) visibleCats++;
+            });
+            if (officeMatrix) {
+                officeMatrix.classList.toggle("is-filtered", q !== "" && visibleCats === 1);
+            }
+            if (officeNoMatch) {
+                officeNoMatch.hidden = totalVisible > 0;
+            }
+        };
+
+        if (officeDropdownTrigger) {
+            officeDropdownTrigger.addEventListener("click", () => {
+                if (officeMegaPanel.hidden) {
+                    openMegaPanel(false);
+                } else {
+                    closeMegaPanel();
+                }
+            });
+        }
+
+        if (officeDropdownSearchBtn) {
+            officeDropdownSearchBtn.addEventListener("click", () => {
+                openMegaPanel(true);
+            });
+        }
+
+        if (officeMegaClose) {
+            officeMegaClose.addEventListener("click", () => {
+                closeMegaPanel();
+                officeDropdownTrigger?.focus();
+            });
+        }
+
+        officeRadios.forEach(radio => {
+            radio.addEventListener("change", () => {
+                syncSelectedOfficeUI();
+                // Show the colored checkmark briefly so the selection feels tactile, then collapse cleanly
+                window.setTimeout(() => {
+                    closeMegaPanel();
+                    officeDropdownTrigger?.focus();
+                }, 140);
+            });
+        });
+
+        if (officeLiveSearch) {
+            officeLiveSearch.addEventListener("input", () => {
+                applyOfficeSearch(officeLiveSearch.value);
+            });
+            officeLiveSearch.addEventListener("keydown", event => {
+                if (event.key === "Enter") {
+                    const firstVisible = officeChips.find(ch => !ch.hidden);
+                    const radio = firstVisible ? firstVisible.querySelector("[data-office-radio]") : null;
+                    if (radio) {
+                        event.preventDefault();
+                        radio.checked = true;
+                        syncSelectedOfficeUI();
+                        closeMegaPanel();
+                        officeDropdownTrigger?.focus();
+                    }
+                } else if (event.key === "Escape") {
+                    event.preventDefault();
+                    if (officeLiveSearch.value !== "") {
+                        officeLiveSearch.value = "";
+                        applyOfficeSearch("");
+                    } else {
+                        closeMegaPanel();
+                        officeDropdownTrigger?.focus();
+                    }
+                }
+            });
+        }
+
+        if (officeSearchClear && officeLiveSearch) {
+            officeSearchClear.addEventListener("click", () => {
+                officeLiveSearch.value = "";
+                applyOfficeSearch("");
+                officeLiveSearch.focus();
+            });
+        }
+
+        document.addEventListener("click", event => {
+            if (!officeMegaPanel.hidden && officeField && !officeField.contains(event.target)) {
+                closeMegaPanel();
+            }
+        });
+
+        syncSelectedOfficeUI();
+
+        // Keep submit helper able to open the mega-dropdown if user submits without choosing an office
+        registerForm.dataset.hasMegaOffice = "1";
+    }
+
     registerForm.addEventListener("submit", event => {
         if (firstNameInput && firstNameInput.value.trim() === "") {
             event.preventDefault();
@@ -740,6 +1192,19 @@ if (registerForm) {
             event.preventDefault();
             showOfficeError("Select Male or Female before continuing.");
             anySexInput.focus();
+            return;
+        }
+        if (officeRadios.length) {
+            const pickedOffice = officeRadios.find(r => r.checked);
+            if (!pickedOffice) {
+                event.preventDefault();
+                showOfficeError("Select your designated office before continuing.");
+                if (officeMegaPanel) {
+                    officeMegaPanel.hidden = false;
+                    officeDropdownTrigger?.setAttribute("aria-expanded", "true");
+                }
+                (officeLiveSearch || officeRadios[0]).focus();
+            }
             return;
         }
         if (roleSelect && roleSelect.value === "personnel") {
@@ -1202,3 +1667,193 @@ document.querySelectorAll(".reports-office-select").forEach(sel => {
         }
     });
 });
+
+// --- 16. Profile Picture Instant Client Preview ([data-avatar-scope]) ---
+document.querySelectorAll("[data-avatar-scope]").forEach(scope => {
+    const input = scope.querySelector("[data-avatar-input]");
+    const nameEl = scope.querySelector("[data-avatar-filename]");
+    const card = scope.closest(".sec-profile-card");
+    const previewBox = card ? card.querySelector("[data-avatar-preview-box]") : null;
+    const previewImg = card ? card.querySelector("[data-avatar-preview-img]") : null;
+    const fallback = card ? card.querySelector("[data-avatar-fallback]") : null;
+    if (!input) return;
+
+    let blobUrl = "";
+    input.addEventListener("change", () => {
+        const file = input.files && input.files[0];
+        if (!file) return;
+        if (nameEl) {
+            nameEl.textContent = file.name;
+        }
+        if (previewImg) {
+            if (blobUrl) URL.revokeObjectURL(blobUrl);
+            blobUrl = URL.createObjectURL(file);
+            previewImg.src = blobUrl;
+            previewImg.hidden = false;
+            if (fallback) fallback.hidden = true;
+            if (previewBox) previewBox.classList.add("has-photo");
+        }
+    });
+});
+
+// --- 17. Past Medical History Timeline Filter & Print Trigger ([data-pmh-timeline-scope]) ---
+document.querySelectorAll("[data-pmh-timeline-scope]").forEach(scope => {
+    const buttons = Array.from(scope.querySelectorAll("[data-pmh-filter]"));
+    const items = Array.from(scope.querySelectorAll("[data-pmh-type]"));
+    const emptyMsg = scope.querySelector("[data-pmh-empty]");
+    if (!buttons.length || !items.length) return;
+
+    buttons.forEach(btn => {
+        btn.addEventListener("click", () => {
+            const filter = btn.getAttribute("data-pmh-filter") || "all";
+            buttons.forEach(b => b.classList.toggle("is-active", b === btn));
+            let visible = 0;
+            items.forEach(item => {
+                const match = filter === "all" || item.getAttribute("data-pmh-type") === filter;
+                item.hidden = !match;
+                if (match) visible++;
+            });
+            if (emptyMsg) emptyMsg.hidden = visible > 0;
+        });
+    });
+});
+
+document.querySelectorAll("[data-print-page]").forEach(btn => {
+    btn.addEventListener("click", () => window.print());
+});
+
+// --- 18. Real-Time ALL CAPS Input Enforcer ([data-force-uppercase]) ---
+// Immediately converts typed or pasted names & employee details to uppercase even when Caps Lock is off,
+// while preserving caret position and handling dead-key/IME composition (e.g. ñ -> Ñ).
+document.querySelectorAll("[data-force-uppercase]").forEach(input => {
+    const enforceCaps = () => {
+        const current = input.value;
+        const upper = current.toUpperCase();
+        if (current === upper) return;
+        const start = input.selectionStart;
+        const end = input.selectionEnd;
+        input.value = upper;
+        if (typeof start === "number" && typeof end === "number" && typeof input.setSelectionRange === "function") {
+            try {
+                input.setSelectionRange(start, end);
+            } catch {
+                // Ignore selection restore on input types that disallow selectionRange
+            }
+        }
+    };
+    input.addEventListener("input", event => {
+        if (event.isComposing) return;
+        enforceCaps();
+    });
+    input.addEventListener("compositionend", enforceCaps);
+    input.addEventListener("change", enforceCaps);
+    if (input.value) enforceCaps();
+});
+
+// --- 19. Auto-Strip Redundant @deped.gov.ph Suffix on Split Email Input ([data-email-local-input]) ---
+// If a user types or pastes "justinetadifa@deped.gov.ph" beside the "@deped.gov.ph" badge,
+// strip the redundant domain suffix immediately so it never doubles.
+document.querySelectorAll("[data-email-local-input]").forEach(input => {
+    const domain = (input.getAttribute("data-email-domain") || "deped.gov.ph").trim();
+    const escaped = domain.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const suffixRe = new RegExp("(?:\\s*@" + escaped + ")+$", "i");
+
+    const stripSuffix = (trimTrailingAt = false) => {
+        const before = input.value;
+        let next = before.replace(suffixRe, "");
+        if (trimTrailingAt) {
+            next = next.trim().replace(/@+$/, "");
+        }
+        if (next !== before) {
+            input.value = next;
+        }
+    };
+
+    input.addEventListener("input", () => stripSuffix(false));
+    input.addEventListener("change", () => stripSuffix(true));
+    input.addEventListener("blur", () => stripSuffix(true));
+    if (input.form) {
+        input.form.addEventListener("submit", () => stripSuffix(true));
+    }
+    if (input.value) stripSuffix(true);
+});
+
+// --- 20. Account Created Success Celebration -> Cinematic Welcome Rack-Focus Reveal ---
+const welcomeSuccess = document.querySelector("[data-welcome-success]");
+const welcomeStage = document.querySelector("[data-welcome-stage]");
+if (welcomeSuccess && welcomeStage) {
+    const doneBtn = welcomeSuccess.querySelector("[data-welcome-success-done]");
+    let dismissed = false;
+
+    const revealWelcome = () => {
+        if (dismissed) return;
+        dismissed = true;
+        welcomeSuccess.classList.add("is-dismissing");
+        // Begin rack-focus unblur & staggered cinema reveal immediately as the frosted overlay lifts
+        window.requestAnimationFrame(() => {
+            welcomeStage.classList.remove("is-blurred-behind");
+            welcomeStage.classList.add("is-revealed");
+        });
+        window.setTimeout(() => {
+            welcomeSuccess.hidden = true;
+        }, 440);
+    };
+
+    if (doneBtn) {
+        doneBtn.addEventListener("click", revealWelcome);
+    }
+    document.addEventListener("keydown", event => {
+        if (!dismissed && (event.key === "Escape" || event.key === "Enter")) {
+            event.preventDefault();
+            revealWelcome();
+        }
+    });
+}
+
+// --- 21. Interactive Topbar Dropdown Menus (Laboratory, ECG, X-Ray, Treatment, Exams) ---
+const navDropdowns = Array.from(document.querySelectorAll("[data-nav-dd]"));
+if (navDropdowns.length > 0) {
+    const closeAllNavDropdowns = (except = null) => {
+        navDropdowns.forEach(dd => {
+            if (dd === except) return;
+            const trig = dd.querySelector("[data-nav-dd-trigger]");
+            const menu = dd.querySelector("[data-nav-dd-menu]");
+            dd.classList.remove("is-open");
+            if (trig) trig.setAttribute("aria-expanded", "false");
+            if (menu) menu.hidden = true;
+        });
+    };
+
+    navDropdowns.forEach(dd => {
+        const trig = dd.querySelector("[data-nav-dd-trigger]");
+        const menu = dd.querySelector("[data-nav-dd-menu]");
+        if (!trig || !menu) return;
+
+        trig.addEventListener("click", event => {
+            event.preventDefault();
+            event.stopPropagation();
+            const opening = menu.hidden;
+            closeAllNavDropdowns(opening ? dd : null);
+            dd.classList.toggle("is-open", opening);
+            trig.setAttribute("aria-expanded", opening ? "true" : "false");
+            menu.hidden = !opening;
+        });
+    });
+
+    document.addEventListener("click", event => {
+        if (!event.target.closest("[data-nav-dd]")) {
+            closeAllNavDropdowns();
+        }
+    });
+
+    document.addEventListener("keydown", event => {
+        if (event.key === "Escape") {
+            const openDd = navDropdowns.find(dd => dd.classList.contains("is-open"));
+            if (openDd) {
+                const trig = openDd.querySelector("[data-nav-dd-trigger]");
+                closeAllNavDropdowns();
+                if (trig) trig.focus();
+            }
+        }
+    });
+}

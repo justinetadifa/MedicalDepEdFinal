@@ -72,9 +72,9 @@ if ($action === 'send_code') {
 }
 
 if ($action === 'register_start') {
-    $firstName = substr(post('first_name'), 0, 60);
-    $middleName = substr(post('middle_name'), 0, 60);
-    $lastName = substr(post('last_name'), 0, 60);
+    $firstName = mb_strtoupper(mb_substr(post('first_name'), 0, 60, 'UTF-8'), 'UTF-8');
+    $middleName = mb_strtoupper(mb_substr(post('middle_name'), 0, 60, 'UTF-8'), 'UTF-8');
+    $lastName = mb_strtoupper(mb_substr(post('last_name'), 0, 60, 'UTF-8'), 'UTF-8');
     $sex = post('sex');
     // Everyone creates a DepEd Employee account; operational clinic/ICT access is assigned later by ICT/Admin.
     $role = 'personnel';

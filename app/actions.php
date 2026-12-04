@@ -24,12 +24,12 @@ if ($action === 'switch_workspace') {
 
 // Server-side action allowlist per active workspace: ICT staff view has zero clinical actions.
 if ($workspaceMode === 'employee') {
-    $permitted = ['upload', 'sample', 'save_profile', 'submit_checkin', 'consult_action', 'change_password'];
+    $permitted = ['upload', 'upload_batch_item', 'sample', 'save_profile', 'submit_checkin', 'consult_action', 'change_password', 'upload_avatar', 'remove_avatar'];
 } elseif ($user['role'] === 'ict') {
-    $permitted = ['assign_access', 'toggle_account_status', 'link_account_employee', 'change_password'];
+    $permitted = ['assign_access', 'toggle_account_status', 'link_account_employee', 'change_password', 'upload_avatar', 'remove_avatar'];
 } else {
-    $permitted = ['upload', 'sample', 'new_manual', 'save_report', 'retry_ocr', 'receive_paper', 'save_profile',
-        'assess_ape', 'save_visit', 'add_employee', 'consult_action', 'change_password'];
+    $permitted = ['upload', 'upload_batch_item', 'sample', 'new_manual', 'save_report', 'save_interpretation', 'retry_ocr', 'receive_paper', 'save_profile',
+        'assess_ape', 'save_visit', 'add_employee', 'consult_action', 'change_password', 'upload_avatar', 'remove_avatar'];
 }
 if (!in_array($action, $permitted, true)) {
     problem(403, 'This action is unavailable in your workspace.');
@@ -39,13 +39,174 @@ $actor = (int)$user['id'];
 // Personnel actions are always pinned to their own linked employee_id; POSTed employee_id is ignored.
 $targetEmployee = $ownId ?? (int)post('employee_id');
 
-// --- Lab report intake (file/camera upload, demo sample, or manual clinic entry) ---
+// --- Single-item JSON endpoint for unlimited sequential multi-file batch scan & OCR extraction ---
+if ($action === 'upload_batch_item') {
+    $scan = null;
+    $sendJson = static function (int $status, array $payload): never {
+        http_response_code($status);
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode($payload, JSON_INVALID_UTF8_SUBSTITUTE);
+        exit;
+    };
+    try {
+        clinical_employee($db, $targetEmployee);
+        $type = document_type(post('document_type') ?: 'laboratory');
+        $cycle = ape_year(post('ape_year'), $clinic || $type !== 'laboratory');
+        $scan = stage_scan($config, false);
+        $duplicate = row($db, 'SELECT id, review_status FROM reports WHERE employee_id = ? AND source_hash = ?', [$targetEmployee, $scan['hash']]);
+        if ($duplicate) {
+            delete_scan($config, $scan);
+            $dupId = (int)$duplicate['id'];
+            $sendJson(200, [
+                'ok' => true,
+                'status' => 'duplicate',
+                'report_id' => $dupId,
+                'filename' => $scan['name'],
+                'document_type' => $type,
+                'engine' => 'existing',
+                'reading_count' => 0,
+                'panels' => [],
+                'review_url' => url($duplicate['review_status'] === 'needs_review' ? 'review' : 'report', ['id' => $dupId]),
+                'report_url' => url('report', ['id' => $dupId]),
+                'message' => 'Already uploaded earlier — linked to existing report #' . $dupId . '.',
+            ]);
+        }
+        $extraction = read_scan($config, $scan, $type);
+        if ($type !== 'laboratory') {
+            $extraction['results'] = [];
+            $extraction['warnings'] = [];
+            $extraction['document_check'] = 'attachment_review';
+        }
+        $newId = create_report($db, $targetEmployee, $cycle, $actor, $scan, $extraction, $type);
+        $readingCount = count(array_filter($extraction['results'], static fn(array $r): bool => trim((string)($r['test_name'] ?? '')) !== ''));
+        $panelSet = [];
+        foreach ($extraction['results'] as $rRow) {
+            if (trim((string)($rRow['test_name'] ?? '')) !== '') {
+                $panelSet[lab_panel($rRow)] = true;
+            }
+        }
+        $panels = array_keys($panelSet);
+        $msg = $type === 'laboratory'
+            ? ($readingCount > 0
+                ? 'Extracted ' . $readingCount . ' ' . ($readingCount === 1 ? 'test' : 'tests') . ($panels ? ' (' . implode(', ', $panels) . ')' : '')
+                : 'Scan uploaded — ready for manual clinic review')
+            : (DOCUMENT_TYPES[$type] . ' saved for clinic review');
+        $sendJson(200, [
+            'ok' => true,
+            'status' => $readingCount > 0 ? 'extracted' : 'saved',
+            'report_id' => $newId,
+            'filename' => $scan['name'],
+            'document_type' => $type,
+            'engine' => (string)($extraction['engine'] ?? 'manual'),
+            'reading_count' => $readingCount,
+            'panels' => $panels,
+            'review_url' => url($clinic ? 'review' : 'report', ['id' => $newId]),
+            'report_url' => url('report', ['id' => $newId]),
+            'message' => $msg,
+        ]);
+    } catch (PDOException) {
+        if ($scan) {
+            delete_scan($config, $scan);
+            $duplicate = row($db, 'SELECT id, review_status FROM reports WHERE employee_id = ? AND source_hash = ?', [$targetEmployee, $scan['hash']]);
+            if ($duplicate) {
+                $dupId = (int)$duplicate['id'];
+                $sendJson(200, [
+                    'ok' => true,
+                    'status' => 'duplicate',
+                    'report_id' => $dupId,
+                    'filename' => $scan['name'],
+                    'document_type' => post('document_type') ?: 'laboratory',
+                    'engine' => 'existing',
+                    'reading_count' => 0,
+                    'panels' => [],
+                    'review_url' => url($duplicate['review_status'] === 'needs_review' ? 'review' : 'report', ['id' => $dupId]),
+                    'report_url' => url('report', ['id' => $dupId]),
+                    'message' => 'Already uploaded earlier — linked to existing report #' . $dupId . '.',
+                ]);
+            }
+        }
+        $sendJson(500, ['ok' => false, 'status' => 'error', 'message' => 'The report could not be saved. Try again.']);
+    } catch (DomainException|RuntimeException $error) {
+        if ($scan) {
+            delete_scan($config, $scan);
+        }
+        $sendJson(422, ['ok' => false, 'status' => 'error', 'message' => $error->getMessage()]);
+    }
+}
+
+// --- Lab report intake (single or multi-file fallback upload, demo sample, or manual clinic entry) ---
 if (in_array($action, ['upload', 'sample', 'new_manual'], true)) {
     $scan = null;
     try {
         clinical_employee($db, $targetEmployee);
         $type = document_type($action === 'upload' ? (post('document_type') ?: 'laboratory') : 'laboratory');
         $cycle = ape_year(post('ape_year'), $clinic || $type !== 'laboratory');
+
+        if ($action === 'upload') {
+            $entries = uploaded_file_entries('report_files', 'report_file');
+            if (!$entries) {
+                throw new RuntimeException('Choose at least one PDF, JPG, or PNG file, or capture a page with your camera.');
+            }
+            if (count($entries) > 1) {
+                $createdIds = [];
+                $duplicates = 0;
+                $errors = [];
+                foreach ($entries as $entry) {
+                    $itemScan = null;
+                    try {
+                        $itemScan = stage_scan($config, false, $entry);
+                        $dup = row($db, 'SELECT id FROM reports WHERE employee_id = ? AND source_hash = ?', [$targetEmployee, $itemScan['hash']]);
+                        if ($dup) {
+                            delete_scan($config, $itemScan);
+                            $duplicates++;
+                            continue;
+                        }
+                        $ext = read_scan($config, $itemScan, $type);
+                        if ($type !== 'laboratory') {
+                            $ext['results'] = [];
+                            $ext['warnings'] = [];
+                            $ext['document_check'] = 'attachment_review';
+                        }
+                        $createdIds[] = create_report($db, $targetEmployee, $cycle, $actor, $itemScan, $ext, $type);
+                    } catch (DomainException|RuntimeException|PDOException $e) {
+                        if ($itemScan) {
+                            delete_scan($config, $itemScan);
+                        }
+                        $errors[] = ($entry['name'] ?: 'File') . ': ' . ($e instanceof PDOException ? 'Could not save.' : $e->getMessage());
+                    }
+                }
+                if ($createdIds) {
+                    $summary = count($createdIds) . ' scanned ' . (count($createdIds) === 1 ? 'file' : 'files') . ' uploaded and processed with OCR.';
+                    if ($duplicates > 0) {
+                        $summary .= ' ' . $duplicates . ' duplicate ' . ($duplicates === 1 ? 'file was' : 'files were') . ' skipped.';
+                    }
+                    if ($errors) {
+                        $summary .= ' ' . count($errors) . ' failed: ' . $errors[0];
+                    }
+                    flash($summary);
+                    redirect('diagnostics', ['cat' => $type === 'other' ? 'laboratory' : $type, 'view' => 'results']);
+                }
+                throw new RuntimeException($errors ? implode(' ', array_slice($errors, 0, 2)) : 'All selected files were already uploaded.');
+            }
+            $scan = stage_scan($config, false, $entries[0]);
+            $duplicate = row($db, 'SELECT id FROM reports WHERE employee_id = ? AND source_hash = ?', [$targetEmployee, $scan['hash']]);
+            if ($duplicate) {
+                delete_scan($config, $scan);
+                flash('This file is already attached to a report. Open that report for its current status.');
+                redirect('report', ['id' => $duplicate['id']]);
+            }
+            $extraction = read_scan($config, $scan, $type);
+            if ($type !== 'laboratory') {
+                $extraction['results'] = [];
+                $extraction['warnings'] = [];
+                $extraction['document_check'] = 'attachment_review';
+            }
+            $newId = create_report($db, $targetEmployee, $cycle, $actor, $scan, $extraction, $type);
+            flash($clinic ? 'Draft saved. Check the source and the extracted fields.'
+                : 'Upload received. The clinic will review it. Track its status here.');
+            redirect($clinic ? 'review' : 'report', ['id' => $newId]);
+        }
+
         $extraction = ['fields' => [], 'results' => [], 'warnings' => [], 'engine' => 'manual', 'document_check' => 'manual_review'];
         if ($action !== 'new_manual') {
             $sample = $action === 'sample';
@@ -56,7 +217,6 @@ if (in_array($action, ['upload', 'sample', 'new_manual'], true)) {
                 throw new DomainException('The sample belongs to Mara Santos (DEMO-0147).');
             }
             $scan = stage_scan($config, $sample);
-            // Block duplicate uploads per employee using the file's SHA-256 hash.
             $duplicate = row($db, 'SELECT id FROM reports WHERE employee_id = ? AND source_hash = ?', [$targetEmployee, $scan['hash']]);
             if ($duplicate) {
                 delete_scan($config, $scan);
@@ -64,14 +224,8 @@ if (in_array($action, ['upload', 'sample', 'new_manual'], true)) {
                 redirect('report', ['id' => $duplicate['id']]);
             }
             $extraction = read_scan($config, $scan, $type);
-            // In demo mode with Python offline, still let the practice sample populate sample values.
             if ($sample && $extraction['engine'] === 'manual') {
                 $extraction = sample_draft();
-            }
-            if ($type !== 'laboratory') {
-                $extraction['results'] = [];
-                $extraction['warnings'] = [];
-                $extraction['document_check'] = 'attachment_review';
             }
         }
         $newId = create_report($db, $targetEmployee, $cycle, $actor, $scan, $extraction, $type);
@@ -81,7 +235,6 @@ if (in_array($action, ['upload', 'sample', 'new_manual'], true)) {
     } catch (PDOException $error) {
         if ($scan) {
             delete_scan($config, $scan);
-            // Handle concurrent duplicate upload caught by the UNIQUE(employee_id, source_hash) index.
             $duplicate = row($db, 'SELECT id FROM reports WHERE employee_id = ? AND source_hash = ?', [$targetEmployee, $scan['hash']]);
             if ($duplicate) {
                 flash('This file is already attached to a report.');
@@ -90,19 +243,17 @@ if (in_array($action, ['upload', 'sample', 'new_manual'], true)) {
         }
         flash('The report could not be saved. Try again.', 'error');
     } catch (DomainException|RuntimeException $error) {
-        // Always delete staged files when validation or retake checks fail so no orphans remain on disk.
         if ($scan) {
             delete_scan($config, $scan);
         }
         flash($error->getMessage(), 'error');
     }
-    // Preserve selected employee and APE year (including intentionally blank clinic APE year) on retry.
     $submittedYear = post('ape_year');
     $_SESSION['form_input'] = [
         'form' => 'intake',
         'data' => ['employee_id' => $targetEmployee, 'ape_year' => $submittedYear, 'document_type' => post('document_type')],
     ];
-    $retryParams = ['employee' => $targetEmployee];
+    $retryParams = ['employee' => $targetEmployee, 'type' => post('document_type') ?: 'laboratory'];
     if ($submittedYear !== '') {
         $retryParams['year'] = $submittedYear;
     }
@@ -151,6 +302,9 @@ if ($action === 'save_report') {
         'ape_year' => post('ape_year'), 'report_no' => post('report_no'),
         'report_date' => post('report_date'), 'laboratory' => post('laboratory'), 'review_message' => post('review_message'),
     ];
+    if (array_key_exists('interpretation', $_POST)) {
+        $details['interpretation'] = field('interpretation', 3000);
+    }
     $existing = report_by_id($db, $id);
     if (!$existing || $existing['review_status'] !== 'needs_review') {
         problem(404, 'That pending report could not be found.');
@@ -208,6 +362,33 @@ if ($action === 'receive_paper') {
     }
     receive_original($db, $id, $actor);
     flash('Original received. The digital review status is unchanged.');
+    redirect('report', ['id' => $id]);
+}
+
+// --- Clinic formal clinical interpretation for Laboratory, ECG, or X-Ray reports ---
+if ($action === 'save_interpretation') {
+    $id = (int)post('report_id');
+    $report = report_by_id($db, $id);
+    if (!$report) {
+        problem(404, 'That clinical report could not be found.');
+    }
+    $returnPage = post('return_page') === 'diagnostics' ? 'diagnostics' : 'report';
+    $returnCat = in_array(post('return_cat'), ['laboratory', 'ecg', 'xray'], true) ? post('return_cat') : ($report['document_type'] ?: 'laboratory');
+    $returnEmp = max(0, (int)post('return_employee'));
+    try {
+        $text = field('interpretation', 3000);
+        save_report_interpretation($db, $id, $text, $actor);
+        flash($text !== '' ? 'Clinical interpretation saved.' : 'Clinical interpretation cleared.');
+    } catch (DomainException|PDOException $error) {
+        flash($error instanceof DomainException ? $error->getMessage() : 'The clinical interpretation could not be saved. Try again.', 'error');
+    }
+    if ($returnPage === 'diagnostics') {
+        $params = ['cat' => $returnCat, 'view' => 'interpretation'];
+        if ($returnEmp > 0) {
+            $params['employee'] = $returnEmp;
+        }
+        redirect('diagnostics', $params);
+    }
     redirect('report', ['id' => $id]);
 }
 
@@ -355,6 +536,51 @@ if ($action === 'change_password') {
     redirect('security');
 }
 
+// --- Self-Service Profile Picture Upload & Removal (all authenticated workspaces) ---
+if ($action === 'upload_avatar') {
+    $freshAcc = row($db, 'SELECT id, avatar_key FROM accounts WHERE id = ? AND enabled = 1', [$actor]);
+    if (!$freshAcc) {
+        problem(403, 'Account is unavailable.');
+    }
+    $newKey = null;
+    try {
+        $newKey = save_avatar_upload($config, $_FILES['avatar_file'] ?? null);
+        $oldKey = (string)($freshAcc['avatar_key'] ?? '');
+        execute($db, 'UPDATE accounts SET avatar_key = ? WHERE id = ? AND enabled = 1', [$newKey, $actor]);
+        record_event($db, $actor, 'account', $actor, 'avatar_updated');
+        if ($oldKey !== '' && $oldKey !== $newKey) {
+            delete_avatar_file($config, $oldKey);
+        }
+        flash('Your profile picture has been updated.');
+    } catch (DomainException $error) {
+        if ($newKey !== null) {
+            delete_avatar_file($config, $newKey);
+        }
+        flash($error->getMessage(), 'error');
+    } catch (Throwable) {
+        if ($newKey !== null) {
+            delete_avatar_file($config, $newKey);
+        }
+        flash('Could not save your profile picture right now. Try again.', 'error');
+    }
+    redirect('security');
+}
+
+if ($action === 'remove_avatar') {
+    $freshAcc = row($db, 'SELECT id, avatar_key FROM accounts WHERE id = ? AND enabled = 1', [$actor]);
+    if (!$freshAcc) {
+        problem(403, 'Account is unavailable.');
+    }
+    $oldKey = (string)($freshAcc['avatar_key'] ?? '');
+    if ($oldKey !== '') {
+        execute($db, 'UPDATE accounts SET avatar_key = NULL WHERE id = ? AND enabled = 1', [$actor]);
+        delete_avatar_file($config, $oldKey);
+        record_event($db, $actor, 'account', $actor, 'avatar_removed');
+        flash('Your profile picture has been removed.');
+    }
+    redirect('security');
+}
+
 // --- ICT Account Enable / Disable Toggle (guards self & last active ICT admin) ---
 if ($action === 'toggle_account_status') {
     if ($user['role'] !== 'ict' || $workspaceMode !== 'staff') {
@@ -483,8 +709,13 @@ if ($action === 'add_employee') {
             throw new DomainException('Use a unique employee ID with 2 to 24 letters, numbers, or hyphens.');
         }
         execute($db, 'INSERT INTO employees (employee_no, full_name, office, position_title, employment_status)
-            VALUES (?, ?, ?, ?, ?)', [$number, field('full_name', 120, true), field('office', 120, true),
-                field('position_title', 120), field('employment_status', 40)]);
+            VALUES (?, ?, ?, ?, ?)', [
+                $number,
+                mb_strtoupper(field('full_name', 120, true), 'UTF-8'),
+                field('office', 120, true),
+                mb_strtoupper(field('position_title', 120), 'UTF-8'),
+                mb_strtoupper(field('employment_status', 40), 'UTF-8'),
+            ]);
         flash('Employee added to the clinic directory.');
     } catch (DomainException $error) {
         flash($error->getMessage(), 'error');

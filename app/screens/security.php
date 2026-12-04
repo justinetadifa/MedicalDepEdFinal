@@ -5,26 +5,66 @@
  */
 $hasPassword = !empty($user['password_hash']);
 $linkedEmp = !empty($user['employee_id']) ? employee_by_id($db, (int)$user['employee_id']) : null;
+$currentAvatarUrl = account_avatar_url($user);
 ?>
 <a class="text-link" href="<?= h(url(home_page($user))) ?>">← Back to <?= $workspaceMode === 'employee' ? 'My health' : ($user['role'] === 'ict' ? 'User directory' : 'Clinic overview') ?></a>
 
 <div class="page-heading">
     <div>
         <h1>Account &amp; security</h1>
-        <p>Manage your sign-in password and inspect your assigned DepEd Regional Office I workspace access.</p>
+        <p>Manage your profile picture, sign-in password, and assigned DepEd Regional Office I workspace access.</p>
     </div>
+    <?php if ($linkedEmp && $workspaceMode === 'employee'): ?>
+        <?php button('history', 'Past medical history'); ?>
+    <?php endif; ?>
 </div>
 
 <div class="sec-grid">
-    <!-- Left Summary Monolith (matte obsidian accent header + account metadata) -->
+    <!-- Left Summary Monolith (matte obsidian accent header + profile photo uploader + account metadata) -->
     <aside class="card sec-profile-card">
         <div class="sec-hero">
-            <span class="sec-avatar" aria-hidden="true"><?= h(strtoupper($initial[0] ?? '?')) ?></span>
+            <span class="sec-avatar<?= $currentAvatarUrl ? ' has-photo' : '' ?>" data-avatar-preview-box>
+                <?php if ($currentAvatarUrl): ?>
+                    <img class="avatar-img" src="<?= h($currentAvatarUrl) ?>" alt="<?= h($user['display_name']) ?> profile photo" data-avatar-preview-img>
+                <?php else: ?>
+                    <img class="avatar-img" src="" alt="" data-avatar-preview-img hidden>
+                    <span data-avatar-fallback><?= h(strtoupper($initial[0] ?? '?')) ?></span>
+                <?php endif; ?>
+            </span>
             <div>
                 <h2><?= h($user['display_name']) ?></h2>
                 <p><?= h($user['email']) ?></p>
             </div>
         </div>
+
+        <!-- Profile Picture Upload & Management -->
+        <div class="sec-avatar-panel" data-avatar-scope>
+            <div class="sec-avatar-panel-head">
+                <div>
+                    <strong>Profile picture</strong>
+                    <small>Shown in your workspace header<?= $linkedEmp ? ', My health, and Past medical history' : ' and clinic consultations' ?>.</small>
+                </div>
+            </div>
+            <form method="post" enctype="multipart/form-data" class="sec-avatar-form" data-once-form>
+                <?= form_action('upload_avatar') ?>
+                <label class="sec-avatar-picker">
+                    <?php ui_icon('camera'); ?>
+                    <span data-avatar-filename><?= $currentAvatarUrl ? 'Choose a new photo…' : 'Choose a profile photo…' ?></span>
+                    <input type="file" name="avatar_file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" required data-avatar-input>
+                </label>
+                <div class="sec-avatar-actions">
+                    <button type="submit" class="sec-avatar-save-btn">Save photo</button>
+                    <small>JPG, PNG, or WebP · max 2 MB</small>
+                </div>
+            </form>
+            <?php if ($currentAvatarUrl): ?>
+                <form method="post" class="sec-avatar-remove-form" data-once-form>
+                    <?= form_action('remove_avatar') ?>
+                    <button type="submit" class="quiet sec-avatar-remove-btn">Remove current photo</button>
+                </form>
+            <?php endif; ?>
+        </div>
+
         <dl class="sec-meta-list">
             <div>
                 <dt>Assigned access</dt>
