@@ -128,17 +128,22 @@ $panelLabelMap = [
 <div class="diag-shell">
     <div class="page-heading diag-heading">
         <div>
-            <span class="diag-kicker">
-                <?php ui_icon($meta['icon'], 'diag-kicker-icon'); ?>
-                <span><?= h($diagView === 'interpretation' ? $meta['short'] . ' · Clinical Interpretation' : $meta['short'] . ' · Diagnostics Hub') ?></span>
-            </span>
+            <?php if ($clinic): ?>
+                <span class="diag-kicker">
+                    <?php ui_icon($meta['icon'], 'diag-kicker-icon'); ?>
+                    <span><?= h($diagView === 'interpretation' ? $meta['short'] . ' · Clinical Interpretation' : $meta['short'] . ' · Diagnostics Hub') ?></span>
+                </span>
+            <?php endif; ?>
             <h1><?= h($diagView === 'interpretation' ? $meta['short'] . ' Interpretation' : $meta['title']) ?></h1>
             <p><?= h($diagView === 'interpretation' ? $meta['interp_desc'] : $meta['desc']) ?></p>
         </div>
         <div class="actions">
+            <?php if (!$clinic): ?>
+                <a class="button secondary" href="<?= h(url('reports')) ?>">My uploads</a>
+            <?php endif; ?>
             <a class="button primary diag-upload-cta" href="<?= h($uploadHref) ?>">
                 <?php ui_icon($diagCat === 'treatment' ? 'visit' : 'upload', 'diag-btn-icon'); ?>
-                <span><?= h($meta['upload_label']) ?></span>
+                <span><?= h($clinic ? $meta['upload_label'] : ($diagCat === 'treatment' ? 'Consults' : 'Upload')) ?></span>
             </a>
         </div>
     </div>
@@ -169,7 +174,8 @@ $panelLabelMap = [
         </nav>
     </div>
 
-    <!-- 4-Card Swiss MedTech KPI Strip -->
+    <!-- 4-Card Clinic KPI Strip (clinic staff triage only — employees go straight to their results) -->
+    <?php if ($clinic): ?>
     <?php if ($diagCat === 'laboratory'):
         $activePanelsCount = count(array_filter($diagPanelCounts, static fn(int $c): bool => $c > 0));
     ?>
@@ -253,6 +259,7 @@ $panelLabelMap = [
                 <small>Clinical interpretation notes</small>
             </a>
         </div>
+    <?php endif; ?>
     <?php endif; ?>
 
     <!-- Filter Console (Test/Keyword Search + Result Date From/To + Clinic Employee Filter + Clear) -->
@@ -360,11 +367,13 @@ $panelLabelMap = [
                     <h2><?= h($diagPanel !== '' ? $panelLabelMap[$diagPanel] : 'All Laboratory Results') ?></h2>
                     <small><?= count($diagLabRows) ?> approved <?= count($diagLabRows) === 1 ? 'measurement' : 'measurements' ?> · ordered by most recent result date</small>
                 </div>
-                <div class="actions">
-                    <a class="button secondary" href="<?= h(url('intake', array_filter(['type' => 'laboratory', 'employee' => $clinic && $diagEmployeeId > 0 ? $diagEmployeeId : '']))) ?>">
-                        <?php ui_icon('upload', 'diag-btn-icon'); ?><span>Batch upload &amp; OCR</span>
-                    </a>
-                </div>
+                <?php if ($clinic): ?>
+                    <div class="actions">
+                        <a class="button secondary" href="<?= h(url('intake', array_filter(['type' => 'laboratory', 'employee' => $diagEmployeeId > 0 ? $diagEmployeeId : '']))) ?>">
+                            <?php ui_icon('upload', 'diag-btn-icon'); ?><span>Batch upload &amp; OCR</span>
+                        </a>
+                    </div>
+                <?php endif; ?>
             </div>
             <?php if ($diagLabRows): ?>
                 <div class="table-scroll" tabindex="0" role="region" aria-label="Laboratory measurements table">

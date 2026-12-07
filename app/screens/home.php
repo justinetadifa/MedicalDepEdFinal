@@ -951,67 +951,30 @@ if (!function_exists('hrd_render_lollipop')) {
 
 <?php else: ?>
     <?php
-    // --- Compute 100% real clinical, vital, laboratory, and APE data for the Spatial Health Interface ---
     $fullNameTrim = trim((string)$employee['full_name']);
-    $nameParts = preg_split('/\s+/', $fullNameTrim) ?: ['DepEd'];
-    $firstNameRaw = $nameParts[0] ?: 'there';
-    $initials = strtoupper(substr($firstNameRaw, 0, 1) . (count($nameParts) > 1 ? substr((string)end($nameParts), 0, 1) : ''));
-    $greetingName = registration_greeting_name($firstNameRaw, (string)($employee['sex'] ?? ''));
-
-    // APE checklist milestones for the selected year
     $stepProfileDone = !empty($profile['profile_received_at']);
     $stepLabsDone = (int)($labCounts['received'] ?? 0) > 0;
     $stepAssessedDone = !empty($profile['assessed_at']);
     $apeStepsDone = (int)$stepProfileDone + (int)$stepLabsDone + (int)$stepAssessedDone;
-    $apePct = (int)round(($apeStepsDone / 3) * 100);
 
-    // Report & visit counts
     $totalReports = count($reports);
     $approvedReports = 0;
     $pendingReports = 0;
-    $paperTracked = 0;
-    $paperReceived = 0;
     foreach ($reports as $rep) {
         if ($rep['review_status'] === 'reviewed') {
             $approvedReports++;
         } else {
             $pendingReports++;
         }
-        if (!empty($rep['storage_key'])) {
-            $paperTracked++;
-            if (!empty($rep['paper_received_at'])) {
-                $paperReceived++;
-            }
-        }
     }
-    $paperToSubmit = $paperTracked - $paperReceived;
-    $visitCount = count($visitHistory ?? []);
 
-    // Pull latest real vital signs from recorded clinic visits, falling back to APE profile
     $latestPulseVal = null;
     $latestPulseDate = '';
-    $latestTempVal = null;
-    $latestTempDate = '';
-    $latestSpo2Val = null;
-    $latestSpo2Date = '';
-    $latestRespVal = null;
-    $latestRespDate = '';
     foreach ($visitHistory ?? [] as $vh) {
         if ($latestPulseVal === null && !empty($vh['pulse'])) {
             $latestPulseVal = (int)$vh['pulse'];
             $latestPulseDate = display_date($vh['visit_date']);
-        }
-        if ($latestTempVal === null && !empty($vh['temperature'])) {
-            $latestTempVal = number_format((float)$vh['temperature'], 1);
-            $latestTempDate = display_date($vh['visit_date']);
-        }
-        if ($latestSpo2Val === null && !empty($vh['spo2'])) {
-            $latestSpo2Val = (int)$vh['spo2'];
-            $latestSpo2Date = display_date($vh['visit_date']);
-        }
-        if ($latestRespVal === null && !empty($vh['respiration'])) {
-            $latestRespVal = (int)$vh['respiration'];
-            $latestRespDate = display_date($vh['visit_date']);
+            break;
         }
     }
     if ($latestPulseVal === null && !empty($profile['pulse'])) {
@@ -1019,7 +982,6 @@ if (!function_exists('hrd_render_lollipop')) {
         $latestPulseDate = $year . ' APE';
     }
 
-    // Blood Pressure (clinic visit preferred, APE profile fallback)
     $latestBpText = '—';
     $latestBpDate = 'Not recorded';
     if (!empty($bp[0])) {
@@ -1030,32 +992,12 @@ if (!function_exists('hrd_render_lollipop')) {
         $latestBpDate = $year . ' APE';
     }
 
-    // Anthropometrics & profile badges
     $bloodTypeBadge = trim((string)($profile['blood_type'] ?? '')) !== '' ? trim((string)$profile['blood_type']) : '—';
     $bmiValStr = '—';
-    $anthropoBadge = 'Set profile';
     if (!empty($profile['height_m']) && !empty($profile['weight_kg']) && (float)$profile['height_m'] > 0) {
         $bmiValStr = number_format((float)$profile['weight_kg'] / ((float)$profile['height_m'] ** 2), 1);
-        $anthropoBadge = number_format((float)$profile['height_m'], 2) . 'm / ' . number_format((float)$profile['weight_kg'], 0) . 'kg';
-    } elseif (!empty($profile['height_m'])) {
-        $anthropoBadge = number_format((float)$profile['height_m'], 2) . 'm';
-    } elseif (!empty($profile['weight_kg'])) {
-        $anthropoBadge = number_format((float)$profile['weight_kg'], 0) . 'kg';
     }
 
-    // Count declared allergies / conditions & medications cleanly for the bottom rail counter strip
-    $countCsvItems = static function (string $text): int {
-        $t = trim($text);
-        if ($t === '' || preg_match('/^(none|n\/a|na|no known|nil|-)$/i', $t)) {
-            return 0;
-        }
-        $items = array_filter(array_map('trim', preg_split('/[,;\n]+/', $t) ?: []), static fn(string $s): bool => $s !== '');
-        return count($items);
-    };
-    $allergyCount = $countCsvItems((string)($profile['allergies'] ?? ''));
-    $medCondCount = $countCsvItems((string)($profile['medications'] ?? '')) + $countCsvItems((string)($profile['conditions_reported'] ?? ''));
-
-    // Year tabs
     $currentYear = (int)date('Y');
     $yearTabs = array_values(array_unique([$currentYear, $currentYear - 1, $currentYear - 2]));
     if (!in_array($year, $yearTabs, true)) {
@@ -1063,747 +1005,251 @@ if (!function_exists('hrd_render_lollipop')) {
     }
     rsort($yearTabs);
 
-    // Map each verified finding to an anatomical system pin for interactive filtering
-    $mapFindingSystem = static function (array $f): string {
-        $k = strtolower((string)($f['metric_name'] ?? '') . ' ' . (string)($f['source_kind'] ?? ''));
-        if (str_contains($k, 'blood pressure') || str_contains($k, 'visit_bp') || str_contains($k, 'pulse') || str_contains($k, 'heart')) {
-            return 'cardio';
-        }
-        if (str_contains($k, 'hemoglobin') || str_contains($k, 'hematocrit') || str_contains($k, 'wbc') || str_contains($k, 'rbc') || str_contains($k, 'platelet') || str_contains($k, 'cbc')) {
-            return 'hematology';
-        }
-        if (str_contains($k, 'oxygen') || str_contains($k, 'resp') || str_contains($k, 'chest') || str_contains($k, 'x-ray')) {
-            return 'resp';
-        }
-        return 'metabolic';
-    };
-
-    $systemCounts = ['cardio' => 0, 'resp' => 0, 'metabolic' => 0, 'hematology' => 0];
-    $annotatedFindings = [];
-    foreach ($latestFindings ?? [] as $fItem) {
-        $sys = $mapFindingSystem($fItem);
-        $systemCounts[$sys]++;
-        $fItem['system'] = $sys;
-        $annotatedFindings[] = $fItem;
-    }
-    // Spotlight active-consultation or check-in-eligible findings first inside the matte obsidian focus card.
-    usort($annotatedFindings, static function (array $a, array $b) use ($openConsultByFinding): int {
+    $sortedFindings = $latestFindings ?? [];
+    usort($sortedFindings, static function (array $a, array $b) use ($openConsultByFinding): int {
         $aScore = (isset($openConsultByFinding[$a['finding_key']]) ? 2 : 0) + (!empty($a['check_in_eligible']) ? 1 : 0);
         $bScore = (isset($openConsultByFinding[$b['finding_key']]) ? 2 : 0) + (!empty($b['check_in_eligible']) ? 1 : 0);
         return $bScore <=> $aScore;
     });
-    if ($latestSpo2Val !== null || $latestRespVal !== null) {
-        $systemCounts['resp'] = max(1, $systemCounts['resp']);
-    }
 
-    // Active consultations count
-    $openConsultsCount = 0;
-    foreach ($myConsultations ?? [] as $mc) {
-        if (($mc['status'] ?? '') !== 'resolved') {
-            $openConsultsCount++;
-        }
-    }
-
-    // Build unified statistical comparison array for below-the-fold trend sparklines
-    $statCards = [];
+    // Compact list of recent multi-date changes (BP + lab trends)
+    $changeRows = [];
     if ($bp && $priorBp) {
-        $bpChrono = [];
-        foreach ($bp as $rowBp) {
-            if (!isset($bpChrono[$rowBp['visit_date']]) && count($bpChrono) < 6) {
-                $bpChrono[$rowBp['visit_date']] = $rowBp;
-            }
-        }
-        $bpChrono = array_reverse(array_values($bpChrono));
-        foreach (['systolic' => ['Systolic blood pressure', 'Systolic BP'], 'diastolic' => ['Diastolic blood pressure', 'Diastolic BP']] as $field => [$fullLbl, $shortLbl]) {
-            $curV = (float)$bp[0][$field];
-            $priV = (float)$priorBp[$field];
-            $delta = $curV - $priV;
-            $statCards[] = [
-                'label' => $fullLbl, 'short' => $shortLbl, 'unit' => 'mmHg',
-                'latest_val' => $curV, 'latest_display' => (string)$bp[0][$field],
-                'latest_date' => display_date($bp[0]['visit_date']), 'latest_id' => null,
-                'prior_val' => $priV, 'prior_display' => (string)$priorBp[$field],
-                'prior_date' => display_date($priorBp['visit_date']), 'prior_id' => null,
-                'delta' => $delta, 'pct' => $priV != 0.0 ? ($delta / abs($priV)) * 100.0 : 0.0,
-                'series' => array_map(static fn(array $p): float => (float)$p[$field], $bpChrono),
-            ];
-        }
-    }
-    foreach ($trends as $trend) {
-        $curV = (float)numeric_result((string)$trend['current']['result_value']);
-        $priV = (float)numeric_result((string)$trend['prior']['result_value']);
-        $delta = (float)$trend['delta'];
-        $seriesVals = array_map(static fn(array $p): float => (float)$p['val'], $trend['series'] ?? []);
-        if (count($seriesVals) < 2) {
-            $seriesVals = [$priV, $curV];
-        }
-        $statCards[] = [
-            'label' => $trend['name'], 'short' => $trend['name'], 'unit' => $trend['unit'],
-            'latest_val' => $curV, 'latest_display' => (string)$trend['current']['result_value'],
-            'latest_date' => display_date($trend['current']['report_date']), 'latest_id' => (int)$trend['current']['id'],
-            'prior_val' => $priV, 'prior_display' => (string)$trend['prior']['result_value'],
-            'prior_date' => display_date($trend['prior']['report_date']), 'prior_id' => (int)$trend['prior']['id'],
-            'delta' => $delta, 'pct' => $priV != 0.0 ? ($delta / abs($priV)) * 100.0 : 0.0,
-            'series' => $seriesVals,
+        $changeRows[] = [
+            'label' => 'Blood pressure',
+            'prev' => $priorBp['systolic'] . '/' . $priorBp['diastolic'],
+            'latest' => $bp[0]['systolic'] . '/' . $bp[0]['diastolic'] . ' mmHg',
+            'note' => display_date($bp[0]['visit_date']),
+            'href' => '',
         ];
     }
-    $countUp = count(array_filter($statCards, static fn(array $c): bool => $c['delta'] > 0.0005));
-    $countDown = count(array_filter($statCards, static fn(array $c): bool => $c['delta'] < -0.0005));
-    $countFlat = count($statCards) - $countUp - $countDown;
-
-    // Sex & short office metadata line for the left profile rail
-    $sexOfficeLine = trim((($employee['sex'] ?? '') !== '' ? $employee['sex'] . ' · ' : '') . ($employee['office'] ?: 'DepEd RO I'));
+    foreach (array_slice($trends, 0, 5) as $tr) {
+        $changeRows[] = [
+            'label' => $tr['name'],
+            'prev' => (string)$tr['prior']['result_value'],
+            'latest' => trim($tr['current']['result_value'] . ' ' . $tr['unit']),
+            'note' => compare_label((float)$tr['delta'], (string)$tr['unit']),
+            'href' => url('report', ['id' => (int)$tr['current']['id']]),
+        ];
+    }
     ?>
 
-    <div class="sp-shell" data-spatial-stage>
-        <!-- Mobile-First Compact Identity & Quick Action Header (visible <= 780px; desktop uses the left rail & center dock) -->
-        <section class="sp-mobile-top" aria-label="Employee health summary and quick actions">
-            <!-- Cohesive Obsidian Greeting & Live Pulse Card -->
-            <div class="sp-mhero">
-                <div class="sp-mhero-row">
-                    <a class="sp-mhero-av" href="<?= h(url('security')) ?>" aria-label="Update profile photo and account settings">
-                        <span class="sp-avatar<?= !empty($employeeAvatarUrl) ? ' has-photo' : '' ?>">
-                            <?php if (!empty($employeeAvatarUrl)): ?>
-                                <img class="avatar-img" src="<?= h($employeeAvatarUrl) ?>" alt="<?= h($fullNameTrim) ?>">
-                            <?php else: ?>
-                                <?= h($initials) ?>
-                            <?php endif; ?>
-                        </span>
-                        <span class="sp-avatar-dot"></span>
-                    </a>
-                    <div class="sp-mhero-copy">
-                        <p class="sp-mhero-greet">Hi, <?= h($greetingName) ?></p>
-                        <p class="sp-mhero-office"><?= h($employee['office']) ?></p>
-                    </div>
-                    <a class="sp-mhero-ape" href="<?= h(url('profile', ['year' => $year])) ?>">
-                        <span>APE</span>
-                        <strong><?= $apeStepsDone ?>/3</strong>
-                    </a>
-                </div>
-                <div class="sp-mhero-stats">
-                    <a class="sp-mstat" href="<?= h(url('profile', ['year' => $year])) ?>">
-                        <span><?= $latestBpText !== '—' ? 'Latest BP' : ($bloodTypeBadge !== '—' ? 'Blood Type' : 'Latest BP') ?></span>
-                        <strong class="numeric"><?= h($latestBpText !== '—' ? $latestBpText : $bloodTypeBadge) ?></strong>
-                        <small><?= h($latestBpText !== '—' ? 'mmHg' : ($bloodTypeBadge !== '—' ? 'Recorded' : 'Add in APE')) ?></small>
-                    </a>
-                    <a class="sp-mstat" href="<?= h(url('diagnostics', ['cat' => 'laboratory', 'view' => 'results'])) ?>">
-                        <span>Lab Files</span>
-                        <strong class="numeric"><?= $totalReports ?></strong>
-                        <small><?= $approvedReports ?> approved</small>
-                    </a>
-                    <a class="sp-mstat" href="<?= h(url('profile', ['year' => $year])) ?>">
-                        <span><?= $year ?> APE</span>
-                        <strong class="numeric"><?= $apePct ?>%</strong>
-                        <small><?= $apeStepsDone ?> of 3 done</small>
-                    </a>
-                </div>
+    <div class="emp-home">
+        <header class="page-heading emp-home-head">
+            <div>
+                <h1>My health</h1>
+                <p><?= h($fullNameTrim) ?><?= !empty($employee['office']) ? ' · ' . h($employee['office']) : '' ?></p>
             </div>
-
-            <!-- 2x2 Tactile Diagnostic Quick-Launch Grid -->
-            <div class="sp-mhub" aria-label="Diagnostic shortcuts">
-                <a class="sp-mhub-tile" href="<?= h(url('diagnostics', ['cat' => 'laboratory', 'view' => 'results'])) ?>">
-                    <span class="sp-mhub-ic is-chem"><?php ui_icon('flask'); ?></span>
-                    <span class="sp-mhub-txt">
-                        <strong>Laboratory</strong>
-                        <small>Chem · Hema · Lab</small>
-                    </span>
-                </a>
-                <a class="sp-mhub-tile" href="<?= h(url('diagnostics', ['cat' => 'ecg', 'view' => 'results'])) ?>">
-                    <span class="sp-mhub-ic is-hema"><?php ui_icon('ecg'); ?></span>
-                    <span class="sp-mhub-txt">
-                        <strong>ECG</strong>
-                        <small>Tracings &amp; notes</small>
-                    </span>
-                </a>
-                <a class="sp-mhub-tile" href="<?= h(url('diagnostics', ['cat' => 'xray', 'view' => 'results'])) ?>">
-                    <span class="sp-mhub-ic is-endo"><?php ui_icon('xray'); ?></span>
-                    <span class="sp-mhub-txt">
-                        <strong>X-Ray</strong>
-                        <small>Films &amp; reading</small>
-                    </span>
-                </a>
-                <a class="sp-mhub-tile" href="<?= h(url('diagnostics', ['cat' => 'treatment', 'view' => 'results'])) ?>">
-                    <span class="sp-mhub-ic is-urin"><?php ui_icon('visit'); ?></span>
-                    <span class="sp-mhub-txt">
-                        <strong>Treatment</strong>
-                        <small>Visits &amp; guidance</small>
-                    </span>
-                </a>
-            </div>
-        </section>
-
-        <!-- ==================== PRIMARY 3-COLUMN SPATIAL MEDTECH STAGE ==================== -->
-        <div class="sp-grid">
-
-            <!-- 1. LEFT MONOLITH: Sculpted Employee Profile & Live Vitals Rail -->
-            <aside class="sp-rail" aria-label="Employee profile and vital signs">
-                <div class="sp-profile-head">
-                    <a class="sp-avatar-wrap" href="<?= h(url('security')) ?>" title="Update profile picture">
-                        <span class="sp-avatar<?= !empty($employeeAvatarUrl) ? ' has-photo' : '' ?>">
-                            <?php if (!empty($employeeAvatarUrl)): ?>
-                                <img class="avatar-img" src="<?= h($employeeAvatarUrl) ?>" alt="<?= h($fullNameTrim) ?>">
-                            <?php else: ?>
-                                <?= h($initials) ?>
-                            <?php endif; ?>
-                        </span>
-                        <span class="sp-avatar-dot"></span>
-                    </a>
-                    <div class="sp-identity">
-                        <h1><?= h($fullNameTrim) ?></h1>
-                        <p class="sp-meta-line"><?= h($sexOfficeLine) ?></p>
-                        <div class="sp-id-pills">
-                            <span class="sp-chip" title="Blood type"><?= h($bloodTypeBadge !== '—' ? $bloodTypeBadge : 'Blood —') ?></span>
-                            <a class="sp-chip" href="<?= h(url('history')) ?>" title="Open Past medical history">History ↗</a>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Embedded Vitals Surface -->
-                <div class="sp-vitals-card">
-                    <div class="sp-vitals-head">
-                        <h2>Vitals</h2>
-                        <a class="sp-expand-btn" href="<?= h(url('profile', ['year' => $year])) ?>" aria-label="Update APE profile and vitals" title="Update vitals & APE profile">↗</a>
-                    </div>
-
-                    <!-- Top Full-Width Hero Vital: Heart beat / Pulse dot-matrix -->
-                    <a class="sp-vital-hero" href="<?= h(url('profile', ['year' => $year])) ?>">
-                        <div class="sp-vh-top">
-                            <span class="sp-v-lbl">Heart beat</span>
-                            <span class="sp-v-date"><?= h($latestPulseDate !== '' ? $latestPulseDate : $year . ' APE') ?></span>
-                        </div>
-                        <div class="sp-vh-row">
-                            <strong class="sp-v-big numeric"><?= h($latestPulseVal !== null ? (string)$latestPulseVal : '—') ?><span><?= $latestPulseVal !== null ? 'bpm' : '' ?></span></strong>
-                            <!-- Minimal tactile dot-matrix pulse rhythm graphic -->
-                            <svg class="sp-dot-matrix" viewBox="0 0 148 44" width="148" height="44" aria-hidden="true">
-                                <circle cx="10" cy="24" r="3.5" class="sp-dm-dark" />
-                                <circle cx="24" cy="18" r="5" class="sp-dm-dark" />
-                                <circle cx="24" cy="31" r="2.6" class="sp-dm-muted" />
-                                <circle cx="40" cy="24" r="4" class="sp-dm-dark" />
-                                <circle cx="56" cy="13" r="6" class="sp-dm-gold" />
-                                <circle cx="56" cy="28" r="3.2" class="sp-dm-dark" />
-                                <circle cx="72" cy="22" r="4.8" class="sp-dm-dark" />
-                                <circle cx="88" cy="16" r="3.4" class="sp-dm-muted" />
-                                <circle cx="88" cy="29" r="5.2" class="sp-dm-dark" />
-                                <circle cx="106" cy="22" r="4" class="sp-dm-dark" />
-                                <circle cx="122" cy="13" r="6.2" class="sp-dm-gold" />
-                                <circle cx="122" cy="30" r="3.4" class="sp-dm-dark" />
-                                <circle cx="138" cy="23" r="4.2" class="sp-dm-muted" />
-                            </svg>
-                        </div>
-                    </a>
-
-                    <!-- 2x2 Tactile Vitals Grid (Pressure, Temperature, Oxygen, Respiratory) -->
-                    <div class="sp-vital-grid">
-                        <!-- Blood Pressure -->
-                        <a class="sp-vtile" href="<?= h(url('profile', ['year' => $year])) ?>">
-                            <span class="sp-v-lbl">Pressure</span>
-                            <strong class="sp-v-val numeric"><?= h($latestBpText) ?></strong>
-                            <svg class="sp-v-svg" viewBox="0 0 100 28" aria-hidden="true">
-                                <path d="M2 20 Q24 12, 46 15 T98 11 L98 24 L2 24 Z" class="sp-wave-gold" />
-                                <path d="M2 18 Q28 21, 56 17 T98 19 L98 25 L2 25 Z" class="sp-wave-dark" />
-                            </svg>
-                            <span class="sp-v-foot"><?= h($latestBpDate) ?></span>
-                        </a>
-
-                        <!-- Temperature / BMI fallback if no visit temperature -->
-                        <a class="sp-vtile" href="<?= h(url('profile', ['year' => $year])) ?>">
-                            <span class="sp-v-lbl"><?= $latestTempVal !== null ? 'Temperature' : 'BMI' ?></span>
-                            <strong class="sp-v-val numeric"><?= h($latestTempVal !== null ? $latestTempVal . '°' : $bmiValStr) ?></strong>
-                            <svg class="sp-v-svg" viewBox="0 0 100 28" aria-hidden="true">
-                                <circle cx="12" cy="15" r="3.5" class="sp-dm-dark" />
-                                <circle cx="31" cy="15" r="5" class="sp-dm-dark" />
-                                <circle cx="54" cy="15" r="6.2" class="sp-dm-muted" />
-                                <circle cx="80" cy="15" r="10" class="sp-dm-gold" />
-                                <circle cx="80" cy="15" r="4" class="sp-dm-dark" />
-                            </svg>
-                            <span class="sp-v-foot"><?= h($latestTempVal !== null ? $latestTempDate : ($bmiValStr !== '—' ? 'kg/m² · ' . $year . ' APE' : 'Not recorded')) ?></span>
-                        </a>
-
-                        <!-- Oxygen SpO2 -->
-                        <a class="sp-vtile" href="<?= h(url('profile', ['year' => $year])) ?>">
-                            <span class="sp-v-lbl">Oxygen</span>
-                            <strong class="sp-v-val numeric"><?= h($latestSpo2Val !== null ? $latestSpo2Val . '%' : '—') ?></strong>
-                            <svg class="sp-v-svg" viewBox="0 0 100 28" aria-hidden="true">
-                                <circle cx="16" cy="14" r="10.5" class="sp-dm-gold" />
-                                <path d="M16 14 L16 3.5 A10.5 10.5 0 0 1 26.5 14 Z" class="sp-dm-dark" />
-                                <circle cx="48" cy="14" r="10.5" class="sp-dm-muted" />
-                                <path d="M48 14 L48 3.5 A10.5 10.5 0 1 1 38 17 Z" class="sp-dm-dark" />
-                                <circle cx="80" cy="14" r="10.5" class="sp-dm-muted" />
-                                <path d="M80 14 L80 3.5 A10.5 10.5 0 0 1 88 21 Z" class="sp-dm-dark" />
-                            </svg>
-                            <span class="sp-v-foot"><?= h($latestSpo2Val !== null ? $latestSpo2Date : 'SpO2') ?></span>
-                        </a>
-
-                        <!-- Respiratory Rate -->
-                        <a class="sp-vtile" href="<?= h(url('profile', ['year' => $year])) ?>">
-                            <span class="sp-v-lbl">Respiratory</span>
-                            <strong class="sp-v-val numeric"><?= h($latestRespVal !== null ? (string)$latestRespVal : '—') ?></strong>
-                            <svg class="sp-v-svg" viewBox="0 0 100 28" aria-hidden="true">
-                                <rect x="4" y="19" width="18" height="8" rx="2.5" class="sp-dm-dark" />
-                                <rect x="27" y="14" width="18" height="13" rx="2.5" class="sp-dm-dark" />
-                                <rect x="50" y="9" width="18" height="18" rx="2.5" class="sp-dm-muted" />
-                                <rect x="73" y="4" width="18" height="23" rx="2.5" class="sp-dm-gold" />
-                            </svg>
-                            <span class="sp-v-foot"><?= h($latestRespVal !== null ? $latestRespDate : 'Breaths/min') ?></span>
-                        </a>
-                    </div>
-                </div>
-
-                <!-- Bottom Rail Footer: Allergies & APE Counter Strip -->
-                <a class="sp-rail-foot" href="<?= h(url('profile', ['year' => $year])) ?>">
-                    <span class="sp-foot-title">Allergies &amp; APE</span>
-                    <span class="sp-foot-badges">
-                        <span class="sp-fbadge is-dark" title="<?= $allergyCount ?> declared allergies"><?= $allergyCount ?></span>
-                        <span class="sp-fbadge is-light" title="<?= $apeStepsDone ?> of 3 APE steps completed"><?= $apeStepsDone ?>/3</span>
-                    </span>
-                </a>
-            </aside>
-
-            <!-- 2. CENTER ANATOMICAL CLINICAL STAGE -->
-            <section class="sp-anatomy" aria-label="Interactive body systems overview">
-                <!-- Floating vertical Year switcher capsule (top-left of studio) -->
-                <nav class="sp-year-float" aria-label="Switch APE year">
+            <div class="actions emp-home-actions">
+                <nav class="emp-year-tabs" aria-label="Switch APE year">
                     <?php foreach ($yearTabs as $tabYear): ?>
-                        <a class="sp-yr-btn <?= $tabYear === $year ? 'is-active' : '' ?>"
-                           href="<?= h(url('health', ['year' => $tabYear])) ?>"><?= $tabYear ?></a>
+                        <a class="emp-yr-link<?= $tabYear === $year ? ' is-active' : '' ?>" href="<?= h(url('health', ['year' => $tabYear])) ?>"><?= $tabYear ?></a>
                     <?php endforeach; ?>
                 </nav>
+                <a class="button primary" href="<?= h(url('intake', ['year' => $year])) ?>">Upload report</a>
+                <a class="button secondary" href="<?= h(url('consult_new')) ?>">Request consultation</a>
+            </div>
+        </header>
 
-                <!-- Seamless Sculpted Matte-Pearl 3D Anatomical Figure + Interactive Organ Pins -->
-                <div class="sp-figure-stage">
-                    <!-- Delicate architectural hairline curves visually linking anatomy pins to the stepped right stack -->
-                    <svg class="sp-connectors" viewBox="0 0 220 520" preserveAspectRatio="none" aria-hidden="true">
-                        <path d="M22 152 C88 152, 118 112, 218 112" />
-                        <path d="M12 222 C84 222, 120 278, 218 278" />
-                        <path d="M36 286 C104 286, 132 424, 218 424" />
-                    </svg>
-                    <img class="sp-figure-img"
-                         src="assets/anatomy-figure.jpg"
-                         alt="Stylized anatomical overview for DepEd employee health systems">
-
-                    <!-- Interactive Clinical Hotspot Pins -->
-                    <button type="button" class="sp-pin sp-pin-resp" data-anatomy-pin="resp" aria-pressed="false" title="Respiratory & Vitals">
-                        <span class="sp-pin-core">
-                            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                <path d="M12 4v10M12 8c-3 0-6 2.5-6 7 0 2.5 1.5 4 3.5 4S12 17.5 12 15M12 8c3 0 6 2.5 6 7 0 2.5-1.5 4-3.5 4S12 17.5 12 15" />
-                            </svg>
-                        </span>
-                        <?php if ($systemCounts['resp'] > 0): ?>
-                            <span class="sp-pin-badge"><?= str_pad((string)$systemCounts['resp'], 2, '0', STR_PAD_LEFT) ?></span>
-                        <?php endif; ?>
-                        <span class="sr-only">Filter respiratory findings</span>
-                    </button>
-
-                    <button type="button" class="sp-pin sp-pin-cardio is-active" data-anatomy-pin="cardio" aria-pressed="true" title="Cardiovascular & Blood Pressure">
-                        <span class="sp-pin-core">
-                            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                <path d="M12 20s-7-4.5-7-9.8A4.2 4.2 0 0 1 9.2 6c1.5 0 2.4.8 2.8 1.6.4-.8 1.3-1.6 2.8-1.6A4.2 4.2 0 0 1 19 10.2C19 15.5 12 20 12 20Z" />
-                            </svg>
-                        </span>
-                        <?php if ($systemCounts['cardio'] > 0): ?>
-                            <span class="sp-pin-badge"><?= str_pad((string)$systemCounts['cardio'], 2, '0', STR_PAD_LEFT) ?></span>
-                        <?php endif; ?>
-                        <span class="sr-only">Filter cardiovascular findings</span>
-                    </button>
-
-                    <button type="button" class="sp-pin sp-pin-metabolic" data-anatomy-pin="metabolic" aria-pressed="false" title="Metabolic & Lab Chemistry">
-                        <span class="sp-pin-core">
-                            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                <path d="M9 3h6M10 3v5.5L5.5 17a2.5 2.5 0 0 0 2.2 3.7h8.6a2.5 2.5 0 0 0 2.2-3.7L14 8.5V3" />
-                            </svg>
-                        </span>
-                        <?php if ($systemCounts['metabolic'] > 0): ?>
-                            <span class="sp-pin-badge"><?= str_pad((string)$systemCounts['metabolic'], 2, '0', STR_PAD_LEFT) ?></span>
-                        <?php endif; ?>
-                        <span class="sr-only">Filter metabolic and chemistry lab findings</span>
-                    </button>
-
-                    <button type="button" class="sp-pin sp-pin-heme" data-anatomy-pin="hematology" aria-pressed="false" title="Hematology & CBC">
-                        <span class="sp-pin-core">
-                            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                <path d="M12 3s6 6.8 6 11a6 6 0 1 1-12 0c0-4.2 6-11 6-11Z" />
-                            </svg>
-                        </span>
-                        <?php if ($systemCounts['hematology'] > 0): ?>
-                            <span class="sp-pin-badge"><?= str_pad((string)$systemCounts['hematology'], 2, '0', STR_PAD_LEFT) ?></span>
-                        <?php endif; ?>
-                        <span class="sr-only">Filter hematology findings</span>
-                    </button>
-                </div>
-
-                <!-- Tappable Body-System Labels for Touchscreens (hidden on desktop where pins have hover tooltips) -->
-                <div class="sp-mobile-systems" role="group" aria-label="Filter findings by body system">
-                    <button type="button" class="sp-sys-chip is-active" data-anatomy-pin="cardio" aria-pressed="true">Heart<?= $systemCounts['cardio'] > 0 ? ' · ' . $systemCounts['cardio'] : '' ?></button>
-                    <button type="button" class="sp-sys-chip" data-anatomy-pin="resp" aria-pressed="false">Lungs<?= $systemCounts['resp'] > 0 ? ' · ' . $systemCounts['resp'] : '' ?></button>
-                    <button type="button" class="sp-sys-chip" data-anatomy-pin="metabolic" aria-pressed="false">Labs<?= $systemCounts['metabolic'] > 0 ? ' · ' . $systemCounts['metabolic'] : '' ?></button>
-                    <button type="button" class="sp-sys-chip" data-anatomy-pin="hematology" aria-pressed="false">Blood<?= $systemCounts['hematology'] > 0 ? ' · ' . $systemCounts['hematology'] : '' ?></button>
-                </div>
-
-                <!-- Floating Studio Action Bar beneath figure -->
-                <div class="sp-studio-dock">
-                    <button type="button" class="sp-dock-reset" data-anatomy-reset hidden>Show all</button>
-                    <a class="sp-dock-btn is-primary" href="<?= h(url('intake', ['year' => $year])) ?>">+ Upload lab</a>
-                    <a class="sp-dock-btn" href="<?= h(url('profile', ['year' => $year])) ?>">APE profile</a>
-                </div>
-            </section>
-
-            <!-- 3. RIGHT EDITORIAL STEPPED CARDS STAGE (Findings | Timeline | Visits) -->
-            <section class="sp-right" data-chart-tabs aria-label="Findings, lab timeline, and clinic visits">
-                <!-- Signature Segmented Pill Switcher -->
-                <div class="sp-tabs" role="tablist" aria-label="Switch health record stack">
-                    <button type="button" class="sp-tab is-active" role="tab" aria-selected="true" data-chart-tab="findings">
-                        <?= $annotatedFindings ? 'Findings' : 'APE Plan' ?>
-                    </button>
-                    <button type="button" class="sp-tab" role="tab" aria-selected="false" data-chart-tab="timeline">
-                        Timeline
-                    </button>
-                    <button type="button" class="sp-tab" role="tab" aria-selected="false" data-chart-tab="visits">
-                        Visits<?= $openConsultsCount > 0 ? ' · ' . $openConsultsCount : '' ?>
-                    </button>
-                </div>
-
-                <!-- TAB 1: STEPPED CLINICAL FINDINGS (or 3-Step APE Onboarding for New Employees) -->
-                <div class="sp-stack" id="clinical-findings" data-chart-panel="findings">
-                    <?php if ($annotatedFindings): ?>
-                        <?php foreach ($annotatedFindings as $idx => $fItem):
-                            $activeConsult = $openConsultByFinding[$fItem['finding_key']] ?? null;
-                            $tierClass = $idx === 0 ? 'is-obsidian' : ($idx === 1 ? 'is-slate' : 'is-porcelain');
-                            $stepIndent = 'sp-step-' . min(3, $idx);
-                            $measuredTxt = $fItem['measured_at'] ? date('d M Y', strtotime($fItem['measured_at'])) : 'Date missing';
-                            $rawRange = trim((string)$fItem['applicable_range']);
-                            $rawReason = trim((string)$fItem['comparison_reason']);
-                            $isPolicyPending = stripos($rawRange, 'pending clinic sign-off') !== false
-                                || stripos($rawReason, 'pending clinic sign-off') !== false;
-                            $cleanRange = stripos($rawRange, 'pending clinic sign-off') !== false ? '' : $rawRange;
-                            if ($isPolicyPending && stripos($rawReason, 'No printed reference range') !== false) {
-                                $cleanSub = 'No printed reference range on file · For clinic review.';
-                            } elseif ($isPolicyPending) {
-                                $cleanSub = 'For clinic nurse or doctor verification.';
-                            } else {
-                                $cleanSub = $rawReason !== '' ? $rawReason : 'Within recorded reference range.';
-                            }
-                        ?>
-                            <article class="sp-card <?= $tierClass ?> <?= $stepIndent ?>" data-finding-system="<?= h($fItem['system']) ?>">
-                                <div class="sp-card-top">
-                                    <span class="sp-card-dot <?= $fItem['check_in_eligible'] ? 'is-gold' : '' ?>" aria-hidden="true"></span>
-                                    <span class="sp-card-badge"><?= h($fItem['comparison_label']) ?></span>
-                                    <time class="sp-card-date numeric"><?= h($measuredTxt) ?></time>
-                                </div>
-
-                                <div class="sp-card-body">
-                                    <h3 class="sp-card-title"><?= h($fItem['metric_name']) ?></h3>
-                                    <p class="sp-card-val numeric">
-                                        <strong><?= h(trim($fItem['value_raw'] . ' ' . $fItem['unit'])) ?></strong>
-                                        <?php if ($cleanRange !== ''): ?>
-                                            <span>Ref <?= h($cleanRange) ?></span>
-                                        <?php endif; ?>
-                                    </p>
-                                    <p class="sp-card-sub"><?= h($cleanSub) ?></p>
-                                </div>
-
-                                <div class="sp-card-foot">
-                                    <?php if ($activeConsult): ?>
-                                        <a class="sp-card-pill is-gold" href="<?= h(url('consult', ['id' => $activeConsult['id']])) ?>">Open consultation →</a>
-                                    <?php elseif ($fItem['check_in_eligible']): ?>
-                                        <a class="sp-card-pill is-gold" href="<?= h(url('checkin', [
-                                            'kind' => $fItem['source_kind'],
-                                            'source_id' => $fItem['source_record_id'],
-                                            'item' => $fItem['source_item_key'],
-                                        ])) ?>">Check in with clinic →</a>
-                                    <?php else: ?>
-                                        <span class="sp-card-tag">Verified · No check-in needed</span>
-                                    <?php endif; ?>
-                                </div>
-                            </article>
-                        <?php endforeach; ?>
-                        <p class="sp-filter-empty" data-anatomy-empty hidden>No recorded findings in that system yet. <button type="button" class="sp-inline-link" data-anatomy-reset>Show all findings</button></p>
+        <!-- Clean 4-Metric Real-Data Summary Strip -->
+        <section class="emp-metrics" aria-label="Health summary">
+            <a class="emp-metric" href="<?= h(url('profile', ['year' => $year])) ?>">
+                <span class="emp-metric-lbl">Blood pressure</span>
+                <strong class="numeric"><?= h($latestBpText) ?><?php if ($latestBpText !== '—'): ?> <span>mmHg</span><?php endif; ?></strong>
+                <small><?= h($latestBpDate) ?></small>
+            </a>
+            <a class="emp-metric" href="<?= h(url('profile', ['year' => $year])) ?>">
+                <span class="emp-metric-lbl"><?= $latestPulseVal !== null ? 'Pulse' : 'BMI' ?></span>
+                <strong class="numeric">
+                    <?php if ($latestPulseVal !== null): ?>
+                        <?= $latestPulseVal ?> <span>bpm</span>
                     <?php else: ?>
-                        <!-- Brand-new employee: 3 stepped editorial APE onboarding cards (Obsidian -> Slate -> Porcelain) -->
-                        <article class="sp-card is-obsidian sp-step-0">
-                            <div class="sp-card-top">
-                                <span class="sp-card-dot is-gold" aria-hidden="true"></span>
-                                <span class="sp-card-date numeric">STEP 01 · <?= $year ?> APE</span>
-                            </div>
-                            <div class="sp-card-body">
-                                <h3 class="sp-card-title">Complete health profile</h3>
-                                <p class="sp-card-sub"><?= $stepProfileDone ? 'Saved for ' . $year . ' · Review or update anytime.' : 'Record your blood type, height, weight, allergies, and medical history.' ?></p>
-                            </div>
-                            <div class="sp-card-foot">
-                                <a class="sp-card-pill is-gold" href="<?= h(url('profile', ['year' => $year])) ?>"><?= $stepProfileDone ? 'Edit profile →' : 'Start APE profile →' ?></a>
-                                <span class="sp-card-tag"><?= $apeStepsDone ?> of 3 done</span>
-                            </div>
-                        </article>
-
-                        <article class="sp-card is-slate sp-step-1">
-                            <div class="sp-card-top">
-                                <span class="sp-card-dot" aria-hidden="true"></span>
-                                <span class="sp-card-date numeric">STEP 02 · LABS</span>
-                            </div>
-                            <div class="sp-card-body">
-                                <h3 class="sp-card-title">Upload laboratory report</h3>
-                                <p class="sp-card-sub">Submit a PDF, photo, or live camera scan. Our local OCR extracts tests for clinic nurse verification.</p>
-                            </div>
-                            <div class="sp-card-foot">
-                                <a class="sp-card-pill is-light" href="<?= h(url('intake', ['year' => $year])) ?>">Upload lab report →</a>
-                            </div>
-                        </article>
-
-                        <article class="sp-card is-porcelain sp-step-2">
-                            <div class="sp-card-top">
-                                <span class="sp-card-dot" aria-hidden="true"></span>
-                                <span class="sp-card-date numeric">STEP 03 · CLINIC</span>
-                            </div>
-                            <div class="sp-card-body">
-                                <h3 class="sp-card-title">Clinic review &amp; check-in</h3>
-                                <p class="sp-card-sub">Once approved, out-of-range findings appear here with one-click online consultation check-in.</p>
-                            </div>
-                            <div class="sp-card-foot">
-                                <span class="sp-card-tag"><?= $stepAssessedDone ? 'Assessed' : 'Awaiting lab approval' ?></span>
-                            </div>
-                        </article>
+                        <?= h($bmiValStr) ?><?php if ($bmiValStr !== '—'): ?> <span>kg/m²</span><?php endif; ?>
                     <?php endif; ?>
-                </div>
+                </strong>
+                <small><?= $latestPulseVal !== null ? h($bmiValStr !== '—' ? 'BMI ' . $bmiValStr . ' · ' . $latestPulseDate : $latestPulseDate) : h($year . ' APE profile') ?></small>
+            </a>
+            <a class="emp-metric" href="<?= h(url('profile', ['year' => $year])) ?>">
+                <span class="emp-metric-lbl"><?= $year ?> APE</span>
+                <strong class="numeric"><?= $apeStepsDone ?> / 3</strong>
+                <small><?= $apeStepsDone === 3 ? 'Completed' : ($stepProfileDone ? ($stepLabsDone ? 'Awaiting clinic exam' : 'Upload lab results') : 'Complete health profile') ?></small>
+            </a>
+            <a class="emp-metric" href="<?= h(url('diagnostics', ['cat' => 'laboratory', 'view' => 'results'])) ?>">
+                <span class="emp-metric-lbl">Lab reports</span>
+                <strong class="numeric"><?= $totalReports ?></strong>
+                <small><?= $approvedReports ?> approved<?= $pendingReports > 0 ? ' · ' . $pendingReports . ' pending' : '' ?></small>
+            </a>
+        </section>
 
-                <!-- TAB 2: CHRONOLOGICAL LAB TIMELINE -->
-                <div class="sp-stack" data-chart-panel="timeline" hidden>
-                    <?php if ($reports): ?>
-                        <?php foreach (array_slice($reports, 0, 4) as $rIdx => $rep):
-                            $tierClass = $rIdx === 0 ? 'is-obsidian' : ($rIdx === 1 ? 'is-slate' : 'is-porcelain');
-                            $stepIndent = 'sp-step-' . min(3, $rIdx);
-                            $repDate = $rep['report_date'] ? date('d.m.Y', strtotime($rep['report_date'])) : 'No date';
-                            $isReviewed = $rep['review_status'] === 'reviewed';
-                        ?>
-                            <article class="sp-card <?= $tierClass ?> <?= $stepIndent ?>">
-                                <div class="sp-card-top">
-                                    <span class="sp-card-dot <?= $isReviewed ? 'is-mint' : 'is-gold' ?>" aria-hidden="true"></span>
-                                    <time class="sp-card-date numeric"><?= h($repDate) ?></time>
-                                </div>
-                                <div class="sp-card-body">
-                                    <h3 class="sp-card-title"><?= h($rep['laboratory'] ?: 'Laboratory report') ?></h3>
-                                    <p class="sp-card-sub">
-                                        <?= $isReviewed ? 'Clinic approved' : 'Pending nurse review' ?>
-                                        <?= !empty($rep['report_no']) ? ' · #' . h($rep['report_no']) : '' ?>
-                                    </p>
-                                </div>
-                                <div class="sp-card-foot">
-                                    <a class="sp-card-pill <?= $rIdx === 0 ? 'is-gold' : 'is-light' ?>" href="<?= h(url('report', ['id' => $rep['id']])) ?>">Open report →</a>
-                                </div>
-                            </article>
-                        <?php endforeach; ?>
-                        <div class="sp-stack-more"><a class="sp-dock-btn" href="<?= h(url('reports')) ?>">View all <?= $totalReports ?> reports →</a></div>
-                    <?php else: ?>
-                        <article class="sp-card is-obsidian sp-step-0">
-                            <div class="sp-card-top">
-                                <span class="sp-card-dot is-gold" aria-hidden="true"></span>
-                                <span class="sp-card-date numeric"><?= $year ?> TIMELINE</span>
-                            </div>
-                            <div class="sp-card-body">
-                                <h3 class="sp-card-title">No lab reports uploaded yet</h3>
-                                <p class="sp-card-sub">Your uploaded laboratory results and verification history will appear here in chronological order.</p>
-                            </div>
-                            <div class="sp-card-foot">
-                                <a class="sp-card-pill is-gold" href="<?= h(url('intake', ['year' => $year])) ?>">Upload first report →</a>
-                            </div>
-                        </article>
-                    <?php endif; ?>
-                </div>
+        <!-- Clean 2-Column Workspace -->
+        <div class="emp-grid">
+            <div class="stack">
+                <!-- Clinic-Reviewed Findings (or simple APE Getting Started checklist) -->
+                <section class="card emp-card" id="clinical-findings" aria-label="Latest clinic-reviewed findings">
+                    <div class="emp-card-head">
+                        <h2><?= $sortedFindings ? 'Latest findings' : $year . ' APE checklist' ?></h2>
+                        <a class="text-link" href="<?= h(url('diagnostics', ['cat' => 'laboratory', 'view' => 'results'])) ?>">All results</a>
+                    </div>
 
-                <!-- TAB 3: CLINIC VISITS & ONLINE CONSULTATIONS -->
-                <div class="sp-stack" id="consultation-summary" data-chart-panel="visits" hidden>
-                    <?php if (!empty($myConsultations) || !empty($visitHistory)): ?>
-                        <?php $cardIdx = 0; ?>
-                        <?php foreach (array_slice($myConsultations ?? [], 0, 2) as $mc):
-                            $tierClass = $cardIdx === 0 ? 'is-obsidian' : 'is-slate';
-                            $stepIndent = 'sp-step-' . min(3, $cardIdx);
-                            $cardIdx++;
-                        ?>
-                            <article class="sp-card <?= $tierClass ?> <?= $stepIndent ?>">
-                                <div class="sp-card-top">
-                                    <span class="sp-card-dot is-gold" aria-hidden="true"></span>
-                                    <span class="sp-card-date numeric"><?= h(ucfirst(str_replace('_', ' ', (string)$mc['status']))) ?></span>
-                                </div>
-                                <div class="sp-card-body">
-                                    <h3 class="sp-card-title"><?= h($mc['trigger_metric']) ?> check-in</h3>
-                                    <p class="sp-card-sub">Online consultation · <?= h(trim($mc['trigger_value'] . ' ' . $mc['trigger_unit'])) ?></p>
-                                </div>
-                                <div class="sp-card-foot">
-                                    <a class="sp-card-pill is-gold" href="<?= h(url('consult', ['id' => $mc['id']])) ?>">Open thread →</a>
-                                </div>
-                            </article>
-                        <?php endforeach; ?>
-                        <?php foreach (array_slice($visitHistory ?? [], 0, 3) as $vh):
-                            $tierClass = $cardIdx === 0 ? 'is-obsidian' : ($cardIdx === 1 ? 'is-slate' : 'is-porcelain');
-                            $stepIndent = 'sp-step-' . min(3, $cardIdx);
-                            $cardIdx++;
-                        ?>
-                            <article class="sp-card <?= $tierClass ?> <?= $stepIndent ?>">
-                                <div class="sp-card-top">
-                                    <span class="sp-card-dot is-mint" aria-hidden="true"></span>
-                                    <time class="sp-card-date numeric"><?= h(date('d.m.Y', strtotime($vh['visit_date']))) ?></time>
-                                </div>
-                                <div class="sp-card-body">
-                                    <h3 class="sp-card-title"><?= h($vh['reason'] ?: 'Clinic consultation') ?></h3>
-                                    <p class="sp-card-sub">
-                                        <?= !empty($vh['share_guidance']) ? h($vh['share_guidance']) : 'Official DepEd RO I clinic visit recorded.' ?>
-                                    </p>
-                                </div>
-                                <?php if (!empty($vh['followup_date'])): ?>
-                                    <div class="sp-card-foot">
-                                        <span class="sp-card-tag">Follow-up <?= h(display_date($vh['followup_date'])) ?></span>
+                    <?php if ($sortedFindings): ?>
+                        <ul class="emp-list">
+                            <?php foreach (array_slice($sortedFindings, 0, 6) as $fItem):
+                                $activeConsult = $openConsultByFinding[$fItem['finding_key']] ?? null;
+                                $measuredTxt = $fItem['measured_at'] ? display_date($fItem['measured_at']) : 'Date missing';
+                                $rawRange = trim((string)$fItem['applicable_range']);
+                                $cleanRange = stripos($rawRange, 'pending clinic sign-off') !== false ? '' : $rawRange;
+                                $needsAttention = !empty($fItem['check_in_eligible']);
+                            ?>
+                                <li class="emp-finding-row<?= $needsAttention ? ' is-flagged' : '' ?>">
+                                    <div class="emp-finding-main">
+                                        <div class="emp-finding-top">
+                                            <strong><?= h($fItem['metric_name']) ?></strong>
+                                            <span class="emp-finding-val numeric"><?= h(trim($fItem['value_raw'] . ' ' . $fItem['unit'])) ?></span>
+                                        </div>
+                                        <small>
+                                            <?= h($fItem['comparison_label']) ?>
+                                            <?= $cleanRange !== '' ? ' · Ref ' . h($cleanRange) : '' ?>
+                                            · <?= h($measuredTxt) ?>
+                                        </small>
                                     </div>
-                                <?php endif; ?>
-                            </article>
-                        <?php endforeach; ?>
-                        <div class="sp-stack-more"><a class="sp-dock-btn" href="<?= h(url('consults')) ?>">All consultations →</a></div>
+                                    <div class="emp-finding-act">
+                                        <?php if ($activeConsult): ?>
+                                            <a class="emp-inline-btn" href="<?= h(url('consult', ['id' => $activeConsult['id']])) ?>">Open consultation</a>
+                                        <?php elseif ($needsAttention): ?>
+                                            <a class="emp-inline-btn is-dark" href="<?= h(url('checkin', [
+                                                'kind' => $fItem['source_kind'],
+                                                'source_id' => $fItem['source_record_id'],
+                                                'item' => $fItem['source_item_key'],
+                                            ])) ?>">Check in with clinic</a>
+                                        <?php endif; ?>
+                                    </div>
+                                </li>
+                            <?php endforeach; ?>
+                        </ul>
                     <?php else: ?>
-                        <article class="sp-card is-obsidian sp-step-0">
-                            <div class="sp-card-top">
-                                <span class="sp-card-dot is-gold" aria-hidden="true"></span>
-                                <span class="sp-card-date numeric">RO I CLINIC</span>
-                            </div>
-                            <div class="sp-card-body">
-                                <h3 class="sp-card-title">No clinic visits yet</h3>
-                                <p class="sp-card-sub">Official clinic visits and online check-in conversations with the DepEd RO I nurse or doctor will appear here.</p>
-                            </div>
-                            <div class="sp-card-foot">
-                                <a class="sp-card-pill is-gold" href="<?= h(url('consults')) ?>">My consultations →</a>
-                            </div>
-                        </article>
-                    <?php endif; ?>
-                </div>
-            </section>
-        </div>
-
-        <!-- ==================== BELOW-THE-FOLD: COMPARATIVE TRENDS (WHEN AVAILABLE) & RECENT REPORTS ==================== -->
-        <?php if ($statCards): ?>
-            <section class="hrd-card sp-surface med-trends-card" id="detailed-readings">
-                <div class="panel-title med-trends-head">
-                    <div>
-                        <h2>Latest and previous readings</h2>
-                        <small>Detailed statistical increase/decrease comparison across clinic-approved readings on different dates.</small>
-                    </div>
-                    <div class="med-trend-summary" aria-label="Trend counts">
-                        <span class="med-ts-pill is-blue"><?= count($statCards) ?> tracked</span>
-                        <?php if ($countDown > 0): ?><span class="med-ts-pill is-down">↓ <?= $countDown ?> decreased</span><?php endif; ?>
-                        <?php if ($countUp > 0): ?><span class="med-ts-pill is-up">↑ <?= $countUp ?> increased</span><?php endif; ?>
-                        <?php if ($countFlat > 0): ?><span class="med-ts-pill is-flat">• <?= $countFlat ?> steady</span><?php endif; ?>
-                    </div>
-                </div>
-                <?php if ($datedReports): ?>
-                    <div class="med-dated-strip">
-                        <?php foreach ($datedReports as $index => $item): ?>
-                            <a class="med-dated-pill" href="<?= h(url('report', ['id' => $item['id']])) ?>">
-                                <small><?= $index === 0 ? 'Latest lab report' : 'Previous lab report' ?></small>
-                                <strong><?= h(display_date($item['report_date'])) ?></strong>
-                            </a>
-                        <?php endforeach; ?>
-                    </div>
-                <?php endif; ?>
-                <div class="med-stat-grid" role="region" aria-label="Statistical comparison of previous and latest measurements">
-                    <?php foreach ($statCards as $idx => $card):
-                        $dir = $card['delta'] > 0.0005 ? 'up' : ($card['delta'] < -0.0005 ? 'down' : 'flat');
-                        $arrowChar = $dir === 'up' ? '↑' : ($dir === 'down' ? '↓' : '→');
-                        $pctSign = $dir === 'up' ? '+' : ($dir === 'down' ? '-' : '');
-                        $pctText = $pctSign . number_format(abs($card['pct']), 1) . '%';
-                        $changeText = compare_label($card['delta'], $card['unit']);
-
-                        $pts = $card['series'];
-                        $minV = min($pts);
-                        $maxV = max($pts);
-                        $span = max($maxV - $minV, 0.001);
-                        $svgCoords = [];
-                        $nPts = count($pts);
-                        foreach ($pts as $pi => $pv) {
-                            $x = $nPts === 1 ? 66.0 : 12.0 + ($pi / ($nPts - 1)) * 108.0;
-                            $y = $maxV === $minV ? 25.0 : 40.0 - (($pv - $minV) / $span) * 28.0;
-                            $svgCoords[] = [round($x, 1), round($y, 1)];
-                        }
-                        $polyStr = implode(' ', array_map(static fn(array $pt): string => $pt[0] . ',' . $pt[1], $svgCoords));
-                        $firstPt = $svgCoords[0];
-                        $lastPt = $svgCoords[count($svgCoords) - 1];
-                        $areaStr = $firstPt[0] . ',45 ' . $polyStr . ' ' . $lastPt[0] . ',45';
-                        $gradId = 'trendArea' . $idx;
-
-                        $barMax = max($card['prior_val'], $card['latest_val'], 0.001);
-                        $priorBarW = max(16.0, round(($card['prior_val'] / $barMax) * 180.0, 1));
-                        $latestBarW = max(16.0, round(($card['latest_val'] / $barMax) * 180.0, 1));
-                    ?>
-                    <article class="med-stat-card is-<?= h($dir) ?>">
-                        <div class="med-stat-top">
-                            <h3 class="med-stat-name"><?= h($card['label']) ?></h3>
-                            <span class="med-delta-badge is-<?= h($dir) ?>"><?= h($arrowChar . ' ' . $pctText) ?></span>
-                        </div>
-                        <div class="med-stat-middle">
-                            <div class="med-stat-headline">
-                                <div class="med-stat-val-line">
-                                    <?php if ($card['latest_id']): ?>
-                                        <a class="med-stat-big" href="<?= h(url('report', ['id' => $card['latest_id']])) ?>"><?= h($card['latest_display']) ?></a>
-                                    <?php else: ?>
-                                        <strong class="med-stat-big"><?= h($card['latest_display']) ?></strong>
-                                    <?php endif; ?>
-                                    <span class="med-stat-unit"><?= h($card['unit']) ?></span>
+                        <ol class="emp-checklist">
+                            <li class="<?= $stepProfileDone ? 'is-done' : '' ?>">
+                                <div>
+                                    <strong>1. Complete <?= $year ?> APE health profile</strong>
+                                    <small><?= $stepProfileDone ? 'Saved for ' . $year : 'Add your baseline vitals, allergies, and medical history.' ?></small>
                                 </div>
-                                <p class="med-stat-change is-<?= h($dir) ?>"><?= h($changeText) ?></p>
-                            </div>
-                            <svg class="med-spark-svg" viewBox="0 0 132 50" width="132" height="50" role="img"
-                                 aria-label="<?= h($card['label'] . ': ' . $card['prior_display'] . ' to ' . $card['latest_display'] . ' ' . $card['unit'] . ', ' . $changeText) ?>">
-                                <defs>
-                                    <linearGradient id="<?= h($gradId) ?>" x1="0" y1="0" x2="0" y2="1">
-                                        <stop offset="0%" class="med-spark-stop-top is-<?= h($dir) ?>" />
-                                        <stop offset="100%" class="med-spark-stop-bot is-<?= h($dir) ?>" />
-                                    </linearGradient>
-                                </defs>
-                                <line class="med-spark-grid" x1="8" y1="25" x2="124" y2="25" stroke-dasharray="3 3" />
-                                <polygon points="<?= h($areaStr) ?>" fill="url(#<?= h($gradId) ?>)" />
-                                <polyline class="med-spark-line is-<?= h($dir) ?>" points="<?= h($polyStr) ?>" fill="none" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />
-                                <circle class="med-spark-start" cx="<?= h((string)$firstPt[0]) ?>" cy="<?= h((string)$firstPt[1]) ?>" r="3.8" />
-                                <circle class="hrd-spark-halo med-spark-halo is-<?= h($dir) ?>" cx="<?= h((string)$lastPt[0]) ?>" cy="<?= h((string)$lastPt[1]) ?>" r="7.5" />
-                                <circle class="med-spark-end is-<?= h($dir) ?>" cx="<?= h((string)$lastPt[0]) ?>" cy="<?= h((string)$lastPt[1]) ?>" r="4.2" />
-                            </svg>
-                        </div>
-                        <div class="med-compare-bars">
-                            <div class="med-cbar-row">
-                                <span class="med-cbar-label">Prev <small><?= h($card['prior_date']) ?></small></span>
-                                <svg class="med-cbar-svg" viewBox="0 0 180 10" preserveAspectRatio="none" aria-hidden="true">
-                                    <rect class="med-cbar-track" x="0" y="1" width="180" height="8" rx="4" />
-                                    <rect class="med-cbar-prev" x="0" y="1" width="<?= h((string)$priorBarW) ?>" height="8" rx="4" />
-                                </svg>
-                                <?php if ($card['prior_id']): ?>
-                                    <a class="med-cbar-val numeric" href="<?= h(url('report', ['id' => $card['prior_id']])) ?>"><?= h($card['prior_display']) ?></a>
-                                <?php else: ?>
-                                    <span class="med-cbar-val numeric"><?= h($card['prior_display']) ?></span>
-                                <?php endif; ?>
-                            </div>
-                            <div class="med-cbar-row">
-                                <span class="med-cbar-label is-latest">Latest <small><?= h($card['latest_date']) ?></small></span>
-                                <svg class="med-cbar-svg" viewBox="0 0 180 10" preserveAspectRatio="none" aria-hidden="true">
-                                    <rect class="med-cbar-track" x="0" y="1" width="180" height="8" rx="4" />
-                                    <rect class="med-cbar-curr is-<?= h($dir) ?>" x="0" y="1" width="<?= h((string)$latestBarW) ?>" height="8" rx="4" />
-                                </svg>
-                                <?php if ($card['latest_id']): ?>
-                                    <a class="med-cbar-val is-latest numeric" href="<?= h(url('report', ['id' => $card['latest_id']])) ?>"><?= h($card['latest_display']) ?></a>
-                                <?php else: ?>
-                                    <span class="med-cbar-val is-latest numeric"><?= h($card['latest_display']) ?></span>
-                                <?php endif; ?>
-                            </div>
-                        </div>
-                    </article>
-                    <?php endforeach; ?>
-                </div>
-            </section>
-        <?php endif; ?>
+                                <a class="emp-inline-btn" href="<?= h(url('profile', ['year' => $year])) ?>"><?= $stepProfileDone ? 'Edit' : 'Start' ?></a>
+                            </li>
+                            <li class="<?= $stepLabsDone ? 'is-done' : '' ?>">
+                                <div>
+                                    <strong>2. Upload laboratory or diagnostic reports</strong>
+                                    <small><?= $stepLabsDone ? $totalReports . ' report(s) uploaded' : 'Submit PDF or photo scans for clinic review.' ?></small>
+                                </div>
+                                <a class="emp-inline-btn" href="<?= h(url('intake', ['year' => $year])) ?>">Upload</a>
+                            </li>
+                            <li class="<?= $stepAssessedDone ? 'is-done' : '' ?>">
+                                <div>
+                                    <strong>3. Clinic review</strong>
+                                    <small><?= $stepAssessedDone ? 'Assessed by clinic staff' : 'Once reviewed, results and follow-up actions appear here.' ?></small>
+                                </div>
+                            </li>
+                        </ol>
+                    <?php endif; ?>
+                </section>
 
-        <?php if ($reports): ?>
-            <section class="hrd-card sp-surface hrd-table-wrap">
-                <div class="panel-title">
-                    <div>
-                        <h2>Recent lab reports</h2>
-                        <small>Uploaded laboratory results, review status, and physical original tracking.</small>
+                <!-- Recent Reports -->
+                <section class="card emp-card" aria-label="Recent reports">
+                    <div class="emp-card-head">
+                        <h2>Recent reports</h2>
+                        <a class="text-link" href="<?= h(url('reports')) ?>">View all (<?= $totalReports ?>)</a>
                     </div>
-                    <a class="hrd-outline-btn" href="<?= h(url('reports')) ?>">All reports</a>
-                </div>
-                <?php reports_table(array_slice($reports, 0, 5), false); ?>
-            </section>
-        <?php endif; ?>
+                    <?php if ($reports): ?>
+                        <?php reports_table(array_slice($reports, 0, 5), false); ?>
+                    <?php else: ?>
+                        <p class="emp-empty-copy">No reports uploaded yet. <a class="text-link" href="<?= h(url('intake', ['year' => $year])) ?>">Upload your first report</a>.</p>
+                    <?php endif; ?>
+                </section>
+
+                <!-- Compact Reading Changes (only when multiple dated readings exist) -->
+                <?php if ($changeRows): ?>
+                    <section class="card emp-card" aria-label="Recent reading changes">
+                        <div class="emp-card-head">
+                            <h2>Recent changes</h2>
+                            <a class="text-link" href="<?= h(url('diagnostics', ['cat' => 'laboratory', 'view' => 'results'])) ?>">Compare all</a>
+                        </div>
+                        <ul class="emp-list">
+                            <?php foreach ($changeRows as $cr): ?>
+                                <li class="emp-change-row">
+                                    <div>
+                                        <strong>
+                                            <?php if ($cr['href'] !== ''): ?>
+                                                <a class="text-link" href="<?= h($cr['href']) ?>"><?= h($cr['label']) ?></a>
+                                            <?php else: ?>
+                                                <?= h($cr['label']) ?>
+                                            <?php endif; ?>
+                                        </strong>
+                                        <small><?= h($cr['note']) ?></small>
+                                    </div>
+                                    <span class="emp-change-val numeric"><?= h($cr['prev']) ?> → <strong><?= h($cr['latest']) ?></strong></span>
+                                </li>
+                            <?php endforeach; ?>
+                        </ul>
+                    </section>
+                <?php endif; ?>
+            </div>
+
+            <aside class="stack">
+                <!-- Consultations & Recent Clinic Visits -->
+                <section class="card emp-card" id="consultation-summary" aria-label="Consultations and visits">
+                    <div class="emp-card-head">
+                        <h2>Consultations &amp; visits</h2>
+                        <a class="text-link" href="<?= h(url('consults')) ?>">All consults</a>
+                    </div>
+
+                    <?php if (!empty($myConsultations) || !empty($visitHistory)): ?>
+                        <ul class="emp-list">
+                            <?php foreach (array_slice($myConsultations ?? [], 0, 2) as $mc):
+                                $cStat = consultation_employee_status($mc);
+                            ?>
+                                <li class="emp-simple-row">
+                                    <a class="emp-row-link" href="<?= h(url('consult', ['id' => $mc['id']])) ?>">
+                                        <div>
+                                            <strong><?= h(consultation_reason_display($mc)) ?></strong>
+                                            <small><?= h($cStat['label']) ?> · <?= h(date_label(substr((string)$mc['last_activity_at'], 0, 10))) ?></small>
+                                        </div>
+                                        <span class="emp-row-arrow" aria-hidden="true">→</span>
+                                    </a>
+                                </li>
+                            <?php endforeach; ?>
+                            <?php foreach (array_slice($visitHistory ?? [], 0, 2) as $vh): ?>
+                                <li class="emp-simple-row">
+                                    <div class="emp-visit-item">
+                                        <strong><?= h($vh['reason'] ?: 'Clinic visit') ?></strong>
+                                        <small><?= h(display_date($vh['visit_date'])) ?><?= !empty($vh['followup_date']) ? ' · Follow-up ' . h(display_date($vh['followup_date'])) : '' ?></small>
+                                        <?php if (!empty($vh['share_guidance'])): ?>
+                                            <p><?= h($vh['share_guidance']) ?></p>
+                                        <?php endif; ?>
+                                    </div>
+                                </li>
+                            <?php endforeach; ?>
+                        </ul>
+                    <?php else: ?>
+                        <p class="emp-empty-copy">No consultations or clinic visits yet.</p>
+                    <?php endif; ?>
+                </section>
+
+                <!-- Standing Profile Snapshot -->
+                <section class="card emp-card" aria-label="Health profile summary">
+                    <div class="emp-card-head">
+                        <h2>Health profile</h2>
+                        <a class="text-link" href="<?= h(url('profile', ['year' => $year])) ?>">Edit APE</a>
+                    </div>
+                    <dl class="emp-kv">
+                        <div><dt>Blood type</dt><dd><?= h($bloodTypeBadge) ?></dd></div>
+                        <div><dt>Allergies</dt><dd><?= h(trim((string)($profile['allergies'] ?? '')) ?: 'None recorded') ?></dd></div>
+                        <div><dt>Conditions</dt><dd><?= h(trim((string)($profile['conditions_reported'] ?? '')) ?: 'None recorded') ?></dd></div>
+                        <div><dt>Medications</dt><dd><?= h(trim((string)($profile['medications'] ?? '')) ?: 'None recorded') ?></dd></div>
+                    </dl>
+                    <div class="emp-card-foot">
+                        <a class="text-link" href="<?= h(url('history')) ?>">Past medical history →</a>
+                    </div>
+                </section>
+            </aside>
+        </div>
     </div>
 <?php endif; ?>

@@ -325,14 +325,21 @@ if ($page === 'reports'): ?>
     <a class="text-link" href="<?= h(url('diagnostics', ['cat' => $intakeBackCat, 'view' => 'results'])) ?>">← Back to <?= h(ucfirst($intakeBackCat)) ?> results</a>
     <div class="page-heading">
         <div>
-            <span class="diag-kicker"><?php ui_icon($intakeIcon, 'diag-kicker-icon'); ?><span>Multi-file Batch OCR Intake</span></span>
-            <h1><?= h($intakeTitle) ?></h1>
-            <p><?= h($intakeSubtitle) ?></p>
+            <?php if ($clinic): ?>
+                <span class="diag-kicker"><?php ui_icon($intakeIcon, 'diag-kicker-icon'); ?><span>Multi-file Batch OCR Intake</span></span>
+            <?php endif; ?>
+            <h1><?= h($clinic ? $intakeTitle : 'Upload results') ?></h1>
+            <p><?= h($clinic ? $intakeSubtitle : 'Upload PDF, JPG, or PNG lab sheets, ECGs, or X-rays for clinic review.') ?></p>
         </div>
+        <?php if (!$clinic): ?>
+            <div class="actions">
+                <a class="button secondary" href="<?= h(url('reports')) ?>">My uploads</a>
+            </div>
+        <?php endif; ?>
     </div>
-    <div class="intake-layout">
+    <div class="intake-layout<?= $clinic ? '' : ' is-single' ?>">
         <section class="card panel">
-            <h2>Select category &amp; queue scanned files</h2>
+            <?php if ($clinic): ?><h2>Select category &amp; queue scanned files</h2><?php endif; ?>
             <form method="post" enctype="multipart/form-data" class="stack" data-upload-form
                   data-batch-endpoint="<?= h(url('intake')) ?>"
                   data-csrf="<?= h(csrf_token()) ?>"
@@ -425,16 +432,19 @@ if ($page === 'reports'): ?>
                     <div class="capture-frame"><img data-capture-image alt="Preview of the captured clinical scan"></div>
                 </div>
                 <div class="actions">
-                    <button class="button primary" type="submit" data-submit-report><?= $clinic ? 'Scan & extract all files' : 'Upload & extract all files' ?></button>
+                    <button class="button primary" type="submit" data-submit-report><?= $clinic ? 'Scan & extract all files' : 'Upload files' ?></button>
                 </div>
+                <?php if (!$clinic): ?>
+                    <p class="emp-footnote"><span class="default-pw-mark" aria-hidden="true">*</span> Uploaded files stay pending until reviewed by the clinic. Bring paper originals on your next visit.</p>
+                <?php endif; ?>
             </form>
         </section>
-        <aside class="stack">
-            <section class="card panel">
-                <h2>Unlimited multi-page OCR</h2>
-                <p>Drop multiple lab sheets (Chemistry, Hematology, Urinalysis, Endocrinology), ECG tracings, or Chest X-Rays in one batch. Files are uploaded and extracted sequentially so large stacks never hit upload size limits.</p>
-            </section>
-            <?php if ($clinic): ?>
+        <?php if ($clinic): ?>
+            <aside class="stack">
+                <section class="card panel">
+                    <h2>Unlimited multi-page OCR</h2>
+                    <p>Drop multiple lab sheets (Chemistry, Hematology, Urinalysis, Endocrinology), ECG tracings, or Chest X-Rays in one batch. Files are uploaded and extracted sequentially so large stacks never hit upload size limits.</p>
+                </section>
                 <section class="card panel"><h2>Enter a report manually</h2><p>Use this for a readable report with an unfamiliar layout, when OCR is unavailable, or when you already have the verified values.</p>
                     <form method="post" class="stack" data-once-form>
                         <?= form_action('new_manual') ?>
@@ -443,18 +453,16 @@ if ($page === 'reports'): ?>
                         <button class="button secondary" type="submit">Open manual entry</button>
                     </form>
                 </section>
-            <?php else: ?>
-                <section class="card panel"><h2>After uploading</h2><p>Each uploaded file is scanned by OCR and staged as Pending until a nurse or doctor reviews and approves it. Bring paper originals to the clinic so staff can record receipt.</p></section>
-            <?php endif; ?>
-            <?php if ($config['demo_mode'] && ($clinic || $ownId === 1)): ?>
-                <section class="card panel sample-panel"><h2>Try a sample report</h2><p>Use the fictional lab report for Mara Santos to test upload and review.</p>
-                    <form method="post" data-once-form>
-                        <?= form_action('sample', ['employee_id' => 1, 'ape_year' => 2026]) ?>
-                        <button type="submit" class="button secondary">Load sample report</button>
-                    </form>
-                </section>
-            <?php endif; ?>
-        </aside>
+                <?php if ($config['demo_mode']): ?>
+                    <section class="card panel sample-panel"><h2>Try a sample report</h2><p>Use the fictional lab report for Mara Santos to test upload and review.</p>
+                        <form method="post" data-once-form>
+                            <?= form_action('sample', ['employee_id' => 1, 'ape_year' => 2026]) ?>
+                            <button type="submit" class="button secondary">Load sample report</button>
+                        </form>
+                    </section>
+                <?php endif; ?>
+            </aside>
+        <?php endif; ?>
     </div>
 <?php elseif ($page === 'review'): ?>
     <?php

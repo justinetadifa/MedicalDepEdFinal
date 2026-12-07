@@ -22,46 +22,9 @@ if ($shell) {
     if ($workspaceMode === 'employee') {
         $nav = [
             'health' => ['label' => 'My health', 'short' => 'My health', 'icon' => 'health', 'href' => url('health')],
-            'history' => ['label' => 'Past medical history', 'short' => 'History', 'icon' => 'history', 'href' => url('history')],
-            'lab_menu' => [
-                'label' => 'Laboratory results', 'short' => 'Laboratory', 'icon' => 'flask',
-                'items' => [
-                    ['label' => 'Upload Laboratory Result', 'sub' => 'Scan & OCR multiple lab sheets', 'icon' => 'upload', 'href' => url('intake', ['type' => 'laboratory'])],
-                    ['label' => 'View Uploaded Lab Results', 'sub' => 'Filter by test, panel & date', 'icon' => 'report', 'href' => url('diagnostics', ['cat' => 'laboratory', 'view' => 'results']),
-                     'chips' => [
-                         ['Chemistry', url('diagnostics', ['cat' => 'laboratory', 'view' => 'results', 'panel' => 'Chemistry'])],
-                         ['Hematology', url('diagnostics', ['cat' => 'laboratory', 'view' => 'results', 'panel' => 'Hematology'])],
-                         ['Urinalysis', url('diagnostics', ['cat' => 'laboratory', 'view' => 'results', 'panel' => 'Urinalysis'])],
-                         ['Endocrinology', url('diagnostics', ['cat' => 'laboratory', 'view' => 'results', 'panel' => 'Endocrinology/Tumor Markers'])],
-                     ]],
-                    ['label' => 'Interpretation', 'sub' => 'Clinic impressions & flagged findings', 'icon' => 'notes', 'href' => url('diagnostics', ['cat' => 'laboratory', 'view' => 'interpretation'])],
-                ],
-            ],
-            'ecg_menu' => [
-                'label' => 'ECG results', 'short' => 'ECG', 'icon' => 'ecg',
-                'items' => [
-                    ['label' => 'Upload ECG Result', 'sub' => 'Upload scanned ECG tracings', 'icon' => 'upload', 'href' => url('intake', ['type' => 'ecg'])],
-                    ['label' => 'View ECG Result', 'sub' => 'Inspect uploaded ECG records', 'icon' => 'eye', 'href' => url('diagnostics', ['cat' => 'ecg', 'view' => 'results'])],
-                    ['label' => 'Interpretation', 'sub' => 'Clinician ECG reading & notes', 'icon' => 'notes', 'href' => url('diagnostics', ['cat' => 'ecg', 'view' => 'interpretation'])],
-                ],
-            ],
-            'xray_menu' => [
-                'label' => 'X-Ray results', 'short' => 'X-Ray', 'icon' => 'xray',
-                'items' => [
-                    ['label' => 'Upload X-Ray Result', 'sub' => 'Upload scanned chest X-Ray reports', 'icon' => 'upload', 'href' => url('intake', ['type' => 'xray'])],
-                    ['label' => 'View X-Ray Result', 'sub' => 'Inspect uploaded X-Ray films & reports', 'icon' => 'eye', 'href' => url('diagnostics', ['cat' => 'xray', 'view' => 'results'])],
-                    ['label' => 'Interpretation', 'sub' => 'Radiology & physician impression', 'icon' => 'notes', 'href' => url('diagnostics', ['cat' => 'xray', 'view' => 'interpretation'])],
-                ],
-            ],
-            'treatment_menu' => [
-                'label' => 'Treatment record', 'short' => 'Treatment', 'icon' => 'visit',
-                'items' => [
-                    ['label' => 'Treatment Record', 'sub' => 'Clinic visits, care & prescriptions', 'icon' => 'visit', 'href' => url('diagnostics', ['cat' => 'treatment', 'view' => 'results'])],
-                    ['label' => 'Interpretation', 'sub' => 'Clinician guidance & follow-ups', 'icon' => 'notes', 'href' => url('diagnostics', ['cat' => 'treatment', 'view' => 'interpretation'])],
-                    ['label' => 'APE Health Profile', 'sub' => 'Annual Physical Exam summary', 'icon' => 'calendar', 'href' => url('profile')],
-                    ['label' => 'All My Uploads', 'sub' => 'Track pending & submitted files', 'icon' => 'report', 'href' => url('reports')],
-                ],
-            ],
+            'records' => ['label' => 'Records & results', 'short' => 'Records', 'icon' => 'flask', 'href' => url('diagnostics', ['cat' => 'laboratory', 'view' => 'results'])],
+            'intake' => ['label' => 'Upload results', 'short' => 'Upload', 'icon' => 'upload', 'href' => url('intake', ['type' => 'laboratory'])],
+            'history' => ['label' => 'Medical history', 'short' => 'History', 'icon' => 'history', 'href' => url('history')],
             'consults' => ['label' => 'My consultations', 'short' => 'Consults', 'icon' => 'message', 'href' => url('consults'), 'badge' => $employeeConsultBadge, 'badge_class' => 'is-reply'],
         ];
     } elseif ($user['role'] === 'ict') {
@@ -123,27 +86,33 @@ if ($shell) {
     if (in_array($page, ['report', 'review'], true) && isset($report['document_type'])) {
         $activeDiagCat = (string)$report['document_type'];
     }
-    $selected = match ($page) {
-        'diagnostics' => match ($activeDiagCat) {
-            'ecg' => 'ecg_menu',
-            'xray' => 'xray_menu',
-            'treatment' => 'treatment_menu',
-            default => 'lab_menu',
-        },
-        'intake', 'report', 'review' => match ($activeDiagCat) {
-            'ecg' => 'ecg_menu',
-            'xray' => 'xray_menu',
-            default => 'lab_menu',
-        },
-        'reports' => 'lab_menu',
-        'visit', 'visit_new', 'visits' => 'treatment_menu',
-        'consults', 'consult', 'consult_new', 'checkin' => $workspaceMode === 'employee' ? 'consults' : 'treatment_menu',
-        'ape', 'summary' => 'exams_menu',
-        'history' => $workspaceMode === 'employee' ? 'history' : 'employees',
-        'profile' => $workspaceMode === 'employee' ? 'treatment_menu' : 'employees',
-        'chart' => 'employees',
-        default => $page,
-    };
+    $selected = $workspaceMode === 'employee'
+        ? match ($page) {
+            'diagnostics', 'reports', 'report' => 'records',
+            'intake' => 'intake',
+            'history', 'profile' => 'history',
+            'consults', 'consult', 'consult_new', 'checkin' => 'consults',
+            default => $page,
+        }
+        : match ($page) {
+            'diagnostics' => match ($activeDiagCat) {
+                'ecg' => 'ecg_menu',
+                'xray' => 'xray_menu',
+                'treatment' => 'treatment_menu',
+                default => 'lab_menu',
+            },
+            'intake', 'report', 'review' => match ($activeDiagCat) {
+                'ecg' => 'ecg_menu',
+                'xray' => 'xray_menu',
+                default => 'lab_menu',
+            },
+            'reports' => 'lab_menu',
+            'visit', 'visit_new', 'visits' => 'treatment_menu',
+            'consults', 'consult', 'consult_new', 'checkin' => 'treatment_menu',
+            'ape', 'summary' => 'exams_menu',
+            'history', 'profile', 'chart' => 'employees',
+            default => $page,
+        };
     preg_match('/^\X/u', trim($user['display_name']), $initial);
     $userAvatarUrl = account_avatar_url($user);
 }
@@ -162,13 +131,13 @@ if ($shell) {
     <link rel="stylesheet" href="<?= h(asset_url('assets/app.css')) ?>">
     <?php if (!$shell): ?>
         <link rel="stylesheet" href="<?= h(asset_url('assets/auth.css')) ?>">
-    <?php elseif ($page === 'clinic' || $page === 'health'): ?>
+    <?php elseif ($page === 'clinic'): ?>
         <link rel="stylesheet" href="<?= h(asset_url('assets/dashboard.css')) ?>">
     <?php endif; ?>
     <script src="<?= h(asset_url('assets/app.js')) ?>" defer></script>
 </head>
 <?php $heroStage = $welcomeSplash || (!$shell && in_array($page, ['login', 'verify'], true)); ?>
-<body class="<?= $shell ? trim('workspace' . ($workspaceMode === 'employee' ? ' workspace-employee' : '') . ($page === 'health' ? ' workspace-spatial' : '')) : ($heroStage ? 'auth-page hero-landing' : 'auth-page') ?>">
+<body class="<?= $shell ? trim('workspace' . ($workspaceMode === 'employee' ? ' workspace-employee' : '')) : ($heroStage ? 'auth-page hero-landing' : 'auth-page') ?>">
 <?php if ($shell): ?>
     <a class="skip-link" href="#main-content">Skip to content</a>
     <!-- Unified top pill navigation shell inspired by the modern dashboard layout, branded in DepEd Blue & Gold -->
@@ -282,76 +251,20 @@ if ($shell) {
     ?>
     <div class="mobile-sheet-backdrop" data-mobile-sheet-backdrop hidden></div>
     <?php if ($workspaceMode === 'employee'): ?>
-        <div class="mobile-sheet" id="mobile-sheet-records" data-mobile-sheet="records" role="dialog" aria-modal="true" aria-label="Clinical records and diagnostics" hidden>
-            <div class="mobile-sheet-handle" aria-hidden="true"></div>
-            <div class="mobile-sheet-head">
-                <strong>Records &amp; Diagnostics</strong>
-                <button type="button" class="mobile-sheet-close" data-mobile-sheet-close aria-label="Close records menu">×</button>
-            </div>
-            <div class="mobile-sheet-grid">
-                <div class="mobile-sheet-card">
-                    <a class="mobile-sheet-main" href="<?= h(url('diagnostics', ['cat' => 'laboratory', 'view' => 'results'])) ?>">
-                        <span class="ms-icon is-chem"><?php ui_icon('flask'); ?></span>
-                        <span><strong>Laboratory</strong><small>Results &amp; panels</small></span>
-                    </a>
-                    <div class="ms-sublinks">
-                        <a href="<?= h(url('diagnostics', ['cat' => 'laboratory', 'view' => 'results', 'panel' => 'Chemistry'])) ?>">Chemistry</a>
-                        <a href="<?= h(url('diagnostics', ['cat' => 'laboratory', 'view' => 'results', 'panel' => 'Hematology'])) ?>">Hematology</a>
-                        <a href="<?= h(url('diagnostics', ['cat' => 'laboratory', 'view' => 'results', 'panel' => 'Urinalysis'])) ?>">Urinalysis</a>
-                        <a href="<?= h(url('diagnostics', ['cat' => 'laboratory', 'view' => 'results', 'panel' => 'Endocrinology/Tumor Markers'])) ?>">Endocrinology</a>
-                        <a class="is-dark" href="<?= h(url('diagnostics', ['cat' => 'laboratory', 'view' => 'interpretation'])) ?>">Interpretation</a>
-                    </div>
-                </div>
-                <div class="mobile-sheet-card">
-                    <a class="mobile-sheet-main" href="<?= h(url('diagnostics', ['cat' => 'ecg', 'view' => 'results'])) ?>">
-                        <span class="ms-icon is-hema"><?php ui_icon('ecg'); ?></span>
-                        <span><strong>ECG</strong><small>Tracings &amp; reading</small></span>
-                    </a>
-                    <div class="ms-sublinks">
-                        <a href="<?= h(url('intake', ['type' => 'ecg'])) ?>">Upload ECG</a>
-                        <a href="<?= h(url('diagnostics', ['cat' => 'ecg', 'view' => 'results'])) ?>">View ECG</a>
-                        <a class="is-dark" href="<?= h(url('diagnostics', ['cat' => 'ecg', 'view' => 'interpretation'])) ?>">Interpretation</a>
-                    </div>
-                </div>
-                <div class="mobile-sheet-card">
-                    <a class="mobile-sheet-main" href="<?= h(url('diagnostics', ['cat' => 'xray', 'view' => 'results'])) ?>">
-                        <span class="ms-icon is-endo"><?php ui_icon('xray'); ?></span>
-                        <span><strong>X-Ray</strong><small>Films &amp; radiology</small></span>
-                    </a>
-                    <div class="ms-sublinks">
-                        <a href="<?= h(url('intake', ['type' => 'xray'])) ?>">Upload X-Ray</a>
-                        <a href="<?= h(url('diagnostics', ['cat' => 'xray', 'view' => 'results'])) ?>">View X-Ray</a>
-                        <a class="is-dark" href="<?= h(url('diagnostics', ['cat' => 'xray', 'view' => 'interpretation'])) ?>">Interpretation</a>
-                    </div>
-                </div>
-                <div class="mobile-sheet-card">
-                    <a class="mobile-sheet-main" href="<?= h(url('diagnostics', ['cat' => 'treatment', 'view' => 'results'])) ?>">
-                        <span class="ms-icon is-urin"><?php ui_icon('visit'); ?></span>
-                        <span><strong>Treatment &amp; APE</strong><small>Visits &amp; profile</small></span>
-                    </a>
-                    <div class="ms-sublinks">
-                        <a href="<?= h(url('diagnostics', ['cat' => 'treatment', 'view' => 'results'])) ?>">Treatments</a>
-                        <a href="<?= h(url('diagnostics', ['cat' => 'treatment', 'view' => 'interpretation'])) ?>">Guidance</a>
-                        <a href="<?= h(url('profile')) ?>">APE Profile</a>
-                        <a href="<?= h(url('reports')) ?>">All Uploads</a>
-                    </div>
-                </div>
-            </div>
-        </div>
         <nav class="mobile-dock" aria-label="Mobile employee navigation">
             <a class="mdock-item<?= $page === 'health' ? ' is-active' : '' ?>" href="<?= h(url('health')) ?>" <?= $page === 'health' ? 'aria-current="page"' : '' ?>>
                 <?php ui_icon('health', 'mdock-icon'); ?>
                 <span>Home</span>
             </a>
-            <button type="button" class="mdock-item<?= $mobRecordsActive ? ' is-active' : '' ?>" data-mobile-sheet-open="records" aria-expanded="false" aria-controls="mobile-sheet-records">
+            <a class="mdock-item<?= in_array($page, ['diagnostics', 'reports', 'report'], true) ? ' is-active' : '' ?>" href="<?= h(url('diagnostics', ['cat' => 'laboratory', 'view' => 'results'])) ?>" <?= in_array($page, ['diagnostics', 'reports', 'report'], true) ? 'aria-current="page"' : '' ?>>
                 <?php ui_icon('flask', 'mdock-icon'); ?>
                 <span>Records</span>
-            </button>
-            <a class="mdock-item mdock-fab<?= $page === 'intake' ? ' is-active' : '' ?>" href="<?= h(url('intake', ['type' => 'laboratory'])) ?>" <?= $page === 'intake' ? 'aria-current="page"' : '' ?>>
-                <span class="mdock-fab-circle"><?php ui_icon('upload', 'mdock-icon'); ?></span>
+            </a>
+            <a class="mdock-item<?= $page === 'intake' ? ' is-active' : '' ?>" href="<?= h(url('intake', ['type' => 'laboratory'])) ?>" <?= $page === 'intake' ? 'aria-current="page"' : '' ?>>
+                <?php ui_icon('upload', 'mdock-icon'); ?>
                 <span>Upload</span>
             </a>
-            <a class="mdock-item<?= $page === 'history' ? ' is-active' : '' ?>" href="<?= h(url('history')) ?>" <?= $page === 'history' ? 'aria-current="page"' : '' ?>>
+            <a class="mdock-item<?= in_array($page, ['history', 'profile'], true) ? ' is-active' : '' ?>" href="<?= h(url('history')) ?>" <?= in_array($page, ['history', 'profile'], true) ? 'aria-current="page"' : '' ?>>
                 <?php ui_icon('history', 'mdock-icon'); ?>
                 <span>History</span>
             </a>
