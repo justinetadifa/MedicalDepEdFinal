@@ -137,7 +137,7 @@ if ($shell) {
         },
         'reports' => 'lab_menu',
         'visit', 'visit_new', 'visits' => 'treatment_menu',
-        'consults', 'consult', 'checkin' => $workspaceMode === 'employee' ? 'consults' : 'treatment_menu',
+        'consults', 'consult', 'consult_new', 'checkin' => $workspaceMode === 'employee' ? 'consults' : 'treatment_menu',
         'ape', 'summary' => 'exams_menu',
         'history' => $workspaceMode === 'employee' ? 'history' : 'employees',
         'profile' => $workspaceMode === 'employee' ? 'treatment_menu' : 'employees',
@@ -355,7 +355,7 @@ if ($shell) {
                 <?php ui_icon('history', 'mdock-icon'); ?>
                 <span>History</span>
             </a>
-            <a class="mdock-item<?= in_array($page, ['consults', 'consult', 'checkin'], true) ? ' is-active' : '' ?>" href="<?= h(url('consults')) ?>" <?= in_array($page, ['consults', 'consult', 'checkin'], true) ? 'aria-current="page"' : '' ?>>
+            <a class="mdock-item<?= in_array($page, ['consults', 'consult', 'consult_new', 'checkin'], true) ? ' is-active' : '' ?>" href="<?= h(url('consults')) ?>" <?= in_array($page, ['consults', 'consult', 'consult_new', 'checkin'], true) ? 'aria-current="page"' : '' ?>>
                 <?php ui_icon('message', 'mdock-icon'); ?>
                 <span>Consults</span>
                 <?php if ($employeeConsultBadge > 0): ?>
@@ -486,13 +486,13 @@ if ($shell) {
 <?php if ($shell && !empty($user['must_change_password']) && $page !== 'security'): ?>
     <div class="default-pw-ribbon" role="status">
         <div class="default-pw-ribbon-copy">
-            <?php ui_icon('lock', 'default-pw-icon'); ?>
-            <span class="default-pw-full"><strong>General password active:</strong> Your account is still using an ICT-issued default password. Update it to protect your health records.</span>
-            <span class="default-pw-short"><strong>Default password active</strong></span>
+            <span class="default-pw-mark" aria-hidden="true">*</span>
+            <span class="default-pw-full"><strong>Temporary password</strong> — you’re still using the default ICT password.</span>
+            <span class="default-pw-short"><strong>Temporary password</strong></span>
         </div>
         <a class="default-pw-ribbon-btn" href="<?= h(url('security', ['prompt' => 'password'])) ?>#update-password">
-            <span class="default-pw-full">Change password now →</span>
-            <span class="default-pw-short">Update →</span>
+            <span class="default-pw-full">Change password</span>
+            <span class="default-pw-short">Change</span>
         </a>
     </div>
 <?php endif; ?>
@@ -510,7 +510,7 @@ $screen = match ($page) {
     'ape', 'profile', 'employees' => 'ape',
     'chart' => 'chart',
     'visits', 'visit', 'visit_new', 'summary' => 'visits',
-    'consults', 'consult', 'checkin' => 'consults',
+    'consults', 'consult', 'consult_new', 'checkin' => 'consults',
     'history' => 'history',
     'security' => 'security',
 };

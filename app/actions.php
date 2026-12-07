@@ -24,7 +24,7 @@ if ($action === 'switch_workspace') {
 
 // Server-side action allowlist per active workspace: ICT staff view has zero clinical actions.
 if ($workspaceMode === 'employee') {
-    $permitted = ['upload', 'upload_batch_item', 'sample', 'save_profile', 'submit_checkin', 'consult_action', 'change_password', 'upload_avatar', 'remove_avatar'];
+    $permitted = ['upload', 'upload_batch_item', 'sample', 'save_profile', 'submit_checkin', 'create_consultation', 'consult_action', 'change_password', 'upload_avatar', 'remove_avatar'];
 } elseif ($user['role'] === 'ict') {
     $permitted = ['ict_provision_account', 'ict_update_employment', 'ict_reset_general_password', 'assign_access', 'toggle_account_status', 'link_account_employee', 'change_password', 'upload_avatar', 'remove_avatar'];
 } else {
@@ -477,7 +477,57 @@ if ($action === 'submit_checkin') {
     }
 }
 
-// --- Online Consultation Workflow Actions (employee reply, clinic reply, internal note, escalate, resolve) ---
+// --- Upgraded Employee Consultation Request (general or result-linked + structured health history) ---
+if ($action === 'create_consultation') {
+    $returnPage = post('return_page') === 'checkin' ? 'checkin' : 'consult_new';
+    $sourceKind = post('source_kind');
+    $sourceRecordId = max(0, (int)post('source_record_id'));
+    $sourceItemKey = post('source_item_key');
+    try {
+        $emp = employee_by_id($db, (int)$ownId);
+        if (!$emp) {
+            problem(404, 'Your account must be linked to an employee record.');
+        }
+        $result = create_consultation_request($db, $emp, $user, $_POST);
+        if (!$result['created']) {
+            flash('Opened your existing active consultation for this finding.');
+            redirect('consult', ['id' => $result['id']]);
+        }
+        if ($result['red_flag']) {
+            flash('Your consultation request was received and marked Urgent. Because you reported an urgent warning sign, do NOT wait for an online reply — seek immediate in-person clinic or emergency care.', 'warn');
+        }
+        redirect('consults', ['sent' => $result['id']]);
+    } catch (ConsultationValidationException $error) {
+        $_SESSION['form_input'] = [
+            'form' => 'consult_new',
+            'errors' => $error->fieldErrors,
+            'had_red_flag' => $error->hadRedFlag,
+            'data' => $_POST,
+        ];
+        flash($error->getMessage(), 'error');
+        $retryParams = ($sourceKind !== '' && $sourceRecordId > 0)
+            ? ['kind' => $sourceKind, 'source_id' => $sourceRecordId, 'item' => $sourceItemKey]
+            : [];
+        redirect($returnPage, $retryParams);
+    } catch (DomainException|PDOException|Throwable $error) {
+        $_SESSION['form_input'] = [
+            'form' => 'consult_new',
+            'errors' => [],
+            'had_red_flag' => false,
+            'data' => $_POST,
+        ];
+        $msg = $error instanceof DomainException
+            ? $error->getMessage()
+            : 'Your consultation request could not be saved right now. Please try submitting again or visit the clinic directly.';
+        flash($msg, 'error');
+        $retryParams = ($sourceKind !== '' && $sourceRecordId > 0)
+            ? ['kind' => $sourceKind, 'source_id' => $sourceRecordId, 'item' => $sourceItemKey]
+            : [];
+        redirect($returnPage, $retryParams);
+    }
+}
+
+// --- Online Consultation Workflow Actions (employee reply, clinic reply, assessment, internal note, escalate, resolve) ---
 if ($action === 'consult_action') {
     $consultId = max(0, (int)post('consultation_id'));
     $op = post('consult_op');
@@ -485,10 +535,11 @@ if ($action === 'consult_action') {
         perform_consultation_action($db, $consultId, $user, $op, $_POST, $clinic);
         $flashMsg = match ($op) {
             'employee_reply' => 'Reply sent to the clinic.',
-            'clinic_reply' => post('next_status') === 'waiting_employee' ? 'Reply sent. Case marked Waiting for employee.' : 'Reply sent to the employee.',
+            'clinic_reply' => post('next_status') === 'waiting_employee' ? 'Guidance sent to the employee. Status set to Clinic replied.' : 'Guidance sent to the employee.',
+            'save_assessment' => 'Clinical assessment saved privately for authorized clinic staff.',
             'internal_note' => 'Private internal note saved (visible to clinic staff only).',
             'escalate_doctor' => 'Consultation escalated to the clinic doctor with your private triage note.',
-            'resolve' => 'Consultation marked resolved.',
+            'resolve' => 'Consultation closed and marked resolved.',
             default => 'Consultation updated.',
         };
         flash($flashMsg);
@@ -498,8 +549,14 @@ if ($action === 'consult_action') {
         }
         flash($error->getMessage(), 'error');
     } catch (DomainException $error) {
+        if ($op === 'save_assessment') {
+            $_SESSION['form_input'] = ['form' => 'consult_assessment', 'id' => $consultId, 'data' => $_POST];
+        }
         flash($error->getMessage(), 'error');
     } catch (PDOException) {
+        if ($op === 'save_assessment') {
+            $_SESSION['form_input'] = ['form' => 'consult_assessment', 'id' => $consultId, 'data' => $_POST];
+        }
         flash('That consultation update could not be saved. Try again.', 'error');
     }
     redirect('consult', ['id' => $consultId]);

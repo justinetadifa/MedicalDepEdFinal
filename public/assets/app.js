@@ -1942,3 +1942,335 @@ if (mobileSheets.length && mobileSheetTriggers.length) {
         if (event.key === "Escape") closeAllMobileSheets();
     });
 }
+
+// --- 25. Consultation Request Form & Clinic Assessment / Diagnosis Controls ---
+// Progressive enhancement: all rules are also strictly enforced server-side.
+(function initConsultUpgrades() {
+    function clearFieldsInside(container) {
+        if (!container) return;
+        container.querySelectorAll("input, select, textarea").forEach(el => {
+            if (el.type === "checkbox" || el.type === "radio") {
+                if (el.checked) {
+                    el.checked = false;
+                    const pill = el.closest(".creq-pill-opt, .creq-result-opt");
+                    if (pill) pill.classList.remove("is-selected");
+                    el.dispatchEvent(new Event("change", { bubbles: true }));
+                }
+            } else if (el.hasAttribute("data-clear-when-hidden") || el.tagName === "SELECT") {
+                el.value = "";
+            }
+        });
+    }
+
+    function syncPillGroup(radio) {
+        if (!radio || !radio.name) return;
+        const scope = radio.closest(".creq-pill-row") || radio.form || document;
+        scope.querySelectorAll(`input[type="radio"][name="${CSS.escape(radio.name)}"]`).forEach(r => {
+            const lbl = r.closest(".creq-pill-opt");
+            if (lbl) lbl.classList.toggle("is-selected", r.checked);
+        });
+    }
+
+    // Global pill radio highlight sync (used on both employee form & clinic diagnosis status)
+    document.querySelectorAll('.creq-pill-opt input[type="radio"]').forEach(radio => {
+        radio.addEventListener("change", () => syncPillGroup(radio));
+        if (radio.checked) syncPillGroup(radio);
+    });
+
+    // A. Employee Consultation Request Form ([data-consult-request-form])
+    const reqForm = document.querySelector("[data-consult-request-form]");
+    if (reqForm) {
+        const reasonRadios = Array.from(reqForm.querySelectorAll("[data-reason-radio]"));
+        const reasonPanels = Array.from(reqForm.querySelectorAll("[data-reason-panel]"));
+        const reasonOtherInput = reqForm.querySelector("#reason-other-input");
+
+        function syncReason(isUserChange) {
+            const picked = reasonRadios.find(r => r.checked);
+            const code = picked ? picked.value : "";
+            reasonRadios.forEach(r => {
+                const card = r.closest("[data-reason-card]");
+                if (card) card.classList.toggle("is-selected", r.checked);
+            });
+            reasonPanels.forEach(panel => {
+                const panelCode = panel.getAttribute("data-reason-panel") || "";
+                const show = code !== "" && panelCode === code;
+                const wasShown = !panel.hidden;
+                panel.hidden = !show;
+                if (!show && (isUserChange && wasShown)) {
+                    if (panelCode === "other" || panelCode === "symptoms") {
+                        clearFieldsInside(panel);
+                    }
+                }
+            });
+            if (reasonOtherInput) {
+                reasonOtherInput.required = code === "other";
+                if (code !== "other" && isUserChange) {
+                    reasonOtherInput.value = "";
+                }
+            }
+        }
+
+        reasonRadios.forEach(r => r.addEventListener("change", () => syncReason(true)));
+        syncReason(false);
+
+        // Searchable Clinic-Reviewed Results Picker
+        reqForm.querySelectorAll("[data-result-picker]").forEach(picker => {
+            const searchInput = picker.querySelector("[data-result-search]");
+            const items = Array.from(picker.querySelectorAll("[data-result-item]"));
+            const emptyMsg = picker.querySelector("[data-result-empty]");
+
+            function syncSelectedResult() {
+                items.forEach(item => {
+                    const radio = item.querySelector('input[type="radio"]');
+                    item.classList.toggle("is-selected", Boolean(radio && radio.checked));
+                });
+            }
+
+            items.forEach(item => {
+                const radio = item.querySelector('input[type="radio"]');
+                if (radio) radio.addEventListener("change", syncSelectedResult);
+            });
+            syncSelectedResult();
+
+            if (searchInput) {
+                searchInput.addEventListener("input", () => {
+                    const q = searchInput.value.trim().toLowerCase();
+                    let visible = 0;
+                    items.forEach(item => {
+                        const hay = (item.getAttribute("data-search-haystack") || "").toLowerCase();
+                        const match = q === "" || hay.includes(q);
+                        item.hidden = !match;
+                        if (match) visible++;
+                    });
+                    if (emptyMsg) emptyMsg.hidden = visible > 0;
+                });
+            }
+        });
+
+        // Checkbox-driven conditional text inputs (Other conditions/family/allergies/beverage & Medicine/Food allergies)
+        reqForm.querySelectorAll("[data-toggle-target]").forEach(box => {
+            const targetId = box.getAttribute("data-toggle-target");
+            const wrap = targetId ? document.getElementById(targetId) : null;
+            if (!wrap) return;
+            const textInputs = Array.from(wrap.querySelectorAll('input[type="text"], textarea'));
+
+            function syncToggle(isUserChange) {
+                const show = box.checked;
+                wrap.hidden = !show;
+                textInputs.forEach(inp => {
+                    inp.required = show;
+                    if (!show && isUserChange) {
+                        inp.value = "";
+                    }
+                });
+            }
+
+            box.addEventListener("change", () => syncToggle(true));
+            syncToggle(false);
+        });
+
+        // Yes/No conditional panels (Current medications, Past surgery, Hospitalization in 12 mos)
+        reqForm.querySelectorAll("[data-yesno-group]").forEach(group => {
+            const panelId = group.getAttribute("data-yesno-group");
+            const panel = panelId ? document.getElementById(panelId) : null;
+            const radios = Array.from(group.querySelectorAll("[data-yesno-radio]"));
+            if (!panel || !radios.length) return;
+
+            function syncYesNo(isUserChange) {
+                const picked = radios.find(r => r.checked);
+                const isYes = Boolean(picked && picked.value === "yes");
+                const wasShown = !panel.hidden;
+                panel.hidden = !isYes;
+
+                const reqProc = panel.querySelector('input[name="hh_surgery_procedure"], input[name="hh_hosp_reason"]');
+                if (reqProc) reqProc.required = isYes;
+
+                if (!isYes && isUserChange && wasShown) {
+                    clearFieldsInside(panel);
+                    // Collapse repeatable medication rows back to one blank row when switching to No
+                    const medRowsWrap = panel.querySelector("[data-med-rows]");
+                    if (medRowsWrap) {
+                        const rows = Array.from(medRowsWrap.querySelectorAll("[data-med-row]"));
+                        rows.slice(1).forEach(r => r.remove());
+                        const addBtn = panel.querySelector("[data-med-add]");
+                        if (addBtn) addBtn.disabled = false;
+                    }
+                }
+            }
+
+            radios.forEach(r => r.addEventListener("change", () => syncYesNo(true)));
+            syncYesNo(false);
+        });
+
+        // Repeatable Current Medications rows
+        reqForm.querySelectorAll("[data-med-repeater]").forEach(rep => {
+            const rowsWrap = rep.querySelector("[data-med-rows]");
+            const tpl = rep.querySelector("[data-med-template]");
+            const addBtn = rep.querySelector("[data-med-add]");
+            if (!rowsWrap || !tpl || !addBtn) return;
+
+            function syncAddBtn() {
+                addBtn.disabled = rowsWrap.querySelectorAll("[data-med-row]").length >= 12;
+            }
+
+            addBtn.addEventListener("click", () => {
+                if (rowsWrap.querySelectorAll("[data-med-row]").length >= 12) return;
+                rowsWrap.append(tpl.content.cloneNode(true));
+                const newest = rowsWrap.lastElementChild;
+                const firstInput = newest ? newest.querySelector("input") : null;
+                if (firstInput) firstInput.focus();
+                syncAddBtn();
+            });
+
+            rowsWrap.addEventListener("click", event => {
+                const btn = event.target instanceof HTMLElement ? event.target.closest("[data-med-remove]") : null;
+                if (!btn) return;
+                const row = btn.closest("[data-med-row]");
+                if (!row) return;
+                const allRows = rowsWrap.querySelectorAll("[data-med-row]");
+                if (allRows.length <= 1) {
+                    row.querySelectorAll("input").forEach(inp => { inp.value = ""; });
+                } else {
+                    row.remove();
+                }
+                syncAddBtn();
+            });
+            syncAddBtn();
+        });
+
+        // Smoking conditional fields (start age & per-day for current/former; quit age for former only)
+        reqForm.querySelectorAll("[data-smoking-scope]").forEach(scope => {
+            const sel = scope.querySelector("[data-smoking-select]");
+            const details = scope.querySelector("[data-smoking-details]");
+            const quitWrap = scope.querySelector("[data-smoking-quit]");
+            if (!sel || !details) return;
+
+            function syncSmoking(isUserChange) {
+                const v = sel.value;
+                const showDetails = v === "current" || v === "former";
+                const showQuit = v === "former";
+                details.hidden = !showDetails;
+                if (quitWrap) quitWrap.hidden = !showQuit;
+                if (isUserChange) {
+                    if (!showDetails) {
+                        clearFieldsInside(details);
+                    } else if (!showQuit && quitWrap) {
+                        clearFieldsInside(quitWrap);
+                    }
+                }
+            }
+
+            sel.addEventListener("change", () => syncSmoking(true));
+            syncSmoking(false);
+        });
+
+        // Alcohol conditional fields (beverages + Other + frequency revealed only when occasional/regular)
+        reqForm.querySelectorAll("[data-alcohol-scope]").forEach(scope => {
+            const sel = scope.querySelector("[data-alcohol-select]");
+            const details = scope.querySelector("[data-alcohol-details]");
+            if (!sel || !details) return;
+
+            function syncAlcohol(isUserChange) {
+                const v = sel.value;
+                const showAlc = v === "occasional" || v === "regular";
+                const wasShown = !details.hidden;
+                details.hidden = !showAlc;
+                if (!showAlc && isUserChange && wasShown) {
+                    clearFieldsInside(details);
+                    const otherWrap = details.querySelector("#hh-alc-other-wrap");
+                    if (otherWrap) otherWrap.hidden = true;
+                }
+            }
+
+            sel.addEventListener("change", () => syncAlcohol(true));
+            syncAlcohol(false);
+        });
+
+        // Screening history rows (reveal date & findings only when marked Done)
+        reqForm.querySelectorAll("[data-screening-row]").forEach(row => {
+            const radios = Array.from(row.querySelectorAll("[data-scr-radio]"));
+            const fields = row.querySelector("[data-scr-fields]");
+            if (!radios.length || !fields) return;
+
+            function syncScreening(isUserChange) {
+                const picked = radios.find(r => r.checked);
+                const isDone = Boolean(picked && picked.value === "done");
+                const wasShown = !fields.hidden;
+                fields.hidden = !isDone;
+                if (!isDone && isUserChange && wasShown) {
+                    clearFieldsInside(fields);
+                }
+            }
+
+            radios.forEach(r => r.addEventListener("change", () => syncScreening(true)));
+            syncScreening(false);
+        });
+    }
+
+    // B. Clinic Assessment & Diagnosis Form ([data-clinic-assess-form])
+    const assessForm = document.querySelector("[data-clinic-assess-form]");
+    if (assessForm) {
+        const diagRadios = Array.from(assessForm.querySelectorAll("[data-diag-status-radio]"));
+        const diagWrap = assessForm.querySelector("[data-diag-entry-wrap]");
+        const diagText = assessForm.querySelector("#clinic-diagnosis-text");
+        const diagSelect = assessForm.querySelector("[data-diag-select]");
+        const planArea = assessForm.querySelector("[data-assess-plan]");
+        const copyBtn = assessForm.querySelector("[data-copy-plan-to-reply]");
+
+        function syncDiagnosis(isUserChange) {
+            if (!diagRadios.length || !diagWrap) return;
+            const picked = diagRadios.find(r => r.checked);
+            const status = picked ? picked.value : "pending";
+            const isPending = status === "pending";
+            diagWrap.hidden = isPending;
+            if (diagText) {
+                diagText.required = !isPending;
+                if (isPending && isUserChange) {
+                    diagText.value = "";
+                }
+            }
+            if (diagSelect && isPending && isUserChange) {
+                diagSelect.value = "";
+            }
+        }
+
+        diagRadios.forEach(r => r.addEventListener("change", () => syncDiagnosis(true)));
+        syncDiagnosis(false);
+
+        if (diagSelect && diagText) {
+            diagSelect.addEventListener("change", () => {
+                if (diagSelect.value === "other") {
+                    diagText.value = "";
+                    diagText.focus();
+                } else if (diagSelect.value !== "") {
+                    const opt = diagSelect.options[diagSelect.selectedIndex];
+                    if (opt) diagText.value = opt.textContent || "";
+                }
+            });
+        }
+
+        if (copyBtn && planArea) {
+            copyBtn.addEventListener("click", () => {
+                const replyBox = document.getElementById("consult-reply-input");
+                const planText = planArea.value.trim();
+                if (!replyBox) return;
+                if (!planText) {
+                    planArea.focus();
+                    return;
+                }
+                const existing = replyBox.value.trim();
+                if (!existing) {
+                    replyBox.value = planText;
+                } else if (!existing.includes(planText)) {
+                    replyBox.value = existing + "\n\n" + planText;
+                }
+                const dock = document.getElementById("send-guidance") || replyBox;
+                dock.scrollIntoView({ behavior: "smooth", block: "center" });
+                window.setTimeout(() => replyBox.focus(), 220);
+                const prevLabel = copyBtn.textContent;
+                copyBtn.textContent = "Copied to guidance box ✓";
+                window.setTimeout(() => { copyBtn.textContent = prevLabel; }, 2000);
+            });
+        }
+    }
+})();

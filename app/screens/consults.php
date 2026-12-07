@@ -1,181 +1,23 @@
 <?php
 /**
- * Employee Pre-Consultation Check-In & Clinic Consultation Workspace Screens:
- * - 'checkin':  Short mobile-friendly employee check-in anchored to an exact traceable finding ID.
- * - 'consults': Clinic urgency-sorted triage queue (nurse/doctor) OR employee "My consultations" list.
- * - 'consult':  Split clinical detail view (triggering finding snapshot, dated prior/newer readings,
- *               check-in answers, APE context for clinic, and threaded conversation with strict
- *               internal-note separation).
+ * Employee Consultation Request, My Consultations, Clinic Triage Queue, and Consultation Detail Screens:
+ * - 'consult_new' / 'checkin': Unified Employee Consultation Request Form (general or linked to a finding/result).
+ * - 'consults': Clinic urgency-sorted triage queue (nurse/doctor) OR employee "My consultations" with
+ *               "Request consultation" primary action, exact empty state, status mapping, and confirmation banner.
+ * - 'consult':  Split clinical detail view showing employee request, relevant health history, linked result
+ *               (when applicable), private clinic Assessment & Diagnosis card (authorized staff only), and
+ *               threaded conversation with separate "Send guidance to employee" action.
  */
 ?>
-<?php if ($page === 'checkin'): ?>
-    <?php
-    $cOld = ($old['form'] ?? '') === 'checkin' ? ($old['data'] ?? []) : [];
-    $hadRedFlagOnFail = ($old['form'] ?? '') === 'checkin' && !empty($old['had_red_flag']);
-    $selectedSyms = is_array($cOld['symptoms'] ?? null) ? $cOld['symptoms'] : [];
-    $symNoneChecked = !empty($cOld['symptoms_none']);
-    $selectedMoods = is_array($cOld['moods'] ?? null) ? $cOld['moods'] : [];
-    $moodNoneChecked = !empty($cOld['mood_none']);
-    $selectedSleep = (string)($cOld['sleep_hours'] ?? '');
-    $selectedMed = (string)($cOld['med_adherence'] ?? '');
-    $savedNote = (string)($cOld['employee_note'] ?? '');
-    $showUrgentInitial = $hadRedFlagOnFail || ($finding['urgency'] ?? '') === 'urgent';
-    ?>
-    <a class="text-link" href="<?= h(url('health')) ?>">← Back to My health</a>
-    <div class="page-heading">
-        <div>
-            <h1>Check in with the clinic</h1>
-            <p>Share brief context about this finding so the DepEd RO I Clinic team can review and respond.</p>
-        </div>
-    </div>
-
-    <!-- Asynchronous inbox notice (always visible, accessible with or without JS) -->
-    <div class="notice warn checkin-async-notice" role="note">
-        <strong>Asynchronous clinic inbox:</strong> Messages submitted here are reviewed during clinic hours and are not monitored in real time.
-        If you have severe or emergency symptoms, seek in-person care immediately.
-    </div>
-
-    <!-- Immediate clinic urgent-care alert (shown live on red-flag selection via JS, plus on server fail/urgent vital, plus noscript) -->
-    <div class="checkin-urgent-banner" data-redflag-banner role="alert" <?= $showUrgentInitial ? '' : 'hidden' ?>>
-        <div class="checkin-urgent-head">
-            <?php ui_icon('alert', 'checkin-urgent-ic'); ?>
-            <strong>Urgent medical guidance — do not wait for an online reply</strong>
-        </div>
-        <p><?= h($urgentPolicy['instructions']) ?></p>
-        <?php if (!$urgentPolicy['approved']): ?>
-            <small class="checkin-policy-note">General clinic safety notice (custom DepEd RO I urgent-escalation policy pending Clinic Physician sign-off).</small>
-        <?php endif; ?>
-    </div>
-    <noscript>
-        <div class="checkin-urgent-banner" role="alert">
-            <div class="checkin-urgent-head">
-                <strong>Urgent symptom notice:</strong>
-            </div>
-            <p><?= h($urgentPolicy['instructions']) ?></p>
-        </div>
-    </noscript>
-
-    <div class="checkin-layout">
-        <!-- Traceable Triggering Finding Summary -->
-        <aside class="card panel checkin-finding-card" aria-label="Triggering clinical finding">
-            <span class="checkin-kicker">Finding you are checking in about</span>
-            <h2><?= h($finding['metric_name']) ?></h2>
-            <div class="checkin-val-row">
-                <strong class="numeric"><?= h($finding['value_raw']) ?></strong>
-                <span><?= h($finding['unit']) ?></span>
-            </div>
-            <div class="checkin-badges">
-                <?php finding_badge($finding); ?>
-            </div>
-            <dl class="checkin-meta-list">
-                <div><dt>Reference range</dt><dd><?= h($finding['applicable_range'] ?: 'Not printed on report') ?></dd></div>
-                <div><dt>Measured date</dt><dd><?= h($finding['measured_at'] ? display_date($finding['measured_at']) : 'Date missing') ?></dd></div>
-                <?php if (!empty($finding['laboratory'])): ?>
-                    <div><dt>Source lab</dt><dd><?= h($finding['laboratory']) ?></dd></div>
-                <?php endif; ?>
-                <div><dt>Rule version</dt><dd><code><?= h($finding['rule_version']) ?></code></dd></div>
-            </dl>
-            <?php if (!empty($finding['comparison_reason'])): ?>
-                <p class="checkin-reason-note"><?= h($finding['comparison_reason']) ?></p>
-            <?php endif; ?>
-            <p class="checkin-disclaimer">This comparison checks your reading against the recorded reference range. It is not a medical diagnosis.</p>
-        </aside>
-
-        <!-- 60-Second Guided Check-In Form -->
-        <section class="card panel checkin-form-card">
-            <form method="post" class="stack checkin-form" data-once-form data-checkin-form>
-                <?= form_action('submit_checkin', [
-                    'source_kind' => $finding['source_kind'],
-                    'source_record_id' => $finding['source_record_id'],
-                    'source_item_key' => $finding['source_item_key'],
-                    'idempotency_key' => $checkinIdemKey,
-                ]) ?>
-
-                <!-- 1. Finding-Specific Physical Symptoms (with exclusive "None of these") -->
-                <fieldset class="checkin-group" data-exclusive-group>
-                    <legend>1. Are you experiencing any of these symptoms right now?</legend>
-                    <small>Select all that apply, choose <strong>None of these</strong> if you have none, or leave blank if you prefer not to answer.</small>
-                    <div class="checkin-chip-grid">
-                        <?php foreach ($checkinSymptoms as $sym): ?>
-                            <label class="checkin-choice <?= $sym['red_flag'] ? 'is-redflag-choice' : '' ?>">
-                                <input type="checkbox" name="symptoms[]" value="<?= h($sym['code']) ?>"
-                                       <?= in_array($sym['code'], $selectedSyms, true) ? 'checked' : '' ?>
-                                       <?= $sym['red_flag'] ? 'data-redflag="1"' : '' ?>
-                                       data-exclusive-item>
-                                <span><?= h($sym['label']) ?><?php if ($sym['red_flag']): ?> <em class="redflag-tag">Urgent sign</em><?php endif; ?></span>
-                            </label>
-                        <?php endforeach; ?>
-                        <label class="checkin-choice is-none-choice">
-                            <input type="checkbox" name="symptoms_none" value="1"
-                                   <?= $symNoneChecked ? 'checked' : '' ?>
-                                   data-exclusive-none>
-                            <span>None of these</span>
-                        </label>
-                    </div>
-                </fieldset>
-
-                <!-- 2. Optional Past 1-2 Weeks Stress / Emotional Context -->
-                <fieldset class="checkin-group" data-exclusive-group>
-                    <legend>2. How have you been feeling over the past 1–2 weeks? <span class="opt-tag">(optional)</span></legend>
-                    <small>Stress, heavy workload, irritability, or poor sleep can give the nurse or doctor helpful context.</small>
-                    <div class="checkin-chip-grid">
-                        <?php foreach (CHECKIN_MOOD_OPTIONS as $mCode => $mLabel): ?>
-                            <label class="checkin-choice">
-                                <input type="checkbox" name="moods[]" value="<?= h($mCode) ?>"
-                                       <?= in_array($mCode, $selectedMoods, true) ? 'checked' : '' ?>
-                                       data-exclusive-item>
-                                <span><?= h($mLabel) ?></span>
-                            </label>
-                        <?php endforeach; ?>
-                        <label class="checkin-choice is-none-choice">
-                            <input type="checkbox" name="mood_none" value="1"
-                                   <?= $moodNoneChecked ? 'checked' : '' ?>
-                                   data-exclusive-none>
-                            <span>None of these</span>
-                        </label>
-                    </div>
-                </fieldset>
-
-                <!-- 3. Optional Sleep & Medication Context -->
-                <div class="field-grid">
-                    <label>3. Usual sleep recently <span class="opt-tag">(optional)</span>
-                        <select name="sleep_hours">
-                            <option value="">Prefer not to answer / skip</option>
-                            <?php foreach (CHECKIN_SLEEP_OPTIONS as $sCode => $sLabel): ?>
-                                <option value="<?= h($sCode) ?>" <?= $selectedSleep === $sCode ? 'selected' : '' ?>><?= h($sLabel) ?></option>
-                            <?php endforeach; ?>
-                        </select>
-                    </label>
-                    <label>4. Maintenance medication <span class="opt-tag">(optional)</span>
-                        <select name="med_adherence">
-                            <option value="">Prefer not to answer / skip</option>
-                            <?php foreach (CHECKIN_MED_OPTIONS as $mdCode => $mdLabel): ?>
-                                <option value="<?= h($mdCode) ?>" <?= $selectedMed === $mdCode ? 'selected' : '' ?>><?= h($mdLabel) ?></option>
-                            <?php endforeach; ?>
-                        </select>
-                    </label>
-                </div>
-
-                <!-- 4. Optional Employee Note -->
-                <label>5. Short note for the clinic nurse or doctor <span class="opt-tag">(optional)</span>
-                    <textarea name="employee_note" maxlength="1500" rows="3"
-                              placeholder="Share recent stress, workload, symptoms, or questions about this lab result."><?= h($savedNote) ?></textarea>
-                </label>
-
-                <div class="actions">
-                    <button type="submit" class="button primary">Send check-in to clinic</button>
-                    <a class="button secondary" href="<?= h(url('health')) ?>">Cancel</a>
-                </div>
-            </form>
-        </section>
-    </div>
+<?php if ($page === 'checkin' || $page === 'consult_new'): ?>
+    <?php require __DIR__ . '/consult-request-form.php'; ?>
 
 <?php elseif ($page === 'consults'): ?>
     <?php if ($clinic): ?>
         <div class="page-heading">
             <div>
                 <h1>Clinic consultations</h1>
-                <p>Employee check-ins ordered by urgency and waiting time. Escalate to the doctor or open a prefilled SOAP visit.</p>
+                <p>Employee consultation requests and check-ins ordered by urgency and wait time.</p>
             </div>
             <div class="actions">
                 <a class="button secondary" href="<?= h(url('export_consults', ['status' => $consultFilter])) ?>"><?php ui_icon('download'); ?><span>Export CSV</span></a>
@@ -183,7 +25,7 @@
             </div>
         </div>
 
-        <!-- Tactile Swiss MedTech Triage KPI Strip (Obsidian + Champagne Gold + Porcelain) -->
+        <!-- Tactile Swiss MedTech Triage KPI Strip -->
         <div class="consult-kpi-strip" role="region" aria-label="Consultation queue summary">
             <a class="consult-kpi is-obsidian<?= $consultFilter === 'active' ? ' is-selected' : '' ?>" href="<?= h(url('consults', ['status' => 'active'])) ?>">
                 <span class="consult-kpi-kicker">Active queue</span>
@@ -193,7 +35,7 @@
             <a class="consult-kpi is-gold-card<?= $consultFilter === 'urgent' ? ' is-selected' : '' ?>" href="<?= h(url('consults', ['status' => 'urgent'])) ?>">
                 <span class="consult-kpi-kicker"><i class="consult-kpi-dot is-urgent"></i>Urgent</span>
                 <strong class="numeric"><?= (int)$consultCounts['urgent'] ?></strong>
-                <small>Red-flag check-ins</small>
+                <small>Red-flag requests</small>
             </a>
             <a class="consult-kpi<?= $consultFilter === 'escalated' ? ' is-selected' : '' ?>" href="<?= h(url('consults', ['status' => 'escalated'])) ?>">
                 <span class="consult-kpi-kicker"><i class="consult-kpi-dot is-doc"></i>Escalated</span>
@@ -232,6 +74,8 @@
                     <?php foreach ($consultQueue as $item):
                         $nParts = preg_split('/\s+/', trim((string)$item['full_name'])) ?: ['E'];
                         $empInit = strtoupper(substr($nParts[0], 0, 1) . (count($nParts) > 1 ? substr((string)end($nParts), 0, 1) : ''));
+                        $itemReason = consultation_reason_display($item);
+                        $hasResult = ($item['source_kind'] ?? '') !== 'general' && trim((string)$item['trigger_value']) !== '';
                     ?>
                         <a class="consult-thread-card<?= $item['priority'] === 'urgent' ? ' is-urgent-card' : '' ?>" href="<?= h(url('consult', ['id' => $item['id']])) ?>">
                             <span class="consult-thread-avatar" aria-hidden="true"><?= h($empInit) ?></span>
@@ -241,16 +85,18 @@
                                     <time><?= h(date_label($item['last_activity_at'])) ?></time>
                                 </div>
                                 <p class="consult-thread-finding">
-                                    <strong><?= h($item['trigger_metric']) ?></strong> ·
-                                    <span class="numeric"><?= h(trim($item['trigger_value'] . ' ' . $item['trigger_unit'])) ?></span>
-                                    <?php if ($item['trigger_range'] !== ''): ?>
-                                        <span class="consult-thread-ref">(Ref <?= h($item['trigger_range']) ?>)</span>
+                                    <strong><?= h($itemReason) ?></strong>
+                                    <?php if ($hasResult): ?>
+                                        · <?= h($item['trigger_metric']) ?> <span class="numeric"><?= h(trim($item['trigger_value'] . ' ' . $item['trigger_unit'])) ?></span>
                                     <?php endif; ?>
                                 </p>
                                 <div class="consult-thread-tags">
                                     <span class="consult-pill is-prio-<?= h($item['priority']) ?>"><?= h(CONSULT_PRIORITY_LABELS[$item['priority']] ?? $item['priority']) ?></span>
                                     <span class="consult-pill is-stat-<?= h($item['status']) ?>"><?= h(CONSULT_STATUS_LABELS[$item['status']] ?? $item['status']) ?></span>
                                     <span class="consult-thread-meta"><?= h($item['assigned_role'] === 'doctor' ? 'Doctor' : 'Nurse') ?><?php if ((int)$item['internal_note_count'] > 0): ?> · <?= (int)$item['internal_note_count'] ?> internal<?php endif; ?></span>
+                                    <?php if (($item['diagnosis_status'] ?? 'pending') !== 'pending' && !empty($item['diagnosis_text'])): ?>
+                                        <span class="consult-diag-chip"><?= h(CONSULT_DIAGNOSIS_STATUS_LABELS[$item['diagnosis_status']] ?? 'Diagnosed') ?></span>
+                                    <?php endif; ?>
                                     <?php if ($item['red_flag_triggered']): ?><span class="consult-rf-chip">Red-flag</span><?php endif; ?>
                                 </div>
                             </div>
@@ -262,7 +108,7 @@
                 <div class="consult-empty-box">
                     <span class="consult-empty-orb" aria-hidden="true"><?php ui_icon('message'); ?></span>
                     <h3>Queue is clear</h3>
-                    <p>No employee consultations match this filter right now. New online check-ins will appear here ordered by urgency and wait time.</p>
+                    <p>No employee consultations match this filter right now. New consultation requests will appear here ordered by urgency and wait time.</p>
                 </div>
             <?php endif; ?>
         </section>
@@ -270,32 +116,63 @@
         <div class="page-heading">
             <div>
                 <h1>My consultations</h1>
-                <p>Chat asynchronously with the DepEd RO I Clinic nurse or doctor about your flagged findings.</p>
+                <p>Send a health concern, follow-up, or result question to the DepEd RO I Clinic and read replies here.</p>
             </div>
-            <div class="actions"><?php button('health', 'Back to My health'); ?></div>
+            <div class="actions">
+                <a class="button primary" href="<?= h(url('consult_new')) ?>">Request consultation</a>
+            </div>
         </div>
+
+        <?php if (!empty($sentConsult)):
+            $sentStat = consultation_employee_status($sentConsult);
+        ?>
+            <section class="consult-sent-banner" role="status">
+                <div class="consult-sent-copy">
+                    <span class="consult-sent-icon" aria-hidden="true"><?php ui_icon('check'); ?></span>
+                    <div>
+                        <strong>Consultation request sent to clinic</strong>
+                        <p>
+                            <?= h(consultation_reason_display($sentConsult)) ?> ·
+                            <span class="consult-pill <?= h($sentStat['cls']) ?>"><?= h($sentStat['label']) ?></span>
+                        </p>
+                    </div>
+                </div>
+                <a class="button primary" href="<?= h(url('consult', ['id' => $sentConsult['id']])) ?>">Open consultation →</a>
+            </section>
+        <?php endif; ?>
+
         <section class="card consult-inbox-shell">
             <?php if ($myConsultations): ?>
-                <div class="consult-inbox-list" role="region" aria-label="My clinic consultations">
+                <div class="consult-inbox-list" role="region" aria-label="My consultations">
                     <?php foreach ($myConsultations as $item):
-                        $needsReply = $item['status'] !== 'resolved'
-                            && ($item['status'] === 'waiting_employee' || in_array($item['last_public_sender'] ?? '', ['nurse', 'doctor'], true));
+                        $empStat = consultation_employee_status($item);
+                        $needsReply = $empStat['key'] === 'replied';
+                        $itemReason = consultation_reason_display($item);
+                        $hasLinkedRes = ($item['source_kind'] ?? '') !== 'general' && trim((string)$item['trigger_value']) !== '';
+                        $sentDateStr = date_label(substr((string)$item['created_at'], 0, 10));
+                        $actDateStr = date_label(substr((string)$item['last_activity_at'], 0, 10));
                     ?>
                         <a class="consult-thread-card<?= $needsReply ? ' is-needs-reply' : '' ?>" href="<?= h(url('consult', ['id' => $item['id']])) ?>">
                             <span class="consult-thread-avatar is-clinic-av" aria-hidden="true"><?php ui_icon('message'); ?></span>
                             <div class="consult-thread-main">
                                 <div class="consult-thread-top">
-                                    <strong><?= h($item['trigger_metric']) ?> · <span class="numeric"><?= h(trim($item['trigger_value'] . ' ' . $item['trigger_unit'])) ?></span></strong>
-                                    <time><?= h(date_label($item['last_activity_at'])) ?></time>
+                                    <strong><?= h($itemReason) ?></strong>
+                                    <time>Sent <?= h($sentDateStr) ?></time>
                                 </div>
+                                <?php if ($hasLinkedRes): ?>
+                                    <p class="consult-thread-finding">
+                                        <?= h($item['trigger_metric']) ?> · <span class="numeric"><?= h(trim($item['trigger_value'] . ' ' . $item['trigger_unit'])) ?></span>
+                                        <?php if (!empty($item['trigger_measured_at'])): ?>
+                                            <span class="consult-thread-ref">· <?= h(display_date($item['trigger_measured_at'])) ?></span>
+                                        <?php endif; ?>
+                                    </p>
+                                <?php endif; ?>
                                 <p class="consult-thread-preview">
-                                    <?= h($item['last_public_preview'] ? mb_strimwidth((string)$item['last_public_preview'], 0, 110, '…') : 'Check-in submitted — awaiting clinic review') ?>
+                                    <?= h($item['last_public_preview'] ? mb_strimwidth((string)$item['last_public_preview'], 0, 118, '…') : 'Request submitted — awaiting clinic review') ?>
                                 </p>
                                 <div class="consult-thread-tags">
-                                    <span class="consult-pill is-stat-<?= h($item['status']) ?>"><?= h(CONSULT_STATUS_LABELS[$item['status']] ?? $item['status']) ?></span>
-                                    <?php if ($needsReply): ?>
-                                        <span class="consult-reply-tag">Clinic replied</span>
-                                    <?php endif; ?>
+                                    <span class="consult-pill <?= h($empStat['cls']) ?>"><?= h($empStat['label']) ?></span>
+                                    <span class="consult-thread-meta">Latest activity <?= h($actDateStr) ?></span>
                                     <?php if ($item['followup_date']): ?>
                                         <span class="consult-thread-meta">Follow-up <?= h(display_date($item['followup_date'])) ?></span>
                                     <?php endif; ?>
@@ -309,9 +186,9 @@
             <?php else: ?>
                 <div class="consult-empty-box">
                     <span class="consult-empty-orb" aria-hidden="true"><?php ui_icon('message'); ?></span>
-                    <h3>No clinic consultations yet</h3>
-                    <p>When a clinic-approved laboratory result or vital sign is flagged on <strong>My health</strong>, tap <strong>Check in with clinic</strong> to start a private conversation with our nurse or doctor.</p>
-                    <a class="consult-empty-cta" href="<?= h(url('health')) ?>">Go to My health →</a>
+                    <h3>No consultations yet</h3>
+                    <p>Send a health concern or question to the clinic. You can read replies here.</p>
+                    <a class="consult-empty-cta" href="<?= h(url('consult_new')) ?>">Request consultation</a>
                 </div>
             <?php endif; ?>
         </section>
@@ -323,6 +200,11 @@
     $isDoctor = $clinic && $user['role'] === 'doctor';
     $isNurse = $clinic && $user['role'] === 'nurse';
     $canTriage = $clinic && !$consultSelfOwned;
+    $isGeneral = ($consult['source_kind'] ?? '') === 'general';
+    $consultReasonTitle = consultation_reason_display($consult);
+    $empStatusInfo = consultation_employee_status($consult);
+    $hh = is_array($consult['health_history'] ?? null) ? $consult['health_history'] : null;
+
     $trigCompLabel = match ($consult['trigger_comparison']) {
         'above_range' => "Above this lab's range",
         'below_range' => "Below this lab's range",
@@ -331,23 +213,35 @@
     };
     $trigCompCls = in_array($consult['trigger_comparison'], ['above_range', 'below_range'], true)
         ? 'is-abnormal' : ($consult['trigger_comparison'] === 'within_range' ? 'is-normal' : 'is-review');
+
+    // Preserve assessment inputs on validation retry
+    $assRetry = ($old['form'] ?? '') === 'consult_assessment' && (int)($old['id'] ?? 0) === (int)$consult['id'] ? ($old['data'] ?? []) : null;
+    $assTextVal = $assRetry !== null ? (string)($assRetry['clinical_assessment'] ?? '') : (string)($consult['clinical_assessment'] ?? '');
+    $assPlanVal = $assRetry !== null ? (string)($assRetry['clinical_plan'] ?? '') : (string)($consult['clinical_plan'] ?? '');
+    $assRxVal = $assRetry !== null ? (string)($assRetry['clinical_prescription'] ?? '') : (string)($consult['clinical_prescription'] ?? '');
+    $assFollowVal = $assRetry !== null ? (string)($assRetry['followup_date'] ?? '') : (string)($consult['followup_date'] ?? '');
+    $assDiagStatus = $assRetry !== null ? (string)($assRetry['diagnosis_status'] ?? 'pending') : (string)($consult['diagnosis_status'] ?? 'pending');
+    $assDiagCode = $assRetry !== null ? (string)($assRetry['diagnosis_code'] ?? '') : (string)($consult['diagnosis_code'] ?? '');
+    $assDiagText = $assRetry !== null ? (string)($assRetry['diagnosis_text'] ?? '') : (string)($consult['diagnosis_text'] ?? '');
     ?>
     <a class="text-link" href="<?= h(url('consults')) ?>">← <?= $clinic ? 'Clinic consultations' : 'My consultations' ?></a>
     <div class="page-heading">
         <div>
-            <h1>Consultation #<?= (int)$consult['id'] ?> · <?= h($consult['trigger_metric']) ?></h1>
-            <p><?= h($consult['full_name']) ?> · <?= h($consult['employee_no']) ?> · <?= h($consult['office']) ?></p>
+            <h1>Consultation #<?= (int)$consult['id'] ?> · <?= h($isGeneral ? $consultReasonTitle : $consult['trigger_metric']) ?></h1>
+            <p><?= h($consult['full_name']) ?> · <?= h($consult['employee_no']) ?> · <?= h($consult['office']) ?><?= !empty($consult['employee_email']) ? ' · ' . h($consult['employee_email']) : '' ?></p>
         </div>
         <div class="actions">
-            <span class="consult-pill is-prio-<?= h($consult['priority']) ?>"><?= h(CONSULT_PRIORITY_LABELS[$consult['priority']] ?? $consult['priority']) ?></span>
-            <span class="consult-pill is-stat-<?= h($consult['status']) ?>"><?= h(CONSULT_STATUS_LABELS[$consult['status']] ?? $consult['status']) ?></span>
             <?php if ($clinic): ?>
+                <span class="consult-pill is-prio-<?= h($consult['priority']) ?>"><?= h(CONSULT_PRIORITY_LABELS[$consult['priority']] ?? $consult['priority']) ?></span>
+                <span class="consult-pill is-stat-<?= h($consult['status']) ?>"><?= h(CONSULT_STATUS_LABELS[$consult['status']] ?? $consult['status']) ?></span>
                 <?php button('chart', 'Employee chart', ['id' => $consult['employee_id']]); ?>
-            <?php endif; ?>
-            <?php if ($isDoctor && $canTriage && empty($consult['linked_visit_id']) && !$isResolved): ?>
-                <a class="button primary" href="<?= h(url('visit_new', ['employee' => $consult['employee_id'], 'consultation' => $consult['id']])) ?>">Open prefilled SOAP visit</a>
-            <?php elseif (!empty($consult['linked_visit_id']) && $clinic): ?>
-                <a class="button primary" href="<?= h(url('visit', ['id' => $consult['linked_visit_id']])) ?>">Open linked visit #<?= (int)$consult['linked_visit_id'] ?></a>
+                <?php if ($isDoctor && $canTriage && empty($consult['linked_visit_id']) && !$isResolved): ?>
+                    <a class="button primary" href="<?= h(url('visit_new', ['employee' => $consult['employee_id'], 'consultation' => $consult['id']])) ?>">Open prefilled SOAP visit</a>
+                <?php elseif (!empty($consult['linked_visit_id'])): ?>
+                    <a class="button primary" href="<?= h(url('visit', ['id' => $consult['linked_visit_id']])) ?>">Open linked visit #<?= (int)$consult['linked_visit_id'] ?></a>
+                <?php endif; ?>
+            <?php else: ?>
+                <span class="consult-pill <?= h($empStatusInfo['cls']) ?>"><?= h($empStatusInfo['label']) ?></span>
             <?php endif; ?>
         </div>
     </div>
@@ -356,7 +250,7 @@
         <div class="checkin-urgent-banner" role="alert">
             <div class="checkin-urgent-head">
                 <?php ui_icon('alert', 'checkin-urgent-ic'); ?>
-                <strong>Urgent red-flag symptom reported during check-in</strong>
+                <strong>Urgent warning sign reported</strong>
             </div>
             <p><?= h($urgentPolicy['instructions']) ?></p>
         </div>
@@ -370,46 +264,92 @@
     <?php endif; ?>
 
     <?php if ($consultSelfOwned): ?>
-        <p class="notice warn" role="status">This consultation belongs to your own employee record. Another clinic nurse or doctor must review, escalate, or record an official visit for it.</p>
+        <p class="notice warn" role="status">This consultation belongs to your own employee record. Another clinic nurse or doctor must review, assess, escalate, or record an official visit for it.</p>
     <?php endif; ?>
 
     <div class="consult-detail-grid">
-        <!-- LEFT COLUMN: Immutable Triggering Observation + Longitudinal History + Patient Check-In + Clinic APE Context -->
+        <!-- LEFT COLUMN: Request Summary + Linked Result (if any) + Relevant Health History + APE Context -->
         <aside class="stack consult-context-col">
+            <!-- Employee Request Intake Summary -->
             <section class="card panel">
-                <span class="checkin-kicker">Triggering observation (preserved snapshot)</span>
-                <div class="checkin-val-row">
-                    <strong class="numeric"><?= h($consult['trigger_value']) ?></strong>
-                    <span><?= h($consult['trigger_unit']) ?></span>
-                </div>
-                <div class="checkin-badges">
-                    <span class="finding-badge <?= h($trigCompCls) ?>"><?= h($trigCompLabel) ?></span>
-                    <?php if ($consult['trigger_printed_flag'] !== ''): ?>
-                        <span class="finding-printed-flag">Lab flag: <?= h($consult['trigger_printed_flag']) ?></span>
-                    <?php endif; ?>
-                </div>
+                <span class="checkin-kicker">Consultation request · <?= h(date_label(substr((string)$consult['created_at'], 0, 10))) ?></span>
                 <dl class="checkin-meta-list">
-                    <div><dt>Measurement</dt><dd><?= h($consult['trigger_metric']) ?></dd></div>
-                    <div><dt>Recorded range</dt><dd><?= h($consult['trigger_range'] ?: 'Not printed') ?></dd></div>
-                    <div><dt>Measured date</dt><dd><?= h($consult['trigger_measured_at'] ? display_date($consult['trigger_measured_at']) : 'Date missing') ?></dd></div>
-                    <div><dt>Rule version</dt><dd><code><?= h($consult['trigger_rule_version'] ?: '—') ?></code></dd></div>
+                    <div><dt>Reason</dt><dd><strong><?= h($consultReasonTitle) ?></strong></dd></div>
+                    <?php if (!empty($consult['onset_window']) && isset(CONSULT_ONSET_OPTIONS[$consult['onset_window']])): ?>
+                        <div><dt>Started</dt><dd><?= h(CONSULT_ONSET_OPTIONS[$consult['onset_window']]) ?></dd></div>
+                    <?php endif; ?>
+                    <?php if (!empty($consult['reported_diagnosis'])): ?>
+                        <div>
+                            <dt>Prior condition <span class="emp-reported-tag">Employee-reported</span></dt>
+                            <dd><?= h($consult['reported_diagnosis']) ?></dd>
+                        </div>
+                    <?php endif; ?>
+                    <?php if ($consult['symptoms_state'] !== 'unanswered' || !$isGeneral): ?>
+                        <div>
+                            <dt>Symptoms</dt>
+                            <dd><?= h(match ($consult['symptoms_state']) {
+                                'none' => 'Denied listed symptoms (None of these)',
+                                'reported' => implode(', ', $consult['symptoms']),
+                                default => 'Unanswered',
+                            }) ?></dd>
+                        </div>
+                    <?php endif; ?>
+                    <?php if ($consult['mood_state'] !== 'unanswered'): ?>
+                        <div>
+                            <dt>Past 1–2 wks mood/stress</dt>
+                            <dd><?= h(match ($consult['mood_state']) {
+                                'none' => 'None of these',
+                                'reported' => implode(', ', $consult['moods']),
+                                default => 'Unanswered',
+                            }) ?></dd>
+                        </div>
+                    <?php endif; ?>
+                    <?php if ($consult['sleep_hours'] !== ''): ?>
+                        <div><dt>Sleep pattern</dt><dd><?= h(CHECKIN_SLEEP_OPTIONS[$consult['sleep_hours']] ?? $consult['sleep_hours']) ?></dd></div>
+                    <?php endif; ?>
+                    <?php if ($consult['med_adherence'] !== ''): ?>
+                        <div><dt>Maintenance meds</dt><dd><?= h(CHECKIN_MED_OPTIONS[$consult['med_adherence']] ?? $consult['med_adherence']) ?></dd></div>
+                    <?php endif; ?>
                     <?php if ($consult['followup_date']): ?>
                         <div><dt>Clinic follow-up</dt><dd><strong><?= h(display_date($consult['followup_date'])) ?></strong></dd></div>
                     <?php endif; ?>
                 </dl>
-                <?php if ($consult['source_kind'] === 'lab_result' && !empty($consult['source_record_id'])): ?>
-                    <a class="text-link" href="<?= h(url('report', ['id' => $consult['source_record_id']])) ?>">Open source lab report #<?= (int)$consult['source_record_id'] ?></a>
-                <?php elseif ($clinic && in_array($consult['source_kind'], ['visit_bp', 'visit_bmi'], true) && !empty($consult['source_record_id'])): ?>
-                    <a class="text-link" href="<?= h(url('visit', ['id' => $consult['source_record_id']])) ?>">Open source clinic visit #<?= (int)$consult['source_record_id'] ?></a>
-                <?php endif; ?>
             </section>
 
-            <!-- Dated Prior & Newer Readings (clearly separated from triggering snapshot) -->
+            <!-- Linked Result / Immutable Triggering Observation (when attached) -->
+            <?php if (!$isGeneral): ?>
+                <section class="card panel">
+                    <span class="checkin-kicker">Linked result (preserved snapshot)</span>
+                    <div class="checkin-val-row">
+                        <strong class="numeric"><?= h($consult['trigger_value']) ?></strong>
+                        <span><?= h($consult['trigger_unit']) ?></span>
+                    </div>
+                    <div class="checkin-badges">
+                        <span class="finding-badge <?= h($trigCompCls) ?>"><?= h($trigCompLabel) ?></span>
+                        <?php if ($consult['trigger_printed_flag'] !== ''): ?>
+                            <span class="finding-printed-flag">Lab flag: <?= h($consult['trigger_printed_flag']) ?></span>
+                        <?php endif; ?>
+                    </div>
+                    <dl class="checkin-meta-list">
+                        <div><dt>Measurement</dt><dd><?= h($consult['trigger_metric']) ?></dd></div>
+                        <div><dt>Recorded range</dt><dd><?= h($consult['trigger_range'] ?: 'Not printed') ?></dd></div>
+                        <div><dt>Measured date</dt><dd><?= h($consult['trigger_measured_at'] ? display_date($consult['trigger_measured_at']) : 'Date missing') ?></dd></div>
+                        <div><dt>Rule version</dt><dd><code><?= h($consult['trigger_rule_version'] ?: '—') ?></code></dd></div>
+                    </dl>
+                    <?php if ($consult['source_kind'] === 'lab_result' && !empty($consult['source_record_id'])): ?>
+                        <a class="text-link" href="<?= h(url('report', ['id' => $consult['source_record_id']])) ?>">Open source lab report #<?= (int)$consult['source_record_id'] ?></a>
+                    <?php elseif ($clinic && in_array($consult['source_kind'], ['visit_bp', 'visit_bmi'], true) && !empty($consult['source_record_id'])): ?>
+                        <a class="text-link" href="<?= h(url('visit', ['id' => $consult['source_record_id']])) ?>">Open source clinic visit #<?= (int)$consult['source_record_id'] ?></a>
+                    <?php endif; ?>
+                </section>
+            <?php endif; ?>
+
+            <!-- Dated Prior & Newer Readings -->
             <?php if ($consultContext['newer'] || $consultContext['prior']): ?>
                 <section class="card panel">
                     <span class="checkin-kicker">Historical &amp; newer measurements (clinician-verified)</span>
                     <?php if ($consultContext['newer']): ?>
-                        <h3 class="consult-subhead">Newer readings after check-in</h3>
+                        <h3 class="consult-subhead">Newer readings after request</h3>
                         <ul class="consult-hist-list">
                             <?php foreach ($consultContext['newer'] as $nw): ?>
                                 <li>
@@ -433,41 +373,120 @@
                 </section>
             <?php endif; ?>
 
-            <!-- Patient-Reported Check-In Answers (explicitly labeled as patient-reported) -->
-            <section class="card panel">
-                <span class="checkin-kicker">Patient-reported check-in (<?= h(date_label($consult['created_at'])) ?>)</span>
-                <dl class="checkin-meta-list">
-                    <div>
-                        <dt>Symptoms</dt>
-                        <dd><?= h(match ($consult['symptoms_state']) {
-                            'none' => 'Denied listed symptoms (None of these)',
-                            'reported' => implode(', ', $consult['symptoms']),
-                            default => 'Unanswered',
-                        }) ?></dd>
+            <!-- Consultation-Specific Relevant Health History (Employee-reported) -->
+            <?php if ($hh):
+                $fmtGroup = static function (?array $g): string {
+                    if (!$g || ($g['state'] ?? 'unanswered') === 'unanswered') return 'Not reported';
+                    if ($g['state'] === 'none') return 'None';
+                    $parts = is_array($g['labels'] ?? null) ? $g['labels'] : [];
+                    if (!empty($g['other'])) $parts[] = 'Other: ' . $g['other'];
+                    return $parts ? implode(', ', $parts) : 'None';
+                };
+                $alInfo = $hh['allergies'] ?? null;
+                $alDisplay = 'Not reported';
+                if ($alInfo && ($alInfo['state'] ?? '') === 'none') {
+                    $alDisplay = 'None';
+                } elseif ($alInfo && ($alInfo['state'] ?? '') === 'reported') {
+                    $alParts = [];
+                    if (!empty($alInfo['medicine'])) $alParts[] = 'Medicine: ' . $alInfo['medicine'];
+                    if (!empty($alInfo['food'])) $alParts[] = 'Food: ' . $alInfo['food'];
+                    if (!empty($alInfo['other'])) $alParts[] = 'Other: ' . $alInfo['other'];
+                    $alDisplay = $alParts ? implode(' · ', $alParts) : 'Reported';
+                }
+                $medInfo = $hh['medications'] ?? [];
+                $surgInfo = $hh['past_surgery'] ?? [];
+                $hospInfo = $hh['hospitalization_12m'] ?? [];
+                $smkInfo = $hh['smoking'] ?? [];
+                $alcInfo = $hh['alcohol'] ?? [];
+                $vs = $hh['vitals_snapshot'] ?? [];
+                $scrItems = $hh['screening']['items'] ?? [];
+                $reproTxt = trim((string)($hh['screening']['reproductive_note'] ?? ''));
+            ?>
+                <section class="card panel">
+                    <div class="creq-sec-head">
+                        <span class="checkin-kicker">Relevant health history</span>
+                        <span class="emp-reported-tag">Employee-reported</span>
                     </div>
-                    <div>
-                        <dt>Past 1–2 wks mood/stress</dt>
-                        <dd><?= h(match ($consult['mood_state']) {
-                            'none' => 'None of these',
-                            'reported' => implode(', ', $consult['moods']),
-                            default => 'Unanswered',
-                        }) ?></dd>
-                    </div>
-                    <div>
-                        <dt>Sleep pattern</dt>
-                        <dd><?= h(CHECKIN_SLEEP_OPTIONS[$consult['sleep_hours']] ?? 'Unanswered') ?></dd>
-                    </div>
-                    <div>
-                        <dt>Maintenance meds</dt>
-                        <dd><?= h(CHECKIN_MED_OPTIONS[$consult['med_adherence']] ?? 'Unanswered') ?></dd>
-                    </div>
-                </dl>
-            </section>
+                    <?php if (!empty($hh['source_label'])): ?>
+                        <small class="creq-ape-src">Profile reference: <?= h($hh['source_label']) ?><?= !empty($hh['source_date']) ? ' (' . h(display_date($hh['source_date'])) . ')' : '' ?></small>
+                    <?php endif; ?>
+                    <dl class="checkin-meta-list">
+                        <div><dt>Current conditions</dt><dd><?= h($fmtGroup($hh['current_conditions'] ?? null)) ?></dd></div>
+                        <div><dt>Family illness history</dt><dd><?= h($fmtGroup($hh['family_history'] ?? null)) ?></dd></div>
+                        <div><dt>Allergies</dt><dd><?= h($alDisplay) ?></dd></div>
+                        <div>
+                            <dt>Current medications</dt>
+                            <dd>
+                                <?php if (($medInfo['taking'] ?? '') === 'yes' && !empty($medInfo['items'])): ?>
+                                    <?php foreach ($medInfo['items'] as $mi): ?>
+                                        <span class="creq-med-line"><?= h(trim($mi['name'] . ($mi['dose_unit'] !== '' ? ' · ' . $mi['dose_unit'] : '') . ($mi['frequency'] !== '' ? ' (' . $mi['frequency'] . ')' : ''))) ?></span>
+                                    <?php endforeach; ?>
+                                <?php elseif (($medInfo['taking'] ?? '') === 'no'): ?>
+                                    None
+                                <?php else: ?>
+                                    Not reported
+                                <?php endif; ?>
+                            </dd>
+                        </div>
+                        <div>
+                            <dt>Past surgery</dt>
+                            <dd><?= h(($surgInfo['answer'] ?? '') === 'yes' ? trim(($surgInfo['procedure'] ?: 'Yes') . (!empty($surgInfo['year']) ? ' (' . $surgInfo['year'] . ')' : '')) : (($surgInfo['answer'] ?? '') === 'no' ? 'No' : 'Not reported')) ?></dd>
+                        </div>
+                        <div>
+                            <dt>Hospitalized (12 mos)</dt>
+                            <dd><?= h(($hospInfo['answer'] ?? '') === 'yes' ? trim(($hospInfo['reason'] ?: 'Yes') . (!empty($hospInfo['date']) ? ' · ' . display_date($hospInfo['date']) : '')) : (($hospInfo['answer'] ?? '') === 'no' ? 'No' : 'Not reported')) ?></dd>
+                        </div>
+                        <?php if (!empty($smkInfo['status'])):
+                            $smkTxt = HH_SMOKING_OPTIONS[$smkInfo['status']] ?? $smkInfo['status'];
+                            $smkExtra = [];
+                            if (!empty($smkInfo['start_age'])) $smkExtra[] = 'started age ' . $smkInfo['start_age'];
+                            if (!empty($smkInfo['per_day'])) $smkExtra[] = $smkInfo['per_day'] . '/day';
+                            if (!empty($smkInfo['quit_age'])) $smkExtra[] = 'quit age ' . $smkInfo['quit_age'];
+                            if ($smkExtra) $smkTxt .= ' (' . implode(', ', $smkExtra) . ')';
+                        ?>
+                            <div><dt>Smoking</dt><dd><?= h($smkTxt) ?></dd></div>
+                        <?php endif; ?>
+                        <?php if (!empty($alcInfo['status'])):
+                            $alcTxt = HH_ALCOHOL_OPTIONS[$alcInfo['status']] ?? $alcInfo['status'];
+                            if (in_array($alcInfo['status'], ['occasional', 'regular'], true)) {
+                                $bList = is_array($alcInfo['beverages'] ?? null) ? $alcInfo['beverages'] : [];
+                                if (!empty($alcInfo['other'])) $bList[] = 'Other: ' . $alcInfo['other'];
+                                $aExtra = [];
+                                if ($bList) $aExtra[] = implode(', ', $bList);
+                                if (!empty($alcInfo['frequency']) && isset(HH_ALCOHOL_FREQUENCIES[$alcInfo['frequency']])) $aExtra[] = HH_ALCOHOL_FREQUENCIES[$alcInfo['frequency']];
+                                if ($aExtra) $alcTxt .= ' — ' . implode(' · ', $aExtra);
+                            }
+                        ?>
+                            <div><dt>Alcohol</dt><dd><?= h($alcTxt) ?></dd></div>
+                        <?php endif; ?>
+                        <?php if (!empty($vs['bp_display']) || !empty($vs['bmi']) || !empty($vs['blood_type'])):
+                            $vBits = [];
+                            if (!empty($vs['bp_display'])) $vBits[] = 'BP ' . $vs['bp_display'];
+                            if (!empty($vs['pulse'])) $vBits[] = 'Pulse ' . $vs['pulse'];
+                            if (!empty($vs['bmi'])) $vBits[] = 'BMI ' . $vs['bmi'];
+                            if (!empty($vs['blood_type'])) $vBits[] = 'Blood ' . $vs['blood_type'];
+                        ?>
+                            <div><dt>Profile vitals</dt><dd><?= h(implode(' · ', $vBits)) ?></dd></div>
+                        <?php endif; ?>
+                    </dl>
+                    <?php if ($scrItems || $reproTxt !== ''): ?>
+                        <div class="creq-priv-summary">
+                            <span class="consult-internal-tag">Private screening &amp; reproductive history</span>
+                            <?php foreach ($scrItems as $si): ?>
+                                <p><strong><?= h($si['label']) ?>:</strong> Done<?= !empty($si['date']) ? ' (' . h(display_date($si['date'])) . ')' : '' ?><?= !empty($si['finding']) ? ' — ' . h($si['finding']) : '' ?></p>
+                            <?php endforeach; ?>
+                            <?php if ($reproTxt !== ''): ?>
+                                <p><strong>Reproductive note:</strong> <?= h($reproTxt) ?></p>
+                            <?php endif; ?>
+                        </div>
+                    <?php endif; ?>
+                </section>
+            <?php endif; ?>
 
-            <!-- Clinic-Only APE Clinical Context -->
+            <!-- Clinic-Only Standing APE Profile Context -->
             <?php if ($clinic && $consultApe): ?>
                 <section class="card panel">
-                    <span class="checkin-kicker">Relevant APE profile context (<?= (int)$consultApe['ape_year'] ?>)</span>
+                    <span class="checkin-kicker">Standing APE profile (<?= (int)$consultApe['ape_year'] ?>)</span>
                     <dl class="checkin-meta-list">
                         <div><dt>Sex / Birth date</dt><dd><?= h(($consult['sex'] ?: '—') . ' · ' . date_label($consult['birth_date'])) ?></dd></div>
                         <div><dt>Allergies</dt><dd><?= h($consultApe['allergies'] ?: 'None recorded') ?></dd></div>
@@ -478,7 +497,7 @@
             <?php endif; ?>
         </aside>
 
-        <!-- RIGHT COLUMN: Coach-Style Conversational Thread + Floating Pill Composer + Clinical Controls -->
+        <!-- RIGHT COLUMN: Conversational Thread + Clinic Assessment & Diagnosis + Workflow Controls -->
         <section class="stack consult-thread-col">
             <?php
             $cParts = preg_split('/\s+/', trim((string)$consult['full_name'])) ?: ['E'];
@@ -492,35 +511,35 @@
                 : [
                     ['Repeat after resting', 'Please monitor your reading and repeat it after resting.'],
                     ['In-person recheck', 'Please drop by the DepEd RO I Clinic for an in-person recheck.'],
-                    ['Ask sleep & meals', 'Could you share your recent sleep and meal schedule?'],
+                    ['Hydration & rest', 'Please rest, stay hydrated, and let us know if your symptoms worsen.'],
                 ];
             ?>
             <section class="card consult-chat-card" data-chat-composer-scope>
-                <!-- Editorial "Coach"-style Chat Header -->
                 <header class="consult-chat-head">
                     <div class="consult-chat-head-copy">
                         <span class="consult-chat-kicker">DepEd RO I Clinic · <?= h($consult['assigned_role'] === 'doctor' ? 'Clinic Doctor' : 'Clinic Nurse') ?></span>
-                        <h2 class="consult-chat-title"><?= h($consult['trigger_metric']) ?></h2>
+                        <h2 class="consult-chat-title"><?= h($isGeneral ? $consultReasonTitle : $consult['trigger_metric']) ?></h2>
                         <p class="consult-chat-sub">
-                            <?= h(trim($consult['trigger_value'] . ' ' . $consult['trigger_unit'])) ?>
-                            <?= $consult['trigger_range'] !== '' ? ' · Ref ' . h($consult['trigger_range']) : '' ?>
+                            <?php if (!$isGeneral): ?>
+                                <?= h(trim($consult['trigger_value'] . ' ' . $consult['trigger_unit'])) ?>
+                                <?= $consult['trigger_range'] !== '' ? ' · Ref ' . h($consult['trigger_range']) : '' ?>
+                            <?php else: ?>
+                                <?= h($empStatusInfo['label']) ?>
+                            <?php endif; ?>
                         </p>
                     </div>
                     <span class="consult-chat-avatar" aria-hidden="true"><?= h($clinic ? $cInitials : 'RO1') ?></span>
                 </header>
 
-                <!-- Centered Date Stamp Divider -->
                 <div class="consult-day-divider">
                     <span>STARTED · <?= h(strtoupper(date('d M Y · H:i', strtotime((string)$consult['created_at'])))) ?></span>
                 </div>
 
-                <!-- Conversational Speech Bubble Stream (Incoming left white / Outgoing right obsidian) -->
                 <div class="consult-chat-stream" aria-label="Consultation conversation thread">
                     <?php if ($consult['messages']): ?>
                         <?php foreach ($consult['messages'] as $msg):
                             $isInternal = (bool)$msg['is_internal_note'];
                             $isPatient = $msg['sender_role'] === 'personnel';
-                            // Outgoing = messages from the viewer's own side (right-aligned obsidian bubble)
                             $isOutgoing = !$isInternal && (($clinic && !$isPatient) || (!$clinic && $isPatient));
                             $roleBadge = $isPatient ? 'Employee' : ($msg['sender_role'] === 'doctor' ? 'Clinic Doctor' : 'Clinic Nurse');
                         ?>
@@ -551,14 +570,13 @@
                             <article class="consult-bubble is-in">
                                 <header class="consult-bubble-meta">
                                     <strong>DepEd RO I Clinic</strong>
-                                    <span>Check-in received</span>
+                                    <span>Request received</span>
                                 </header>
-                                <p><?= $clinic ? 'Employee check-in details are ready for review. Send your clinical response below.' : 'Your check-in has been received by the DepEd RO I Clinic. A nurse or doctor will reply asynchronously.' ?></p>
+                                <p><?= $clinic ? 'Employee consultation details are ready for review. Save your private assessment below or send guidance to the employee.' : 'Your consultation request has been received by the DepEd RO I Clinic. A nurse or doctor will reply here.' ?></p>
                             </article>
                         </div>
                     <?php endif; ?>
 
-                    <!-- In-Stream Highlighted Champagne-Gold Action Card (Doctor SOAP visit OR Scheduled Follow-Up) -->
                     <?php if ($isDoctor && $canTriage && empty($consult['linked_visit_id']) && !$isResolved): ?>
                         <div class="consult-action-card">
                             <div class="consult-action-copy">
@@ -577,9 +595,15 @@
                     <?php endif; ?>
                 </div>
 
-                <!-- Quick-Reply Suggestion Chips + Floating Pill Reply Composer (Image 2 signature!) -->
+                <!-- Separate Public Reply / Send Guidance to Employee Composer -->
                 <?php if (!$isResolved && (!$clinic || $canTriage)): ?>
-                    <div class="consult-composer-dock">
+                    <div class="consult-composer-dock" id="send-guidance">
+                        <?php if ($clinic): ?>
+                            <div class="consult-guidance-label">
+                                <strong>Send guidance to employee</strong>
+                                <small>Visible in the employee's conversation thread</small>
+                            </div>
+                        <?php endif; ?>
                         <div class="consult-quick-chips" role="group" aria-label="Quick reply suggestions">
                             <?php foreach ($quickReplies as [$qrLabel, $qrText]): ?>
                                 <button type="button" class="consult-qchip" data-quick-reply="<?= h($qrText) ?>"><?= h($qrLabel) ?></button>
@@ -592,15 +616,15 @@
                                 'consult_op' => $clinic ? 'clinic_reply' : 'employee_reply',
                             ]) ?>
                             <div class="consult-pill-composer">
-                                <label class="sr-only" for="consult-reply-input">Reply message</label>
+                                <label class="sr-only" for="consult-reply-input"><?= $clinic ? 'Guidance message to employee' : 'Reply message' ?></label>
                                 <textarea id="consult-reply-input"
                                           name="body"
-                                          rows="1"
+                                          rows="2"
                                           maxlength="2000"
                                           required
                                           data-chat-input
-                                          placeholder="<?= $clinic ? 'Reply to ' . h($consult['full_name']) . '…' : 'Message the clinic nurse or doctor…' ?>"></textarea>
-                                <button type="submit" class="consult-send-circle" aria-label="Send message" title="Send message">→</button>
+                                          placeholder="<?= $clinic ? 'Write guidance for ' . h($consult['full_name']) . '…' : 'Message the clinic nurse or doctor…' ?>"></textarea>
+                                <button type="submit" class="consult-send-circle" aria-label="<?= $clinic ? 'Send guidance to employee' : 'Send message' ?>" title="<?= $clinic ? 'Send guidance to employee' : 'Send message' ?>">→</button>
                             </div>
                             <?php if ($clinic): ?>
                                 <div class="consult-composer-opts">
@@ -609,8 +633,8 @@
                                         <input type="date" name="followup_date" value="<?= h($consult['followup_date'] ?? '') ?>">
                                     </label>
                                     <label class="consult-opt-check">
-                                        <input type="checkbox" name="next_status" value="waiting_employee">
-                                        <span>Wait for employee reply</span>
+                                        <input type="checkbox" name="next_status" value="waiting_employee" checked>
+                                        <span>Mark as Clinic replied (awaiting employee)</span>
                                     </label>
                                 </div>
                             <?php endif; ?>
@@ -619,65 +643,169 @@
                 <?php endif; ?>
             </section>
 
-            <?php if (!$isResolved && $canTriage): ?>
-                    <!-- Nurse Escalation with Private Internal Note -->
-                    <?php if ($isNurse && in_array($consult['status'], ['open', 'waiting_employee'], true)): ?>
-                        <section class="card panel consult-escalate-card">
-                            <h3>Escalate privately to clinic doctor</h3>
-                            <p class="consult-helper">Internal triage notes are strictly private to clinic staff and are never visible to the employee.</p>
-                            <form method="post" class="stack" data-once-form>
-                                <?= form_action('consult_action', ['consultation_id' => $consult['id'], 'consult_op' => 'escalate_doctor']) ?>
-                                <label>Private nurse triage note for the doctor (required)
-                                    <textarea name="internal_note" maxlength="2000" rows="3" required placeholder="Summarize nurse triage observations, relevant history, and why doctor review is needed."></textarea>
-                                </label>
-                                <div class="field-grid">
-                                    <label>Priority
-                                        <select name="priority">
-                                            <option value="elevated" <?= $consult['priority'] === 'elevated' ? 'selected' : '' ?>>Elevated</option>
-                                            <option value="urgent" <?= $consult['priority'] === 'urgent' ? 'selected' : '' ?>>Urgent</option>
-                                            <option value="routine" <?= $consult['priority'] === 'routine' ? 'selected' : '' ?>>Routine</option>
-                                        </select>
-                                    </label>
-                                    <label>Optional brief update visible to employee
-                                        <input type="text" name="public_note" maxlength="400" placeholder="Optional short status update visible to employee">
-                                    </label>
-                                </div>
-                                <button type="submit" class="button secondary">Escalate to doctor</button>
-                            </form>
-                        </section>
-                    <?php endif; ?>
+            <!-- CLINIC-ONLY PRIVATE ASSESSMENT & DIAGNOSIS SECTION (Strictly hidden from employees & ICT) -->
+            <?php if ($clinic && $canTriage): ?>
+                <section class="card panel consult-assess-card" aria-label="Assessment and diagnosis">
+                    <div class="creq-sec-head">
+                        <div>
+                            <span class="checkin-kicker">Assessment and diagnosis</span>
+                            <h3>Clinical notes &amp; clinician diagnosis</h3>
+                        </div>
+                        <span class="consult-internal-tag">Private to authorized clinic staff</span>
+                    </div>
+                    <p class="consult-helper">
+                        Saved privately for clinic documentation — never shown to the employee automatically. Use <strong>Send guidance to employee</strong> above when ready to share advice.
+                        <?php if (!empty($consult['assessed_at'])): ?>
+                            <br>Last saved <?= h(date('d M Y · H:i', strtotime((string)$consult['assessed_at']))) ?><?= !empty($consult['assessed_by_name']) ? ' by ' . h($consult['assessed_by_name']) : '' ?>.
+                        <?php endif; ?>
+                    </p>
 
-                    <!-- Private Clinic Internal Note Form (Nurse & Doctor) -->
-                    <details class="card panel review-note-drawer">
-                        <summary>Add private internal clinic note (not visible to employee)</summary>
-                        <form method="post" class="stack section-top" data-once-form>
-                            <?= form_action('consult_action', ['consultation_id' => $consult['id'], 'consult_op' => 'internal_note']) ?>
-                            <label>Internal note
-                                <textarea name="body" maxlength="2000" rows="2" required placeholder="Clinical coordination note visible only to nurses and doctors."></textarea>
+                    <?php if ($isResolved): ?>
+                        <dl class="checkin-meta-list">
+                            <div><dt>Clinical assessment</dt><dd><?= nl2br(h((string)($consult['clinical_assessment'] ?: 'None recorded'))) ?></dd></div>
+                            <div><dt>Diagnosis</dt><dd><?= h(!empty($consult['diagnosis_text']) ? ($consult['diagnosis_text'] . ' (' . (CONSULT_DIAGNOSIS_STATUS_LABELS[$consult['diagnosis_status']] ?? $consult['diagnosis_status']) . ')') : 'Diagnosis pending') ?></dd></div>
+                            <div><dt>Clinical plan / advice</dt><dd><?= nl2br(h((string)($consult['clinical_plan'] ?: 'None recorded'))) ?></dd></div>
+                            <?php if (!empty($consult['clinical_prescription'])): ?>
+                                <div><dt>Prescribed medicines</dt><dd><?= nl2br(h($consult['clinical_prescription'])) ?></dd></div>
+                            <?php endif; ?>
+                        </dl>
+                    <?php else: ?>
+                        <form method="post" class="stack" data-once-form data-clinic-assess-form>
+                            <?= form_action('consult_action', ['consultation_id' => $consult['id'], 'consult_op' => 'save_assessment']) ?>
+
+                            <label>Clinical assessment
+                                <textarea name="clinical_assessment" rows="3" maxlength="3000"
+                                          placeholder="Document clinical impression, physical/lab synthesis, and triage reasoning (private to clinic staff)."><?= h($assTextVal) ?></textarea>
                             </label>
-                            <button type="submit" class="button secondary">Save internal note</button>
-                        </form>
-                    </details>
 
-                    <!-- Doctor-Only Resolution & Prefilled SOAP Visit Trigger -->
-                    <?php if ($isDoctor): ?>
-                        <section class="card panel consult-doctor-card">
-                            <h3>Doctor disposition</h3>
-                            <p class="consult-helper">Open a prefilled SOAP visit to record an official clinic examination (updates the chart, activity history, and F023/F010 printouts), or resolve without a visit.</p>
-                            <div class="actions">
-                                <?php if (empty($consult['linked_visit_id'])): ?>
-                                    <a class="button primary" href="<?= h(url('visit_new', ['employee' => $consult['employee_id'], 'consultation' => $consult['id']])) ?>">Open prefilled SOAP visit</a>
-                                <?php endif; ?>
-                            </div>
-                            <form method="post" class="stack section-top" data-once-form>
-                                <?= form_action('consult_action', ['consultation_id' => $consult['id'], 'consult_op' => 'resolve']) ?>
-                                <label>Optional closing summary visible to employee
-                                    <textarea name="closing_note" maxlength="2000" rows="2" placeholder="Optional final advice before closing this thread."></textarea>
+                            <?php if ($isDoctor): ?>
+                                <fieldset class="creq-hh-group" data-diagnosis-scope>
+                                    <legend>Clinician diagnosis <span class="opt-tag">(Doctor role · can save assessment while Pending)</span></legend>
+                                    <div class="creq-pill-row" role="radiogroup" aria-label="Diagnosis status">
+                                        <?php foreach (CONSULT_DIAGNOSIS_STATUS_LABELS as $dKey => $dLabel): ?>
+                                            <label class="creq-pill-opt<?= $assDiagStatus === $dKey ? ' is-selected' : '' ?>">
+                                                <input type="radio" name="diagnosis_status" value="<?= h($dKey) ?>"
+                                                       <?= $assDiagStatus === $dKey ? 'checked' : '' ?>
+                                                       data-diag-status-radio>
+                                                <span><?= h($dLabel) ?></span>
+                                            </label>
+                                        <?php endforeach; ?>
+                                    </div>
+                                    <div class="creq-other-wrap stack" data-diag-entry-wrap <?= $assDiagStatus === 'pending' ? 'hidden' : '' ?>>
+                                        <?php if (CLINIC_APPROVED_DIAGNOSES): ?>
+                                            <label>Approved diagnosis list
+                                                <select name="diagnosis_code" data-diag-select>
+                                                    <option value="">Choose a diagnosis…</option>
+                                                    <?php foreach (CLINIC_APPROVED_DIAGNOSES as $dcKey => $dcLbl): ?>
+                                                        <option value="<?= h($dcKey) ?>" <?= $assDiagCode === $dcKey ? 'selected' : '' ?>><?= h($dcLbl) ?></option>
+                                                    <?php endforeach; ?>
+                                                    <option value="other" <?= $assDiagCode === 'other' ? 'selected' : '' ?>>Other (specify)</option>
+                                                </select>
+                                            </label>
+                                        <?php else: ?>
+                                            <small class="creq-hint">No clinic-approved diagnosis catalog is configured yet — enter clinician diagnosis directly below.</small>
+                                        <?php endif; ?>
+                                        <label for="clinic-diagnosis-text">Clinician-entered diagnosis <span class="req-star" aria-hidden="true">*</span></label>
+                                        <input id="clinic-diagnosis-text" type="text" name="diagnosis_text" maxlength="500"
+                                               value="<?= h($assDiagText) ?>"
+                                               placeholder="e.g., Essential hypertension, Stage 1; Upper respiratory tract infection"
+                                               data-clear-when-hidden>
+                                    </div>
+                                </fieldset>
+                            <?php else: ?>
+                                <div class="creq-role-lock">
+                                    <strong>Diagnosis:</strong>
+                                    <span><?= h(!empty($consult['diagnosis_text']) ? $consult['diagnosis_text'] . ' (' . (CONSULT_DIAGNOSIS_STATUS_LABELS[$consult['diagnosis_status']] ?? '') . ')' : 'Diagnosis pending') ?></span>
+                                    <small>Entering a medical diagnosis and prescribing medicines are restricted to the Clinic Doctor. You can save nursing assessment and plan while diagnosis stays pending.</small>
+                                </div>
+                            <?php endif; ?>
+
+                            <label>Plan or clinical advice
+                                <textarea name="clinical_plan" rows="3" maxlength="3000" data-assess-plan
+                                          placeholder="Follow-up labs, home monitoring, lifestyle counseling, or referral plan."><?= h($assPlanVal) ?></textarea>
+                            </label>
+
+                            <?php if ($isDoctor): ?>
+                                <label>Prescribed medicines <span class="opt-tag">(Doctor only · optional)</span>
+                                    <textarea name="clinical_prescription" rows="2" maxlength="1000"
+                                              placeholder="Medication name, strength, dosage instructions (or record officially in the linked SOAP visit)."><?= h($assRxVal) ?></textarea>
                                 </label>
-                                <button type="submit" class="button secondary">Resolve consultation</button>
-                            </form>
-                        </section>
+                            <?php endif; ?>
+
+                            <div class="field-grid">
+                                <label>Optional follow-up date
+                                    <input type="date" name="followup_date" value="<?= h($assFollowVal) ?>">
+                                </label>
+                            </div>
+
+                            <div class="actions">
+                                <button type="submit" class="button primary">Save assessment</button>
+                                <button type="button" class="button secondary" data-copy-plan-to-reply>Copy plan to guidance box</button>
+                            </div>
+                        </form>
                     <?php endif; ?>
+                </section>
+            <?php endif; ?>
+
+            <?php if (!$isResolved && $canTriage): ?>
+                <!-- Nurse Escalation with Private Internal Note -->
+                <?php if ($isNurse && in_array($consult['status'], ['open', 'waiting_employee'], true)): ?>
+                    <section class="card panel consult-escalate-card">
+                        <h3>Escalate privately to clinic doctor</h3>
+                        <p class="consult-helper">Internal triage notes are strictly private to clinic staff and are never visible to the employee.</p>
+                        <form method="post" class="stack" data-once-form>
+                            <?= form_action('consult_action', ['consultation_id' => $consult['id'], 'consult_op' => 'escalate_doctor']) ?>
+                            <label>Private nurse triage note for the doctor (required)
+                                <textarea name="internal_note" maxlength="2000" rows="3" required placeholder="Summarize nurse triage observations, relevant history, and why doctor review is needed."></textarea>
+                            </label>
+                            <div class="field-grid">
+                                <label>Priority
+                                    <select name="priority">
+                                        <option value="elevated" <?= $consult['priority'] === 'elevated' ? 'selected' : '' ?>>Elevated</option>
+                                        <option value="urgent" <?= $consult['priority'] === 'urgent' ? 'selected' : '' ?>>Urgent</option>
+                                        <option value="routine" <?= $consult['priority'] === 'routine' ? 'selected' : '' ?>>Routine</option>
+                                    </select>
+                                </label>
+                                <label>Optional brief update visible to employee
+                                    <input type="text" name="public_note" maxlength="400" placeholder="Optional short status update visible to employee">
+                                </label>
+                            </div>
+                            <button type="submit" class="button secondary">Escalate to doctor</button>
+                        </form>
+                    </section>
+                <?php endif; ?>
+
+                <!-- Private Clinic Internal Note Form (Nurse & Doctor) -->
+                <details class="card panel review-note-drawer">
+                    <summary>Add private internal clinic note (not visible to employee)</summary>
+                    <form method="post" class="stack section-top" data-once-form>
+                        <?= form_action('consult_action', ['consultation_id' => $consult['id'], 'consult_op' => 'internal_note']) ?>
+                        <label>Internal note
+                            <textarea name="body" maxlength="2000" rows="2" required placeholder="Clinical coordination note visible only to nurses and doctors."></textarea>
+                        </label>
+                        <button type="submit" class="button secondary">Save internal note</button>
+                    </form>
+                </details>
+
+                <!-- Doctor-Only Resolution & Prefilled SOAP Visit Trigger -->
+                <?php if ($isDoctor): ?>
+                    <section class="card panel consult-doctor-card">
+                        <h3>Doctor disposition</h3>
+                        <p class="consult-helper">Open a prefilled SOAP visit to record an official clinic examination (updates the chart, activity history, and F023/F010 printouts), or close without a visit.</p>
+                        <div class="actions">
+                            <?php if (empty($consult['linked_visit_id'])): ?>
+                                <a class="button primary" href="<?= h(url('visit_new', ['employee' => $consult['employee_id'], 'consultation' => $consult['id']])) ?>">Open prefilled SOAP visit</a>
+                            <?php endif; ?>
+                        </div>
+                        <form method="post" class="stack section-top" data-once-form>
+                            <?= form_action('consult_action', ['consultation_id' => $consult['id'], 'consult_op' => 'resolve']) ?>
+                            <label>Optional closing summary visible to employee
+                                <textarea name="closing_note" maxlength="2000" rows="2" placeholder="Optional final advice before closing this thread."></textarea>
+                            </label>
+                            <button type="submit" class="button secondary">Close consultation</button>
+                        </form>
+                    </section>
+                <?php endif; ?>
             <?php endif; ?>
         </section>
     </div>

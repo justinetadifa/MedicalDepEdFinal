@@ -11,7 +11,7 @@ const PAGE_TITLES = [
     'reports' => 'Clinical reports', 'report' => 'Report details',
     'review' => 'Review report', 'intake' => 'Upload report', 'employees' => 'Employees', 'chart' => 'Employee chart',
     'visits' => 'Clinic visits', 'visit_new' => 'Record clinic visit', 'visit' => 'Clinic visit', 'summary' => 'Clinic reports',
-    'consults' => 'Consultations', 'consult' => 'Consultation details', 'checkin' => 'Clinic check-in',
+    'consults' => 'Consultations', 'consult' => 'Consultation details', 'consult_new' => 'Request consultation', 'checkin' => 'Request consultation',
     'accounts' => 'User directory', 'security' => 'Account & security', 'avatar' => 'Profile photo',
 ];
 

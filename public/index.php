@@ -86,7 +86,7 @@ if ($action !== '') {
 
 // Server-side page allowlist per active workspace: ICT staff view has zero clinical access.
 if ($workspaceMode === 'employee') {
-    $available = ['welcome', 'health', 'history', 'diagnostics', 'profile', 'reports', 'report', 'intake', 'source', 'avatar', 'print_result', 'consults', 'consult', 'checkin', 'security'];
+    $available = ['welcome', 'health', 'history', 'diagnostics', 'profile', 'reports', 'report', 'intake', 'source', 'avatar', 'print_result', 'consults', 'consult', 'consult_new', 'checkin', 'security'];
 } elseif ($user['role'] === 'ict') {
     $available = ['welcome', 'accounts', 'security', 'avatar'];
 } else {
@@ -301,7 +301,7 @@ if ($page === 'report' && $report) {
     }
     $openConsultByFinding = $ownId !== null ? employee_open_consultations_by_finding($db, $ownId) : [];
 }
-if ($page === 'checkin') {
+if ($page === 'checkin' || $page === 'consult_new') {
     $employee = employee_by_id($db, (int)$ownId);
     if (!$employee) {
         problem(404, 'The account needs to be linked to an employee record.');
@@ -309,21 +309,30 @@ if ($page === 'checkin') {
     $sourceKind = query('kind');
     $sourceRecordId = max(0, (int)query('source_id'));
     $sourceItemKey = query('item');
-    $finding = find_traceable_finding($db, $employee, $sourceKind, $sourceRecordId, $sourceItemKey);
-    if (!$finding || !$finding['check_in_eligible']) {
-        problem(404, 'That clinical finding is unavailable for check-in or does not belong to your record.');
+    $finding = null;
+    $preselectedReason = '';
+    $preselectedResultKey = '';
+    if ($page === 'checkin' || ($sourceKind !== '' && $sourceRecordId > 0)) {
+        $finding = find_traceable_finding($db, $employee, $sourceKind, $sourceRecordId, $sourceItemKey);
+        if (!$finding) {
+            problem(404, 'That clinical finding is unavailable for consultation or does not belong to your record.');
+        }
+        $existingConsult = existing_open_consultation_for_finding($db, (int)$employee['id'], $sourceKind, $sourceRecordId, $sourceItemKey);
+        if ($existingConsult) {
+            flash('You already have an active consultation for this finding. Continue your conversation here.');
+            redirect('consult', ['id' => $existingConsult['id']]);
+        }
+        $preselectedReason = 'discuss_result';
+        $preselectedResultKey = $finding['source_kind'] . ':' . $finding['source_record_id'] . ':' . $finding['source_item_key'];
     }
-    $existingConsult = existing_open_consultation_for_finding($db, (int)$employee['id'], $sourceKind, $sourceRecordId, $sourceItemKey);
-    if ($existingConsult) {
-        flash('You already have an active consultation for this finding. Continue your conversation here.');
-        redirect('consult', ['id' => $existingConsult['id']]);
-    }
-    $checkinSymptoms = checkin_symptoms_for_finding($finding);
+    $reviewableResults = employee_reviewable_results($db, $employee);
+    $apeHistoryPrefill = prefill_health_history_from_ape($db, $employee);
+    $checkinSymptoms = checkin_symptoms_for_finding($finding ?? ['metric_key' => 'general']);
     $urgentPolicy = checkin_urgent_policy();
-    // Fresh idempotency key per check-in form render (preserved on validation retry so double-submits deduplicate).
-    $checkinIdemKey = ($old['form'] ?? '') === 'checkin' && !empty($old['data']['idempotency_key'])
+    // Fresh idempotency key per request form render (preserved on validation retry so double-submits deduplicate).
+    $consultIdemKey = in_array($old['form'] ?? '', ['consult_new', 'checkin'], true) && !empty($old['data']['idempotency_key'])
         ? (string)$old['data']['idempotency_key']
-        : 'chk_' . bin2hex(random_bytes(16));
+        : 'creq_' . bin2hex(random_bytes(16));
 }
 if ($page === 'consults') {
     if ($clinic) {
@@ -333,6 +342,14 @@ if ($page === 'consults') {
         $consultCounts = clinic_consultation_counts($db, $user);
     } else {
         $myConsultations = employee_consultations($db, (int)$ownId);
+        $sentConsultId = max(0, (int)query('sent'));
+        $sentConsult = null;
+        if ($sentConsultId > 0) {
+            $cand = consultation_by_id($db, $sentConsultId, false);
+            if ($cand && (int)$cand['employee_id'] === (int)$ownId) {
+                $sentConsult = $cand;
+            }
+        }
     }
 }
 if ($page === 'consult') {
@@ -622,10 +639,11 @@ if ($page === 'export_consults' && $clinic) {
             $item['employee_no'],
             $item['full_name'],
             $item['office'],
-            $item['trigger_metric'],
+            consultation_reason_display($item),
+            $item['source_kind'] !== 'general' ? $item['trigger_metric'] : '—',
             trim($item['trigger_value'] . ' ' . $item['trigger_unit']),
             $item['trigger_range'],
-            $item['trigger_measured_at'] ?: 'Missing',
+            $item['trigger_measured_at'] ?: '—',
             CONSULT_PRIORITY_LABELS[$item['priority']] ?? $item['priority'],
             !empty($item['red_flag_triggered']) ? 'Yes' : 'No',
             CONSULT_STATUS_LABELS[$item['status']] ?? $item['status'],
@@ -634,7 +652,7 @@ if ($page === 'export_consults' && $clinic) {
         ];
     }
     deliver_csv("deped_ro1_consultations_{$cFilter}.csv", [
-        'Case', 'Employee ID', 'Employee', 'Office', 'Finding', 'Value', 'Reference Range',
+        'Case', 'Employee ID', 'Employee', 'Office', 'Reason', 'Linked Result', 'Value', 'Reference Range',
         'Measured Date', 'Priority', 'Red-Flag', 'Status', 'Assigned', 'Last Activity',
     ], $csvRows);
 }

@@ -353,6 +353,251 @@ try {
     ok($lockedCooldown > 0 && $blockedEvenIfRight === null,
         'Password login enforces temporary cooldown lockout after 5 consecutive failed attempts');
 
+    // === 11. UPGRADED CONSULTS: GENERAL REQUEST, RESULT PICKER, OTHER/NONE, APE PREFILL, CLINIC ASSESSMENT & RBAC ===
+    // 11A. APE Profile Auto-fill & non-destructive separation from standing record
+    $maraApeBefore = row($db, 'SELECT * FROM ape_profiles WHERE employee_id = 1 ORDER BY ape_year DESC LIMIT 1');
+    $apePrefill = prefill_health_history_from_ape($db, $mara);
+    ok($apePrefill['has_ape'] === true && $apePrefill['source_label'] !== ''
+        && isset($apePrefill['vitals']['bp_display'], $apePrefill['vitals']['blood_type']),
+        'APE prefill loads standing profile source label and baseline vitals snapshot');
+
+    // 11B. General consultation request WITHOUT a flagged finding + full health history
+    $genRes = create_consultation_request($db, $mara, $maraAcc, [
+        'reason_code' => 'symptoms',
+        'reason_other' => 'Should be cleared because reason is not Other',
+        'onset_window' => '1_7_days',
+        'employee_note' => 'Intermittent headache and mild dizziness during afternoon desk work.',
+        'reported_diagnosis' => 'Migraine without aura (outside neurologist 2024)',
+        'symptoms' => ['headache'],
+        'hh_conditions' => ['hypertension', 'other'],
+        'hh_conditions_other' => 'Migraine',
+        'hh_family' => ['diabetes'],
+        'hh_allergies' => ['medicine', 'food'],
+        'hh_allergy_medicine' => 'Ibuprofen',
+        'hh_allergy_food' => 'Shrimp',
+        'hh_meds_taking' => 'yes',
+        'hh_med_name' => ['Losartan', 'Sumatriptan'],
+        'hh_med_dose' => ['50 mg', '50 mg'],
+        'hh_med_freq' => ['Once daily', 'As needed'],
+        'hh_past_surgery' => 'yes',
+        'hh_surgery_procedure' => 'Appendectomy',
+        'hh_surgery_year' => '2018',
+        'hh_hosp_12m' => 'no',
+        'hh_hosp_reason' => 'Should be discarded because hosp=no',
+        'hh_smoking_status' => 'former',
+        'hh_smoke_start_age' => '21',
+        'hh_smoke_per_day' => '4',
+        'hh_smoke_quit_age' => '28',
+        'hh_alcohol_status' => 'occasional',
+        'hh_alcohol_beverages' => ['wine', 'other'],
+        'hh_alcohol_other' => 'Basi',
+        'hh_alcohol_freq' => '1_2_monthly',
+        'hh_scr_status' => ['pap_smear' => 'done', 'breast_exam' => 'not_done'],
+        'hh_scr_date' => ['pap_smear' => '2026-04-12', 'breast_exam' => '2026-01-01'],
+        'hh_scr_finding' => ['pap_smear' => 'Normal cytology', 'breast_exam' => 'Should be ignored'],
+        'hh_reproductive_note' => 'LMP Nov 14, 2026',
+        'idempotency_key' => 'idem_mara_general_001',
+    ], null);
+    $genId = $genRes['id'];
+    $genClinic = consultation_by_id($db, $genId, true);
+    $genEmp = consultation_by_id($db, $genId, false);
+    $maraApeAfter = row($db, 'SELECT * FROM ape_profiles WHERE employee_id = 1 ORDER BY ape_year DESC LIMIT 1');
+    $genHh = $genClinic['health_history'] ?? [];
+    ok($genRes['created'] === true
+        && $genClinic['source_kind'] === 'general'
+        && $genClinic['reason_code'] === 'symptoms'
+        && ($genClinic['reason_other'] === null || $genClinic['reason_other'] === '')
+        && $genClinic['onset_window'] === '1_7_days'
+        && $genClinic['reported_diagnosis'] === 'Migraine without aura (outside neurologist 2024)'
+        && ($genHh['current_conditions']['other'] ?? '') === 'Migraine'
+        && ($genHh['allergies']['medicine'] ?? '') === 'Ibuprofen'
+        && ($genHh['allergies']['food'] ?? '') === 'Shrimp'
+        && count($genHh['medications']['items'] ?? []) === 2
+        && ($genHh['hospitalization_12m']['reason'] ?? '') === ''
+        && ($genHh['smoking']['quit_age'] ?? '') === '28'
+        && ($genHh['alcohol']['other'] ?? '') === 'Basi'
+        && count($genHh['screening']['items'] ?? []) === 1
+        && consultation_employee_status($genEmp)['label'] === 'Awaiting clinic review'
+        && $maraApeBefore === $maraApeAfter,
+        'General consultation without finding saves full health history, clears deselected fields, maps Awaiting clinic review, and leaves standing APE untouched');
+
+    // Replay general request with same idempotency_key returns existing record cleanly
+    $genReplay = create_consultation_request($db, $mara, $maraAcc, [
+        'reason_code' => 'symptoms',
+        'employee_note' => 'Replay test',
+        'idempotency_key' => 'idem_mara_general_001',
+    ], null);
+    ok($genReplay['id'] === $genId && $genReplay['created'] === false,
+        'General consultation idempotency key prevents duplicate requests on double-submit');
+
+    // 11C. Discuss-a-result request from employee_reviewable_results() + cross-employee ownership guard
+    $maraReviewable = employee_reviewable_results($db, $mara);
+    $pickedResult = $maraReviewable[0] ?? null;
+    ok($pickedResult !== null && !empty($pickedResult['choice_key']),
+        'Employee reviewable results picker returns clinic-reviewed results for the signed-in employee');
+    $resConsult = create_consultation_request($db, $mara, $maraAcc, [
+        'reason_code' => 'discuss_result',
+        'linked_result_key' => $pickedResult['choice_key'],
+        'employee_note' => 'Would like to discuss this fasting glucose value.',
+        'idempotency_key' => 'idem_mara_result_pick_001',
+    ], null);
+    $resLoaded = consultation_by_id($db, $resConsult['id'], true);
+    ok($resConsult['created'] === true && $resLoaded['reason_code'] === 'discuss_result'
+        && $resLoaded['source_kind'] === $pickedResult['source_kind']
+        && (int)$resLoaded['source_record_id'] === (int)$pickedResult['source_record_id'],
+        'Discuss-a-result picker attaches employee\'s own clinic-reviewed result');
+
+    // Cross-employee result attachment MUST fail!
+    $crossPickedRejected = false;
+    try {
+        create_consultation_request($db, $nico, $nicoAcc, [
+            'reason_code' => 'discuss_result',
+            'linked_result_key' => $pickedResult['choice_key'], // Mara's result!
+            'employee_note' => 'Attempting to attach another employee\'s result.',
+            'idempotency_key' => 'idem_nico_cross_001',
+        ], null);
+    } catch (ConsultationValidationException $e) {
+        $crossPickedRejected = isset($e->fieldErrors['linked_result_key']);
+    }
+    ok($crossPickedRejected, 'Cross-employee result key in Discuss-a-result picker is rejected on the server');
+
+    // 11D. Server-side validation of Other required, None exclusivity, and clearing deselected inputs
+    $otherMissingErr = $noneConflictErr = $allergyDetailErr = false;
+    try {
+        create_consultation_request($db, $nico, $nicoAcc, [
+            'reason_code' => 'other', 'reason_other' => '', 'employee_note' => 'Need help.',
+            'idempotency_key' => 'idem_val_other_1',
+        ], null);
+    } catch (ConsultationValidationException $e) {
+        $otherMissingErr = isset($e->fieldErrors['reason_other']);
+    }
+    try {
+        create_consultation_request($db, $nico, $nicoAcc, [
+            'reason_code' => 'ape', 'employee_note' => 'APE inquiry.',
+            'hh_conditions' => ['hypertension'], 'hh_conditions_none' => '1',
+            'idempotency_key' => 'idem_val_none_1',
+        ], null);
+    } catch (ConsultationValidationException $e) {
+        $noneConflictErr = isset($e->fieldErrors['hh_conditions']);
+    }
+    try {
+        create_consultation_request($db, $nico, $nicoAcc, [
+            'reason_code' => 'medication', 'employee_note' => 'Question about meds.',
+            'hh_allergies' => ['medicine'], 'hh_allergy_medicine' => '',
+            'idempotency_key' => 'idem_val_alg_1',
+        ], null);
+    } catch (ConsultationValidationException $e) {
+        $allergyDetailErr = isset($e->fieldErrors['hh_allergy_medicine']);
+    }
+    ok($otherMissingErr && $noneConflictErr && $allergyDetailErr,
+        'Server enforces required Other text, exclusive None checkboxes, and required allergy trigger details');
+
+    // Deselected Other / Alcohol=none / Smoking=never cleanly clear stray text
+    $cleanRes = create_consultation_request($db, $nico, $nicoAcc, [
+        'reason_code' => 'other',
+        'reason_other' => 'Medical clearance inquiry',
+        'employee_note' => 'Asking about requirements for sports event clearance.',
+        'hh_conditions_none' => '1',
+        'hh_conditions_other' => 'Stale condition text',
+        'hh_smoking_status' => 'never',
+        'hh_smoke_start_age' => '19',
+        'hh_alcohol_status' => 'none',
+        'hh_alcohol_beverages' => ['beer', 'other'],
+        'hh_alcohol_other' => 'Stale drink',
+        'hh_alcohol_freq' => 'weekly',
+        'idempotency_key' => 'idem_nico_clean_001',
+    ], null);
+    $cleanLoaded = consultation_by_id($db, $cleanRes['id'], true);
+    $cleanHh = $cleanLoaded['health_history'] ?? [];
+    ok($cleanLoaded['reason_other'] === 'Medical clearance inquiry'
+        && ($cleanHh['current_conditions']['state'] ?? '') === 'none'
+        && ($cleanHh['current_conditions']['other'] ?? '') === ''
+        && ($cleanHh['smoking']['start_age'] ?? '') === ''
+        && empty($cleanHh['alcohol']['beverages'])
+        && ($cleanHh['alcohol']['other'] ?? '') === ''
+        && ($cleanHh['alcohol']['frequency'] ?? '') === '',
+        'Deselected Other/smoking/alcohol inputs are stripped server-side while valid Other reason is saved');
+
+    // 11E. Clinic Assessment & Diagnosis: Nurse pending-only vs Doctor diagnosis/prescription + Strict Employee Privacy
+    // Nurse saves private clinical assessment & plan while diagnosis stays pending
+    perform_consultation_action($db, $genId, $nurseAcc, 'save_assessment', [
+        'clinical_assessment' => 'PRIVATE_ASSESS_991: Nurse triage reviewed afternoon headache & migraine history.',
+        'clinical_plan' => 'Monitor BP at clinic and escalate if visual aura develops.',
+        'followup_date' => '2026-12-10',
+    ], true);
+    $afterNurseAss = consultation_by_id($db, $genId, true);
+    ok($afterNurseAss['diagnosis_status'] === 'pending'
+        && str_contains((string)$afterNurseAss['clinical_assessment'], 'PRIVATE_ASSESS_991')
+        && $afterNurseAss['followup_date'] === '2026-12-10',
+        'Nurse can save private clinical assessment and plan while diagnosis stays pending');
+
+    // Nurse blocked from entering medical diagnosis or prescription; ICT blocked completely
+    $nurseDiagBlocked = $nurseRxBlocked = $ictAssessBlocked = false;
+    try {
+        perform_consultation_action($db, $genId, $nurseAcc, 'save_assessment', [
+            'clinical_assessment' => 'Attempt diag', 'diagnosis_status' => 'working', 'diagnosis_text' => 'Migraine',
+        ], true);
+    } catch (RuntimeException $e) {
+        $nurseDiagBlocked = str_starts_with($e->getMessage(), '403:');
+    }
+    try {
+        perform_consultation_action($db, $genId, $nurseAcc, 'save_assessment', [
+            'clinical_assessment' => 'Attempt rx', 'clinical_prescription' => 'Paracetamol 500mg',
+        ], true);
+    } catch (RuntimeException $e) {
+        $nurseRxBlocked = str_starts_with($e->getMessage(), '403:');
+    }
+    try {
+        perform_consultation_action($db, $genId, $ictAcc, 'save_assessment', [
+            'clinical_assessment' => 'ICT attempt',
+        ], true);
+    } catch (RuntimeException $e) {
+        $ictAssessBlocked = str_starts_with($e->getMessage(), '403:');
+    }
+    ok($nurseDiagBlocked && $nurseRxBlocked && $ictAssessBlocked,
+        'Server RBAC blocks Nurse from entering diagnosis/prescriptions and blocks ICT from all clinic assessments');
+
+    // Doctor enters clinician diagnosis + prescription + plan privately, then sends separate public guidance
+    perform_consultation_action($db, $genId, $doctorAcc, 'save_assessment', [
+        'clinical_assessment' => 'PRIVATE_DOC_ASSESS_882: Tension-type headache superimposed on known migraine.',
+        'diagnosis_status' => 'working',
+        'diagnosis_text' => 'PRIVATE_DIAG_882: Tension-type headache / Migraine without aura',
+        'clinical_plan' => 'Hydration, ergonomics review, BP check in clinic.',
+        'clinical_prescription' => 'PRIVATE_RX_882: Paracetamol 500 mg PO q6h PRN headache',
+        'followup_date' => '2026-12-12',
+    ], true);
+    $docViewGen = consultation_by_id($db, $genId, true);
+    $empViewGen = consultation_by_id($db, $genId, false);
+    $empListGen = employee_consultations($db, 1);
+    $empJsonBlob = json_encode($empViewGen) . json_encode($empListGen);
+    ok($docViewGen['diagnosis_status'] === 'working'
+        && str_contains((string)$docViewGen['diagnosis_text'], 'PRIVATE_DIAG_882')
+        && str_contains((string)$docViewGen['clinical_prescription'], 'PRIVATE_RX_882')
+        && $empViewGen['clinical_assessment'] === null
+        && $empViewGen['diagnosis_text'] === ''
+        && $empViewGen['clinical_plan'] === null
+        && $empViewGen['clinical_prescription'] === ''
+        && !str_contains($empJsonBlob, 'PRIVATE_DOC_ASSESS_882')
+        && !str_contains($empJsonBlob, 'PRIVATE_DIAG_882')
+        && !str_contains($empJsonBlob, 'PRIVATE_RX_882'),
+        'Doctor saves clinician diagnosis & prescription privately; employee view & list strictly strip all private clinical notes');
+
+    // Separate clinic guidance action replies to employee -> status maps to "Clinic replied", Doctor resolve -> "Closed"
+    perform_consultation_action($db, $genId, $doctorAcc, 'clinic_reply', [
+        'body' => 'Please stay hydrated, rest your eyes every 20 minutes, and visit the clinic for a quick BP check on Dec 12.',
+        'next_status' => 'waiting_employee',
+    ], true);
+    $empAfterReply = consultation_by_id($db, $genId, false);
+    ok(consultation_employee_status($empAfterReply)['label'] === 'Clinic replied',
+        'Separate clinic guidance action transitions employee-facing status to Clinic replied');
+
+    perform_consultation_action($db, $genId, $doctorAcc, 'resolve', [
+        'closing_note' => 'Resolved following in-person follow-up.',
+    ], true);
+    $empAfterClose = consultation_by_id($db, $genId, false);
+    ok(consultation_employee_status($empAfterClose)['label'] === 'Closed',
+        'Doctor closing consultation transitions employee-facing status to Closed');
+
     echo "\n=== INTEGRATION SUITE SUMMARY ===\n";
     echo "Passed: {$passed} | Failed: {$failed}\n";
     exit($failed === 0 ? 0 : 1);

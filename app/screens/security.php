@@ -5,25 +5,27 @@
  */
 $hasPassword = !empty($user['password_hash']);
 $mustChangePw = !empty($user['must_change_password']);
-$promptPassword = $mustChangePw || query('prompt') === 'password';
+$promptPassword = query('prompt') === 'password';
 $linkedEmp = !empty($user['employee_id']) ? employee_by_id($db, (int)$user['employee_id']) : null;
 $empClassInfo = $linkedEmp ? parse_employment_status((string)($linkedEmp['employment_status'] ?? '')) : null;
 $currentAvatarUrl = account_avatar_url($user);
 ?>
 <a class="text-link" href="<?= h(url(home_page($user))) ?>">← Back to <?= $workspaceMode === 'employee' ? 'My health' : ($user['role'] === 'ict' ? 'User directory' : 'Clinic overview') ?></a>
 
-<div class="page-heading">
+<div class="page-heading sec-heading">
     <div>
         <h1>Account &amp; security</h1>
-        <p>Manage your profile picture, sign-in password, and assigned DepEd Regional Office I workspace access.</p>
+        <p>Profile photo, password, and DepEd RO I workspace access.</p>
     </div>
     <?php if ($linkedEmp && $workspaceMode === 'employee'): ?>
-        <?php button('history', 'Past medical history'); ?>
+        <div class="actions">
+            <a class="button secondary" href="<?= h(url('history')) ?>">Past medical history</a>
+        </div>
     <?php endif; ?>
 </div>
 
 <div class="sec-grid">
-    <!-- Left Summary Monolith (matte obsidian accent header + profile photo uploader + account metadata) -->
+    <!-- Left Column: Unified Account Profile, Photo Controls & Details -->
     <aside class="card sec-profile-card">
         <div class="sec-hero">
             <span class="sec-avatar<?= $currentAvatarUrl ? ' has-photo' : '' ?>" data-avatar-preview-box>
@@ -34,47 +36,42 @@ $currentAvatarUrl = account_avatar_url($user);
                     <span data-avatar-fallback><?= h(strtoupper($initial[0] ?? '?')) ?></span>
                 <?php endif; ?>
             </span>
-            <div>
+            <div class="sec-hero-copy">
                 <h2><?= h($user['display_name']) ?></h2>
                 <p><?= h($user['email']) ?></p>
+                <span class="sec-role-tag"><?= h(ROLE_LABELS[$user['role']] ?? $user['role']) ?></span>
             </div>
         </div>
 
-        <!-- Profile Picture Upload & Management -->
+        <!-- Compact Profile Photo Control -->
         <div class="sec-avatar-panel" data-avatar-scope>
-            <div class="sec-avatar-panel-head">
-                <div>
-                    <strong>Profile picture</strong>
-                    <small>Shown in your workspace header<?= $linkedEmp ? ', My health, and Past medical history' : ' and clinic consultations' ?>.</small>
-                </div>
-            </div>
             <form method="post" enctype="multipart/form-data" class="sec-avatar-form" data-once-form>
                 <?= form_action('upload_avatar') ?>
-                <label class="sec-avatar-picker">
-                    <?php ui_icon('camera'); ?>
-                    <span data-avatar-filename><?= $currentAvatarUrl ? 'Choose a new photo…' : 'Choose a profile photo…' ?></span>
-                    <input type="file" name="avatar_file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" required data-avatar-input>
-                </label>
-                <div class="sec-avatar-actions">
-                    <button type="submit" class="sec-avatar-save-btn">Save photo</button>
+                <div class="sec-avatar-row">
+                    <label class="sec-avatar-picker">
+                        <?php ui_icon('camera'); ?>
+                        <span data-avatar-filename><?= $currentAvatarUrl ? 'Change photo' : 'Upload photo' ?></span>
+                        <input type="file" name="avatar_file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" required data-avatar-input>
+                    </label>
+                    <button type="submit" class="sec-avatar-save-btn">Save</button>
+                </div>
+                <div class="sec-avatar-foot">
                     <small>JPG, PNG, or WebP · max 2 MB</small>
+                    <?php if ($currentAvatarUrl): ?>
+                        <button type="submit" form="sec-remove-avatar-form" class="sec-avatar-remove-btn">Remove photo</button>
+                    <?php endif; ?>
                 </div>
             </form>
             <?php if ($currentAvatarUrl): ?>
-                <form method="post" class="sec-avatar-remove-form" data-once-form>
+                <form id="sec-remove-avatar-form" method="post" class="sec-avatar-remove-form" data-once-form>
                     <?= form_action('remove_avatar') ?>
-                    <button type="submit" class="quiet sec-avatar-remove-btn">Remove current photo</button>
                 </form>
             <?php endif; ?>
         </div>
 
         <dl class="sec-meta-list">
             <div>
-                <dt>Assigned access</dt>
-                <dd><span class="sec-pill is-gold"><?= h(ROLE_LABELS[$user['role']] ?? $user['role']) ?></span></dd>
-            </div>
-            <div>
-                <dt>Linked employee record</dt>
+                <dt>Employee record</dt>
                 <dd>
                     <?php if ($linkedEmp): ?>
                         <strong><?= h($linkedEmp['employee_no']) ?></strong>
@@ -83,51 +80,53 @@ $currentAvatarUrl = account_avatar_url($user);
                             <span class="emp-class-pill is-<?= h($empClassInfo['key']) ?>"><?= h($empClassInfo['badge']) ?></span>
                         <?php endif; ?>
                     <?php else: ?>
-                        <span class="sec-muted">Not linked (ask ICT to link for My Health access)</span>
+                        <span class="sec-muted">Not linked</span>
                     <?php endif; ?>
                 </dd>
             </div>
             <div>
-                <dt>Password sign-in</dt>
+                <dt>Sign-in password</dt>
                 <dd>
                     <?php if ($mustChangePw): ?>
-                        <span class="status needs_review">General password · change recommended</span>
+                        <span class="sec-temp-note"><span class="default-pw-mark" aria-hidden="true">*</span> Temporary password</span>
+                    <?php elseif ($hasPassword): ?>
+                        <span class="sec-ok-note">Personal password set</span>
                     <?php else: ?>
-                        <?php checkpoint($hasPassword, 'Personal password active', '6-digit code only'); ?>
+                        <span class="sec-muted">6-digit email code only</span>
                     <?php endif; ?>
                 </dd>
             </div>
             <div>
-                <dt>Workspace switcher</dt>
-                <dd><?= can_switch_workspace($user) ? 'Available (Clinic / ICT ↔ My Health)' : ($user['role'] === 'personnel' ? 'Standard employee workspace' : 'Requires linked employee record') ?></dd>
+                <dt>Workspace access</dt>
+                <dd><?= can_switch_workspace($user) ? 'Dual access (Staff &amp; My Health)' : ($user['role'] === 'personnel' ? 'Employee health' : 'Staff workspace') ?></dd>
             </div>
         </dl>
     </aside>
 
-    <!-- Right Set / Change Password Card (direct target for "Change Password Now" disclaimer button) -->
+    <!-- Right Column: Clean Password Update Card -->
     <section class="card panel sec-pw-card<?= $promptPassword ? ' is-spotlight' : '' ?>" id="update-password" tabindex="-1">
-        <?php if ($mustChangePw): ?>
-            <div class="sec-pw-alert" role="status">
-                <span class="sec-pw-alert-icon" aria-hidden="true"><?php ui_icon('lock'); ?></span>
-                <div>
-                    <strong>Update your general ICT password</strong>
-                    <p>Your account was provisioned with a general DepEd password. Enter it as your current password below and replace it with a private personal password. Once saved, this reminder will disappear.</p>
-                </div>
-            </div>
-        <?php endif; ?>
-        <h2><?= $hasPassword ? 'Update password' : 'Set a sign-in password' ?></h2>
-        <p>
-            <?= $hasPassword
-                ? 'Confirm your current password, then choose a strong personal password. You can also sign in using a 6-digit email code anytime.'
-                : 'Your account currently signs in with a 6-digit one-time code. Set a personal password below so you can also sign in directly with your DepEd email.' ?>
-        </p>
+        <div class="sec-pw-head">
+            <h2><?= $hasPassword ? 'Update password' : 'Set a sign-in password' ?></h2>
+            <?php if ($mustChangePw): ?>
+                <p class="sec-pw-alert" role="status">
+                    <span class="default-pw-mark" aria-hidden="true">*</span>
+                    <span>Using a temporary ICT password — enter it below to replace it with your own.</span>
+                </p>
+            <?php else: ?>
+                <p class="sec-pw-sub">
+                    <?= $hasPassword
+                        ? 'Enter your current password, then choose a new one. You can still sign in with a 6-digit email code anytime.'
+                        : 'Set a personal password so you can sign in directly with your DepEd email or a 6-digit code.' ?>
+                </p>
+            <?php endif; ?>
+        </div>
 
         <form method="post" class="stack sec-pw-form" data-once-form>
             <?= form_action('change_password') ?>
 
             <?php if ($hasPassword): ?>
                 <label class="sec-pw-field">
-                    <span>Current <?= $mustChangePw ? 'general ' : '' ?>password</span>
+                    <span>Current <?= $mustChangePw ? 'temporary ' : '' ?>password</span>
                     <span class="sec-pw-wrap">
                         <input id="sec-current-pw" type="password" name="current_password" autocomplete="current-password" maxlength="128" required<?= $promptPassword ? ' autofocus' : '' ?>>
                         <button type="button" class="sec-pw-eye" data-pw-toggle="sec-current-pw" aria-label="Show current password" aria-pressed="false">
@@ -139,7 +138,7 @@ $currentAvatarUrl = account_avatar_url($user);
             <?php endif; ?>
 
             <label class="sec-pw-field">
-                <span>New personal password</span>
+                <span>New password</span>
                 <span class="sec-pw-wrap">
                     <input id="sec-new-pw" type="password" name="new_password" autocomplete="new-password" maxlength="128" minlength="8" required<?= (!$hasPassword && $promptPassword) ? ' autofocus' : '' ?>>
                     <button type="button" class="sec-pw-eye" data-pw-toggle="sec-new-pw" aria-label="Show new password" aria-pressed="false">
@@ -160,13 +159,9 @@ $currentAvatarUrl = account_avatar_url($user);
                 </span>
             </label>
 
-            <ul class="sec-rules">
-                <li>At least 8 characters long</li>
-                <li>At least 1 uppercase letter (A–Z)</li>
-                <li>At least 1 number (0–9)</li>
-            </ul>
+            <p class="sec-rules-line">Requirements: at least 8 characters, 1 uppercase letter, and 1 number.</p>
 
-            <div class="actions">
+            <div class="actions sec-pw-actions">
                 <button type="submit" class="button primary"><?= $hasPassword ? 'Update password' : 'Save password' ?></button>
             </div>
         </form>
