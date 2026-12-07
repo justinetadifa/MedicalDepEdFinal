@@ -2768,42 +2768,20 @@ body.hero-sheet-open .hero-backdrop {
   font-weight: 730;
 }
 
-/* General Password Disclaimer inside "You Are Now Logged In!" Modal */
-.welcome-success-card.has-pw-disclaimer {
-  width: min(100%, 442px);
-}
-.ws-pw-disclaimer {
-  width: 100%;
-  margin-top: 4px;
-  padding: 13px 15px;
-  border-radius: 16px;
-  background: #fffbeb;
-  border: 1.4px solid #f0c94f;
-  text-align: left;
-  display: grid;
-  gap: 5px;
+/* Subtle temporary-password note & action stack inside "You Are Now Logged In!" Modal */
+.ws-pw-note {
+  margin: 2px 0 2px;
+  font-size: .82rem;
+  font-style: italic;
+  line-height: 1.45;
+  color: #626774;
   animation: wsTextIn .42s cubic-bezier(.16, 1, .3, 1) .3s backwards;
 }
-.ws-pw-disc-head {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  color: #854d0e;
-  font-size: .8rem;
-  font-weight: 800;
-  letter-spacing: .03em;
-  text-transform: uppercase;
-}
-.ws-pw-disc-icon {
-  width: 15px;
-  height: 15px;
-  flex: none;
-}
-.ws-pw-disclaimer p {
-  margin: 0;
-  font-size: .82rem;
-  line-height: 1.48;
-  color: #5c3a0a;
+.ws-pw-mark {
+  font-style: normal;
+  font-weight: 700;
+  color: #b42318;
+  margin-right: 2px;
 }
 .ws-action-stack {
   width: 100%;
@@ -2816,13 +2794,12 @@ body.hero-sheet-open .hero-backdrop {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
   text-decoration: none;
   background: #1f2227;
-  color: #f2dc64;
+  color: #ffffff;
 }
 .ws-change-now-btn:hover {
-  background: #0f1115;
+  background: #111317;
   color: #ffffff;
 }
 .ws-later-btn {

@@ -121,7 +121,8 @@ if ($shell) {
 <html lang="en">
 <head>
     <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="<?= ($shell && $workspaceMode === 'employee' && $page === 'health') ? '#1842a8' : '#e6e3db' ?>">
     <title><?= h($title) ?> · Employee Health</title>
     <!-- Browser tab favicon (zoomed & sharpened from browserLogo.png); UI/print headers use assets/medical-logo.png -->
     <link rel="icon" type="image/png" sizes="256x256" href="<?= h(asset_url('assets/browser-icon.png')) ?>">
@@ -137,7 +138,7 @@ if ($shell) {
     <script src="<?= h(asset_url('assets/app.js')) ?>" defer></script>
 </head>
 <?php $heroStage = $welcomeSplash || (!$shell && in_array($page, ['login', 'verify'], true)); ?>
-<body class="<?= $shell ? trim('workspace' . ($workspaceMode === 'employee' ? ' workspace-employee' : '')) : ($heroStage ? 'auth-page hero-landing' : 'auth-page') ?>">
+<body class="<?= $shell ? trim('workspace' . ($workspaceMode === 'employee' ? ' workspace-employee' : '') . ($workspaceMode === 'employee' && $page === 'health' ? ' emp-mobile-hero-page' : '')) : ($heroStage ? 'auth-page hero-landing' : 'auth-page') ?>">
 <?php if ($shell): ?>
     <a class="skip-link" href="#main-content">Skip to content</a>
     <!-- Unified top pill navigation shell inspired by the modern dashboard layout, branded in DepEd Blue & Gold -->
@@ -251,26 +252,26 @@ if ($shell) {
     ?>
     <div class="mobile-sheet-backdrop" data-mobile-sheet-backdrop hidden></div>
     <?php if ($workspaceMode === 'employee'): ?>
-        <nav class="mobile-dock" aria-label="Mobile employee navigation">
-            <a class="mdock-item<?= $page === 'health' ? ' is-active' : '' ?>" href="<?= h(url('health')) ?>" <?= $page === 'health' ? 'aria-current="page"' : '' ?>>
+        <nav class="mobile-dock is-emp-pill" aria-label="Mobile employee navigation">
+            <a class="mdock-item<?= $page === 'health' ? ' is-active' : '' ?>" href="<?= h(url('health')) ?>" aria-label="Home" title="Home" <?= $page === 'health' ? 'aria-current="page"' : '' ?>>
                 <?php ui_icon('health', 'mdock-icon'); ?>
-                <span>Home</span>
+                <span class="mdock-lbl">Home</span>
             </a>
-            <a class="mdock-item<?= in_array($page, ['diagnostics', 'reports', 'report'], true) ? ' is-active' : '' ?>" href="<?= h(url('diagnostics', ['cat' => 'laboratory', 'view' => 'results'])) ?>" <?= in_array($page, ['diagnostics', 'reports', 'report'], true) ? 'aria-current="page"' : '' ?>>
+            <a class="mdock-item<?= in_array($page, ['diagnostics', 'reports', 'report'], true) ? ' is-active' : '' ?>" href="<?= h(url('diagnostics', ['cat' => 'laboratory', 'view' => 'results'])) ?>" aria-label="Records" title="Records" <?= in_array($page, ['diagnostics', 'reports', 'report'], true) ? 'aria-current="page"' : '' ?>>
                 <?php ui_icon('flask', 'mdock-icon'); ?>
-                <span>Records</span>
+                <span class="mdock-lbl">Records</span>
             </a>
-            <a class="mdock-item<?= $page === 'intake' ? ' is-active' : '' ?>" href="<?= h(url('intake', ['type' => 'laboratory'])) ?>" <?= $page === 'intake' ? 'aria-current="page"' : '' ?>>
+            <a class="mdock-item<?= $page === 'intake' ? ' is-active' : '' ?>" href="<?= h(url('intake', ['type' => 'laboratory'])) ?>" aria-label="Upload" title="Upload" <?= $page === 'intake' ? 'aria-current="page"' : '' ?>>
                 <?php ui_icon('upload', 'mdock-icon'); ?>
-                <span>Upload</span>
+                <span class="mdock-lbl">Upload</span>
             </a>
-            <a class="mdock-item<?= in_array($page, ['history', 'profile'], true) ? ' is-active' : '' ?>" href="<?= h(url('history')) ?>" <?= in_array($page, ['history', 'profile'], true) ? 'aria-current="page"' : '' ?>>
+            <a class="mdock-item<?= in_array($page, ['history', 'profile'], true) ? ' is-active' : '' ?>" href="<?= h(url('history')) ?>" aria-label="History" title="History" <?= in_array($page, ['history', 'profile'], true) ? 'aria-current="page"' : '' ?>>
                 <?php ui_icon('history', 'mdock-icon'); ?>
-                <span>History</span>
+                <span class="mdock-lbl">History</span>
             </a>
-            <a class="mdock-item<?= in_array($page, ['consults', 'consult', 'consult_new', 'checkin'], true) ? ' is-active' : '' ?>" href="<?= h(url('consults')) ?>" <?= in_array($page, ['consults', 'consult', 'consult_new', 'checkin'], true) ? 'aria-current="page"' : '' ?>>
+            <a class="mdock-item<?= in_array($page, ['consults', 'consult', 'consult_new', 'checkin'], true) ? ' is-active' : '' ?>" href="<?= h(url('consults')) ?>" aria-label="Consults" title="Consults" <?= in_array($page, ['consults', 'consult', 'consult_new', 'checkin'], true) ? 'aria-current="page"' : '' ?>>
                 <?php ui_icon('message', 'mdock-icon'); ?>
-                <span>Consults</span>
+                <span class="mdock-lbl">Consults</span>
                 <?php if ($employeeConsultBadge > 0): ?>
                     <span class="mdock-badge is-reply"><?= $employeeConsultBadge ?></span>
                 <?php endif; ?>

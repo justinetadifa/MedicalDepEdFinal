@@ -78,7 +78,7 @@
     <!-- Stage 1: Animated "You Are Now Logged In!" Celebration Modal (+ General Password Disclaimer when active) -->
     <div class="welcome-success-overlay" data-welcome-success role="dialog" aria-modal="true" aria-labelledby="welcome-success-title">
         <div class="welcome-success-veil" aria-hidden="true"></div>
-        <div class="welcome-success-card<?= $mustChangePw ? ' has-pw-disclaimer' : '' ?>">
+        <div class="welcome-success-card">
             <div class="ws-badge-stage" aria-hidden="true">
                 <span class="ws-badge-glow"></span>
                 <span class="ws-ring ws-ring-1"></span>
@@ -107,19 +107,10 @@
             <p class="ws-account-pill"><?= h($user['display_name']) ?> · <?= h($user['email']) ?></p>
 
             <?php if ($mustChangePw): ?>
-                <div class="ws-pw-disclaimer" role="note" aria-label="General password security notice">
-                    <div class="ws-pw-disc-head">
-                        <?php ui_icon('lock', 'ws-pw-disc-icon'); ?>
-                        <strong>General Password Active</strong>
-                    </div>
-                    <p>Your account was set up with a general password issued by the ICT Unit. Please update it to your own personal password to protect your medical records.</p>
-                </div>
+                <p class="ws-pw-note"><span class="ws-pw-mark" aria-hidden="true">*</span> Still using the temporary ICT password.</p>
                 <div class="ws-action-stack">
-                    <a class="ws-done-btn ws-change-now-btn" href="<?= h(url('security', ['prompt' => 'password'])) ?>#update-password">
-                        <span>Change Password Now</span>
-                        <span aria-hidden="true">→</span>
-                    </a>
-                    <button type="button" class="ws-later-btn" data-welcome-success-done>Change Later</button>
+                    <a class="ws-done-btn ws-change-now-btn" href="<?= h(url('security', ['prompt' => 'password'])) ?>#update-password">Change password</a>
+                    <button type="button" class="ws-later-btn" data-welcome-success-done>Change later</button>
                 </div>
             <?php else: ?>
                 <button type="button" class="ws-done-btn" data-welcome-success-done>Done</button>
