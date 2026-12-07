@@ -154,9 +154,10 @@ if ($shell) {
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title><?= h($title) ?> · Employee Health</title>
-    <!-- Browser tab favicon (generated from browser icon.png); UI/print headers use assets/medical-logo.png -->
-    <link rel="icon" type="image/png" href="assets/browser-icon.png">
-    <link rel="apple-touch-icon" href="assets/browser-icon.png">
+    <!-- Browser tab favicon (zoomed & sharpened from browserLogo.png); UI/print headers use assets/medical-logo.png -->
+    <link rel="icon" type="image/png" sizes="256x256" href="<?= h(asset_url('assets/browser-icon.png')) ?>">
+    <link rel="apple-touch-icon" sizes="180x180" href="<?= h(asset_url('assets/apple-touch-icon.png')) ?>">
+    <link rel="shortcut icon" href="<?= h(asset_url('favicon.ico')) ?>">
     <link rel="stylesheet" href="<?= h(asset_url('assets/font.css')) ?>">
     <link rel="stylesheet" href="<?= h(asset_url('assets/app.css')) ?>">
     <?php if (!$shell): ?>
