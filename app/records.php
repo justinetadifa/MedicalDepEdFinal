@@ -290,8 +290,7 @@ function replace_result_rows(PDO $db, int $id, array $tests): void
 
 function can_retry_ocr(array $report): bool
 {
-    return $report['review_status'] === 'needs_review' && $report['document_type'] === 'laboratory'
-        && $report['document_check'] === 'manual_review' && !empty($report['storage_key']) && !$report['results'];
+    return $report['review_status'] === 'needs_review' && !empty($report['storage_key']);
 }
 
 function extraction_fields(array $extraction): array
@@ -306,6 +305,7 @@ function extraction_fields(array $extraction): array
         'extraction_note' => json_encode($extraction['warnings'], JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR),
         'source_identity' => trim(($fields['name'] ?? '') . ' ' . ($fields['employee_no'] ?? '')),
         'document_check' => $extraction['document_check'],
+        'interpretation' => substr(trim((string)($fields['interpretation'] ?? '')), 0, 3000) ?: null,
     ];
 }
 
@@ -317,10 +317,11 @@ function create_report(PDO $db, int $employeeId, ?int $year, int $actor, ?array 
     try {
         execute($db, 'INSERT INTO reports (employee_id, ape_year, report_no, report_date, laboratory,
             storage_key, source_mime, source_name, source_hash, extraction_method, extraction_note, source_identity, submitted_by,
-            document_type, document_check) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [
+            document_type, document_check, interpretation) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [
             $employeeId, $year, $fields['report_no'], $fields['report_date'], $fields['laboratory'],
             $scan['key'] ?? null, $scan['mime'] ?? null, $scan['name'] ?? null, $scan['hash'] ?? null,
-            $fields['extraction_method'], $fields['extraction_note'], $fields['source_identity'], $actor, $type, $fields['document_check'],
+            $fields['extraction_method'], $fields['extraction_note'], $fields['source_identity'], $actor, $type,
+            $fields['document_check'], $fields['interpretation'],
         ]);
         $id = (int)$db->lastInsertId();
         replace_result_rows($db, $id, $extraction['results']);
@@ -333,7 +334,7 @@ function create_report(PDO $db, int $employeeId, ?int $year, int $actor, ?array 
     }
 }
 
-function save_retried_extraction(PDO $db, int $id, int $revision, array $extraction, int $actor): void
+function save_retried_extraction(PDO $db, int $id, int $revision, array $extraction, int $actor, ?string $detectedType = null): void
 {
     $fields = extraction_fields($extraction);
     $db->beginTransaction();
@@ -341,9 +342,12 @@ function save_retried_extraction(PDO $db, int $id, int $revision, array $extract
         $change = execute($db, "UPDATE reports SET report_no = COALESCE(NULLIF(report_no, ''), ?),
             report_date = COALESCE(report_date, ?), laboratory = COALESCE(NULLIF(laboratory, ''), ?),
             extraction_method = ?, extraction_note = ?, source_identity = COALESCE(NULLIF(?, ''), source_identity),
-            document_check = ?, edit_version = edit_version + 1
+            document_check = ?, interpretation = COALESCE(NULLIF(interpretation, ''), ?),
+            document_type = COALESCE(?, document_type), edit_version = edit_version + 1
             WHERE id = ? AND edit_version = ? AND review_status = 'needs_review'", [
-            ...array_values($fields), $id, $revision,
+            $fields['report_no'], $fields['report_date'], $fields['laboratory'],
+            $fields['extraction_method'], $fields['extraction_note'], $fields['source_identity'],
+            $fields['document_check'], $fields['interpretation'], $detectedType, $id, $revision,
         ]);
         if ($change->rowCount() !== 1) {
             throw new LogicException('Another reviewer changed this report. Open the latest draft before retrying.');
@@ -588,7 +592,7 @@ function lab_trends(PDO $db, int $employee): array
 {
     $results = rows($db, "SELECT r.id, r.report_date, t.test_name, t.result_value, t.unit
         FROM reports r JOIN report_results t ON t.report_id = r.id
-        WHERE r.employee_id = ? AND r.review_status = 'reviewed' AND r.report_date IS NOT NULL
+        WHERE r.employee_id = ? AND r.review_status = 'reviewed' AND r.document_type = 'laboratory' AND r.report_date IS NOT NULL
         ORDER BY r.report_date DESC, r.id DESC, t.row_order LIMIT 500", [$employee]);
     $latest = [];
     $trends = [];

@@ -28,7 +28,7 @@ session_start([
 ]);
 
 $app = dirname(__DIR__) . '/app';
-foreach (['Database', 'security', 'records', 'clinical', 'clinical_policy', 'clinical_flags', 'consultations', 'auth', 'scans', 'ui'] as $module) {
+foreach (['Database', 'security', 'records', 'clinical', 'clinical_policy', 'clinical_flags', 'consultations', 'auth', 'scans', 'ecg_view', 'ui'] as $module) {
     require $app . '/' . $module . '.php';
 }
 $config = require $app . '/config.php';
@@ -226,6 +226,15 @@ if ($page === 'diagnostics') {
         }
     } elseif ($diagCat === 'ecg' || $diagCat === 'xray') {
         $diagReports = diagnostic_reports_by_type($db, $diagCat, $diagEmployeeId ?: null, $search, $diagStatus, $diagFrom, $diagTo);
+        if ($diagCat === 'ecg' && $diagReports) {
+            $rIds = array_map(static fn(array $r): int => (int)$r['id'], $diagReports);
+            $placeholders = implode(',', array_fill(0, count($rIds), '?'));
+            $allRes = rows($db, "SELECT report_id, row_order, test_name, result_value, unit, panel, reference_range, remark
+                FROM report_results WHERE report_id IN ($placeholders) ORDER BY report_id, row_order", $rIds);
+            foreach ($allRes as $resRow) {
+                $diagReportResultsById[(int)$resRow['report_id']][] = $resRow;
+            }
+        }
     } else {
         $diagTreatments = diagnostic_treatments($db, $diagEmployeeId ?: null, $search, $diagFrom, $diagTo);
     }
@@ -274,7 +283,7 @@ if (in_array($page, ['health', 'profile'], true)) {
         $latestLabByKey = [];
         $approvedRows = rows($db, "SELECT r.id, r.report_date, t.test_name, t.result_value, t.unit
             FROM reports r JOIN report_results t ON t.report_id = r.id
-            WHERE r.employee_id = ? AND r.review_status = 'reviewed'
+            WHERE r.employee_id = ? AND r.review_status = 'reviewed' AND r.document_type = 'laboratory'
             ORDER BY (r.report_date IS NULL) ASC, r.report_date DESC, r.id DESC, t.row_order LIMIT 200", [(int)$employee['id']]);
         foreach ($approvedRows as $labRow) {
             $k = lab_test_key($labRow['test_name']);

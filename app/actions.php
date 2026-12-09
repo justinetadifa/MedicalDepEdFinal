@@ -52,7 +52,12 @@ if ($action === 'upload_batch_item') {
         clinical_employee($db, $targetEmployee);
         $type = document_type(post('document_type') ?: 'laboratory');
         $cycle = ape_year(post('ape_year'), $clinic || $type !== 'laboratory');
-        $scan = stage_scan($config, false);
+        $hasMultipart = isset($_FILES['report_file']) && is_array($_FILES['report_file'])
+            && (int)($_FILES['report_file']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE;
+        $b64Payload = post('file_b64');
+        $scan = (!$hasMultipart && $b64Payload !== '')
+            ? stage_scan_from_base64($config, $b64Payload, post('file_name') ?: 'camera-scan.jpg')
+            : stage_scan($config, false);
         $duplicate = row($db, 'SELECT id, review_status FROM reports WHERE employee_id = ? AND source_hash = ?', [$targetEmployee, $scan['hash']]);
         if ($duplicate) {
             delete_scan($config, $scan);
@@ -72,25 +77,39 @@ if ($action === 'upload_batch_item') {
             ]);
         }
         $extraction = read_scan($config, $scan, $type);
+        $detectedType = (string)($extraction['fields']['detected_type'] ?? '');
+        if ($type === 'laboratory' && in_array($detectedType, ['xray', 'ecg'], true)) {
+            $hasLabRows = (bool)array_filter($extraction['results'], static fn(array $r): bool => ($r['panel'] ?? '') !== 'ECG');
+            if (!$hasLabRows) {
+                $type = $detectedType;
+            }
+        }
         if ($type !== 'laboratory') {
-            $extraction['results'] = [];
+            if ($type !== 'ecg') {
+                $extraction['results'] = [];
+            }
             $extraction['warnings'] = [];
             $extraction['document_check'] = 'attachment_review';
         }
         $newId = create_report($db, $targetEmployee, $cycle, $actor, $scan, $extraction, $type);
-        $readingCount = count(array_filter($extraction['results'], static fn(array $r): bool => trim((string)($r['test_name'] ?? '')) !== ''));
+        $readingCount = count(array_filter($extraction['results'], static fn(array $r): bool => trim((string)($r['test_name'] ?? '')) !== '' && trim((string)($r['result_value'] ?? '')) !== ''));
+        $hasExtractedInterp = trim((string)($extraction['fields']['interpretation'] ?? '')) !== '';
         $panelSet = [];
         foreach ($extraction['results'] as $rRow) {
             if (trim((string)($rRow['test_name'] ?? '')) !== '') {
-                $panelSet[lab_panel($rRow)] = true;
+                $panelSet[$type === 'ecg' ? 'ECG' : lab_panel($rRow)] = true;
             }
         }
         $panels = array_keys($panelSet);
         $msg = $type === 'laboratory'
             ? ($readingCount > 0
-                ? 'Extracted ' . $readingCount . ' ' . ($readingCount === 1 ? 'test' : 'tests') . ($panels ? ' (' . implode(', ', $panels) . ')' : '')
+                ? 'Extracted ' . $readingCount . ' ' . ($readingCount === 1 ? 'value' : 'values') . ($panels ? ' (' . implode(', ', $panels) . ')' : '')
                 : 'Scan uploaded — ready for manual clinic review')
-            : (DOCUMENT_TYPES[$type] . ' saved for clinic review');
+            : ($type === 'ecg' && $readingCount > 0
+                ? 'Extracted ' . $readingCount . ' ECG ' . ($readingCount === 1 ? 'measurement' : 'measurements') . ' into editable fields'
+                : ($hasExtractedInterp
+                    ? DOCUMENT_TYPES[$type] . ' details & findings extracted for review'
+                    : DOCUMENT_TYPES[$type] . ' saved for clinic review'));
         $sendJson(200, [
             'ok' => true,
             'status' => $readingCount > 0 ? 'extracted' : 'saved',
@@ -162,12 +181,22 @@ if (in_array($action, ['upload', 'sample', 'new_manual'], true)) {
                             continue;
                         }
                         $ext = read_scan($config, $itemScan, $type);
-                        if ($type !== 'laboratory') {
-                            $ext['results'] = [];
+                        $itemType = $type;
+                        $det = (string)($ext['fields']['detected_type'] ?? '');
+                        if ($itemType === 'laboratory' && in_array($det, ['xray', 'ecg'], true)) {
+                            $hasLabRows = (bool)array_filter($ext['results'], static fn(array $r): bool => ($r['panel'] ?? '') !== 'ECG');
+                            if (!$hasLabRows) {
+                                $itemType = $det;
+                            }
+                        }
+                        if ($itemType !== 'laboratory') {
+                            if ($itemType !== 'ecg') {
+                                $ext['results'] = [];
+                            }
                             $ext['warnings'] = [];
                             $ext['document_check'] = 'attachment_review';
                         }
-                        $createdIds[] = create_report($db, $targetEmployee, $cycle, $actor, $itemScan, $ext, $type);
+                        $createdIds[] = create_report($db, $targetEmployee, $cycle, $actor, $itemScan, $ext, $itemType);
                     } catch (DomainException|RuntimeException|PDOException $e) {
                         if ($itemScan) {
                             delete_scan($config, $itemScan);
@@ -196,8 +225,17 @@ if (in_array($action, ['upload', 'sample', 'new_manual'], true)) {
                 redirect('report', ['id' => $duplicate['id']]);
             }
             $extraction = read_scan($config, $scan, $type);
+            $det = (string)($extraction['fields']['detected_type'] ?? '');
+            if ($type === 'laboratory' && in_array($det, ['xray', 'ecg'], true)) {
+                $hasLabRows = (bool)array_filter($extraction['results'], static fn(array $r): bool => ($r['panel'] ?? '') !== 'ECG');
+                if (!$hasLabRows) {
+                    $type = $det;
+                }
+            }
             if ($type !== 'laboratory') {
-                $extraction['results'] = [];
+                if ($type !== 'ecg') {
+                    $extraction['results'] = [];
+                }
                 $extraction['warnings'] = [];
                 $extraction['document_check'] = 'attachment_review';
             }
@@ -272,19 +310,45 @@ if ($action === 'retry_ocr') {
             throw new LogicException('Another reviewer changed this report. Open the latest draft before retrying.');
         }
         if (!can_retry_ocr($report)) {
-            throw new LogicException('Retry OCR is available for Pending laboratory drafts with an attached original and no saved results.');
+            throw new LogicException('Retry OCR is available for Pending drafts with an attached original scan.');
         }
-        $extraction = read_scan($config, ['key' => $report['storage_key'], 'mime' => $report['source_mime']], 'laboratory');
+        $retryDocType = (string)($report['document_type'] ?: 'laboratory');
+        $extraction = read_scan($config, ['key' => $report['storage_key'], 'mime' => $report['source_mime']], $retryDocType);
         if ($extraction['engine'] === 'manual') {
             throw new RuntimeException($extraction['warnings'][0] ?? 'OCR could not read the original. Try again or enter the results manually.');
         }
-        $readingCount = count(array_filter($extraction['results'], static fn(array $row): bool => $row['result_value'] !== ''));
-        if (!$readingCount) {
+        $detectedType = (string)($extraction['fields']['detected_type'] ?? '');
+        $overrideType = null;
+        if ($retryDocType === 'laboratory' && in_array($detectedType, ['xray', 'ecg'], true)) {
+            $hasLabRows = (bool)array_filter($extraction['results'], static fn(array $r): bool => ($r['panel'] ?? '') !== 'ECG');
+            if (!$hasLabRows) {
+                $overrideType = $detectedType;
+                $retryDocType = $detectedType;
+            }
+        }
+        if ($retryDocType !== 'laboratory') {
+            if ($retryDocType !== 'ecg') {
+                $extraction['results'] = [];
+            }
+            $extraction['warnings'] = [];
+            $extraction['document_check'] = 'attachment_review';
+        }
+        $readingCount = count(array_filter($extraction['results'], static fn(array $row): bool => trim((string)($row['result_value'] ?? '')) !== ''));
+        $hasInterp = trim((string)($extraction['fields']['interpretation'] ?? '')) !== '';
+        $hasFacilityOrDate = trim((string)($extraction['fields']['laboratory'] ?? '')) !== '' || trim((string)($extraction['fields']['report_date'] ?? '')) !== '';
+        if (!$readingCount && $retryDocType === 'laboratory') {
             $extraction['results'] = [];
         }
-        save_retried_extraction($db, $id, $revision, $extraction, $actor);
-        flash($readingCount ? "OCR extracted $readingCount readings. Compare them with the original."
-            : 'OCR finished without finding supported result rows. Check the original and enter the results manually.');
+        save_retried_extraction($db, $id, $revision, $extraction, $actor, $overrideType);
+        flash($readingCount
+            ? ($retryDocType === 'ecg'
+                ? "OCR extracted $readingCount ECG " . ($readingCount === 1 ? 'measurement' : 'measurements') . ' into the editable fields below. Compare with the original tracing before approving.'
+                : "OCR extracted $readingCount readings into the editable fields. Compare with the original before approving.")
+            : ($hasInterp
+                ? 'OCR extracted the report findings and impression into the editable fields below.'
+                : ($retryDocType === 'ecg' && $hasFacilityOrDate
+                    ? 'OCR extracted ECG header details. Enter any remaining printed ECG parameters and cardiologist impression below.'
+                    : 'OCR finished without finding supported result rows. Check the original and enter the results manually.')));
     } catch (PDOException) {
         flash('The OCR results could not be saved. Try again.', 'error');
     } catch (LogicException|RuntimeException $error) {
@@ -316,10 +380,43 @@ if ($action === 'save_report') {
         }
         $details['document_type'] = document_type(post('document_type') ?: $existing['document_type']);
         $lab = $details['document_type'] === 'laboratory';
+        $isEcg = $details['document_type'] === 'ecg';
+        if ($isEcg) {
+            // Keep only populated ECG parameter rows and auto-derive R-R Interval from Heart Rate if omitted.
+            $tests = array_values(array_filter($tests, static fn(array $t): bool => $t['test_name'] !== '' && $t['result_value'] !== ''));
+            $hasHr = null;
+            $hasRr = false;
+            foreach ($tests as &$ecgRow) {
+                if ($ecgRow['panel'] === '') {
+                    $ecgRow['panel'] = 'ECG';
+                }
+                $lowName = strtolower($ecgRow['test_name']);
+                if ($lowName === 'heart rate' && preg_match('/\A\d+(?:\.\d+)?\z/', $ecgRow['result_value'])) {
+                    $hrNum = (float)$ecgRow['result_value'];
+                    if ($hrNum >= 30 && $hrNum <= 240) {
+                        $hasHr = $hrNum;
+                    }
+                } elseif ($lowName === 'r-r interval' || $lowName === 'rr interval') {
+                    $hasRr = true;
+                }
+            }
+            unset($ecgRow);
+            if ($hasHr !== null && !$hasRr) {
+                $tests[] = [
+                    'test_name' => 'R-R Interval',
+                    'result_value' => (string)round(60000 / $hasHr),
+                    'unit' => 'ms',
+                    'panel' => 'ECG',
+                    'reference_range' => '600 - 1000 ms',
+                    'remark' => '',
+                    'review_reasons' => [],
+                ];
+            }
+        }
         if (!$lab && !$existing['storage_key']) {
             throw new DomainException('Attachment review requires an original file.');
         }
-        if (!$lab && $tests) {
+        if (!$lab && !$isEcg && $tests) {
             throw new DomainException('Remove the laboratory result rows before changing this report to an attachment.');
         }
         $details['ape_year'] = ape_year($details['ape_year'], true);
@@ -332,10 +429,13 @@ if ($action === 'save_report') {
             throw new DomainException('Confirm the source, employee, document type, and date. Laboratory reports also need at least one named test.');
         }
         foreach ($tests as $test) {
+            $panelAllowed = $test['panel'] === ''
+                || in_array($test['panel'], LAB_PANELS, true)
+                || ($isEcg && $test['panel'] === 'ECG');
             if ($test['test_name'] === '' || strlen($test['test_name']) > 120
                 || strlen($test['result_value']) > 200 || strlen($test['unit']) > 40
                 || strlen($test['reference_range']) > 200 || strlen($test['remark']) > 200
-                || ($test['panel'] !== '' && !in_array($test['panel'], LAB_PANELS, true))) {
+                || !$panelAllowed) {
                 throw new DomainException('Check the test name, panel, and printed details in each row.');
             }
         }

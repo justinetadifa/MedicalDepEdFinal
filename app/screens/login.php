@@ -190,33 +190,35 @@
                 </div>
             </div>
 
-            <div class="reg-card reg-card-email hero-blur-reveal hero-d3">
-                <h1 class="reg-title" id="verify-card-title">One-Time Code Verification</h1>
+            <div class="reg-card reg-card-verify hero-blur-reveal hero-d3">
+                <div class="otp-head">
+                    <h1 class="reg-title" id="verify-card-title">One-Time Code Verification</h1>
+                    <p class="otp-box-sub">Enter the 6-digit code sent to <strong><?= h($otpEmail) ?></strong></p>
+                </div>
+
                 <?php if ($message): ?>
                     <p class="notice <?= h($message[1]) ?>" role="status"><?= h($message[0]) ?></p>
                 <?php endif; ?>
 
-                <div class="reg-field">
-                    <span class="reg-label">DEPED EMAIL</span>
-                    <div class="reg-email-pill-row reg-email-locked-row">
-                        <span class="reg-email-locked-pill"><?= h($otpParts[0]) ?></span>
-                        <span class="reg-domain-pill">@<?= h($otpParts[1] ?? $emailDomain) ?></span>
-                    </div>
-                </div>
-
                 <?php if ($practiceCode !== null): ?>
-                    <p class="demo-code"><span>Local practice code</span><strong><?= h($practiceCode) ?></strong></p>
+                    <div class="otp-practice-wrap">
+                        <p class="otp-practice-pill">
+                            <span>Local practice code</span>
+                            <strong><?= h($practiceCode) ?></strong>
+                        </p>
+                    </div>
                 <?php endif; ?>
 
-                <form method="post" class="reg-form" data-otp-form novalidate>
+                <form method="post" class="reg-form otp-verify-form" data-otp-form novalidate>
                     <?= form_action('verify_code') ?>
-                    <input type="hidden" name="code" value="" data-otp-hidden>
-                    <div class="reg-field">
+                    <input type="hidden" name="code" value="" data-otp-value>
+                    <div class="reg-field otp-digits-field">
                         <span class="reg-label">6-DIGIT VERIFICATION CODE</span>
-                        <div class="otp-box-row" data-otp-group>
+                        <div class="otp-grid" data-otp-group>
                             <?php for ($i = 0; $i < 6; $i++): ?>
-                                <input class="otp-digit-box" type="text" inputmode="numeric" maxlength="1"
-                                       pattern="[0-9]" autocomplete="<?= $i === 0 ? 'one-time-code' : 'off' ?>"
+                                <input class="otp-digit" type="text" inputmode="numeric" maxlength="1"
+                                       pattern="[0-9]" data-otp-digit
+                                       autocomplete="<?= $i === 0 ? 'one-time-code' : 'off' ?>"
                                        aria-label="Digit <?= $i + 1 ?> of 6" <?= $i === 0 ? 'autofocus' : '' ?>>
                             <?php endfor; ?>
                         </div>
@@ -233,10 +235,10 @@
                         </button>
                     </div>
                 </form>
-                <form method="post" id="resend-signin-code-form" hidden>
+                <form method="post" id="resend-signin-code-form" class="otp-resend-form" hidden>
                     <?= form_action('send_code', ['email' => $otpEmail]) ?>
                 </form>
-                <div class="reg-summary-strip">
+                <div class="reg-summary-strip otp-foot-strip">
                     <span>Use a different DepEd email?</span>
                     <a class="text-link" href="<?= h(url('login', ['panel' => 'signin'])) ?>">Back to Sign In</a>
                 </div>

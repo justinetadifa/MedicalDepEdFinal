@@ -500,8 +500,33 @@ $panelLabelMap = [
             <?php endif; ?>
         </section>
 
-    <!-- ===================== VIEW B: ECG & X-RAY GALLERY ===================== -->
-    <?php elseif (($diagCat === 'ecg' || $diagCat === 'xray') && $diagView === 'results'): ?>
+    <!-- ===================== VIEW B: ECG DIGITAL DASHBOARD & X-RAY GALLERY ===================== -->
+    <?php elseif ($diagCat === 'ecg' && $diagView === 'results'): ?>
+        <?php if ($diagReports): ?>
+            <div class="ecg-gallery-stack">
+                <?php foreach ($diagReports as $rep):
+                    $repWithResults = $rep;
+                    $repWithResults['results'] = $diagReportResultsById[(int)$rep['id']] ?? [];
+                    if (!$canSeeSource($rep)) {
+                        $repWithResults['storage_key'] = null;
+                    }
+                ?>
+                    <article class="card ecg-gallery-item">
+                        <?php render_digital_ecg_dashboard($repWithResults, $clinic, $diagSelectedEmployee ?? [], true); ?>
+                    </article>
+                <?php endforeach; ?>
+            </div>
+        <?php else: ?>
+            <section class="card consult-inbox-shell">
+                <div class="consult-empty-box">
+                    <span class="consult-empty-orb" aria-hidden="true"><?php ui_icon($meta['icon']); ?></span>
+                    <h3>No ECG results uploaded yet</h3>
+                    <p>Upload one or multiple scanned 12-lead ECG tracings (PDF, JPG, or PNG) to build your digital ECG view.</p>
+                    <a class="consult-empty-cta" href="<?= h($uploadHref) ?>"><?= h($meta['upload_label']) ?></a>
+                </div>
+            </section>
+        <?php endif; ?>
+    <?php elseif ($diagCat === 'xray' && $diagView === 'results'): ?>
         <?php if ($diagReports): ?>
             <div class="diag-media-grid">
                 <?php foreach ($diagReports as $rep):
@@ -748,7 +773,7 @@ $panelLabelMap = [
                                         <img src="<?= h(url('source', ['id' => $rep['id'], 'preview' => '1'])) ?>" alt="Preview of <?= h($repLabel) ?>" loading="lazy">
                                     </a>
                                 <?php endif; ?>
-                                <?php if ($diagCat === 'laboratory' && $repResults && ($clinic || !$isPending)): ?>
+                                <?php if (($diagCat === 'laboratory' || $diagCat === 'ecg') && $repResults && ($clinic || !$isPending)): ?>
                                     <div class="diag-interp-chips">
                                         <?php foreach (array_slice($repResults, 0, 8) as $rr): ?>
                                             <span class="diag-mini-reading">
@@ -790,7 +815,7 @@ $panelLabelMap = [
                                 <?php endif; ?>
 
                                 <?php if ($clinic): ?>
-                                    <form method="post" class="diag-interp-form" data-once-form>
+                                    <form method="post" class="diag-interp-form" data-once-form data-interp-group>
                                         <?= form_action('save_interpretation', [
                                             'report_id' => $rep['id'],
                                             'return_page' => 'diagnostics',
@@ -799,7 +824,15 @@ $panelLabelMap = [
                                         ]) ?>
                                         <label>
                                             <span><?= $interpText !== '' ? 'Update clinical interpretation' : 'Write clinical interpretation' ?></span>
-                                            <textarea name="interpretation" rows="3" maxlength="3000"
+                                            <?php if ($diagCat === 'ecg' || $diagCat === 'xray'): ?>
+                                                <div class="interp-chip-bar" role="group" aria-label="Standard clinical impression quick picks">
+                                                    <span class="interp-chip-label">Quick insert:</span>
+                                                    <?php foreach ($diagCat === 'ecg' ? ECG_QUICK_IMPRESSIONS : XRAY_QUICK_IMPRESSIONS as $preset): ?>
+                                                        <button type="button" class="interp-chip" data-interp-chip="<?= h($preset) ?>"><?= h($preset) ?></button>
+                                                    <?php endforeach; ?>
+                                                </div>
+                                            <?php endif; ?>
+                                            <textarea name="interpretation" data-interp-textarea rows="3" maxlength="3000"
                                                       placeholder="Enter formal clinical impression, correlation, or recommended follow-up"><?= h($interpText) ?></textarea>
                                         </label>
                                         <div class="actions">

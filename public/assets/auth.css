@@ -1666,112 +1666,193 @@ body.hero-sheet-open .hero-backdrop {
   font-weight: 800;
 }
 
-.otp-box-sub {
-  margin: 0;
-  font-size: .86rem;
-  color: #464e63;
+.reg-card-verify {
+  display: grid;
+  gap: 16px;
+}
+
+.otp-head {
+  display: grid;
+  gap: 6px;
   text-align: center;
 }
 
+.otp-head .reg-title {
+  margin-bottom: 0;
+}
+
+.otp-box-sub {
+  margin: 0;
+  font-size: .88rem;
+  line-height: 1.45;
+  color: #545c70;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
 .otp-box-sub strong {
-  color: #181c2a;
+  color: #163a8f;
+  font-weight: 700;
+}
+
+.otp-practice-wrap {
+  display: flex;
+  justify-content: center;
 }
 
 .otp-practice-pill {
-  margin: 2px 0 0;
-  padding: 5px 12px;
+  margin: 0;
+  padding: 7px 15px;
   border-radius: 999px;
   border: 1px solid #d4e2ff;
   background: #eff4ff;
-  color: #1b42b8;
+  color: #294694;
   font-size: .8rem;
+  font-weight: 560;
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
 }
 
 .otp-practice-pill strong {
-  font-size: .95rem;
+  font-size: .98rem;
+  font-weight: 800;
   font-variant-numeric: tabular-nums;
-  letter-spacing: .12em;
-  color: #1414e0;
+  letter-spacing: .16em;
+  color: #163a8f;
+}
+
+.otp-verify-form {
+  display: grid;
+  gap: 16px;
+}
+
+.otp-digits-field {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+}
+
+.otp-digits-field .reg-label {
+  text-align: center;
 }
 
 .otp-grid {
-  margin-top: 8px;
+  margin: 0 auto;
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: clamp(7px, 1.2vw, 12px);
-  width: min(100%, 368px);
+  gap: clamp(8px, 1.4vw, 12px);
+  width: min(100%, 372px);
 }
 
 .reg-form input.otp-digit {
   width: 100%;
   min-width: 0;
-  height: clamp(46px, 6.2vw, 56px);
+  min-height: 0;
+  height: clamp(50px, 6.4vw, 58px);
   padding: 0;
-  border: 1.5px solid #d3dae8;
-  border-radius: 13px;
-  background: #f3f5f8;
-  color: #161a26;
+  border: 1.5px solid #d4dbe8;
+  border-radius: 14px;
+  background: #f4f6fa;
+  color: #141926;
   font-family: "DM Sans", "Segoe UI", Arial, sans-serif;
-  font-size: clamp(1.2rem, 2vw, 1.48rem);
+  font-size: clamp(1.28rem, 2.2vw, 1.56rem);
   font-weight: 760;
   font-variant-numeric: tabular-nums;
   text-align: center;
+  box-shadow: none;
   transition: border-color .15s ease, background .15s ease, box-shadow .15s ease, transform .12s ease;
 }
 
 .reg-form input.otp-digit.is-filled {
   background: #ffffff;
-  border-color: #aeb9d4;
+  border-color: #2556ce;
 }
 
 .reg-form input.otp-digit:focus {
   outline: none;
   background: #ffffff;
-  border-color: #f5a61b;
-  box-shadow: 0 0 0 3px #f5a61b33;
+  border-color: #2251c4;
+  box-shadow: 0 0 0 3px rgba(34, 81, 196, 0.16);
   transform: translateY(-1px);
 }
 
 .otp-footer-actions {
-  margin-top: 4px;
+  margin-top: 2px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
 }
 
 .reg-resend-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  min-height: 42px;
-  padding: 8px 18px;
-  border: 0;
+  gap: 7px;
+  min-height: 44px;
+  padding: 8px 16px;
+  border: 1px solid #d8deea;
   border-radius: 999px;
-  background: linear-gradient(135deg, #cf1824 0%, #ad0e18 100%);
-  color: #ffffff;
-  font-size: .86rem;
-  font-weight: 700;
-  letter-spacing: .01em;
-  box-shadow: 0 8px 18px #b8101b3d;
-  transition: transform .18s cubic-bezier(.16, 1, .3, 1), filter .18s ease, box-shadow .18s ease;
+  background: #f4f6fa;
+  color: #2b3548;
+  font-size: .85rem;
+  font-weight: 660;
+  letter-spacing: 0;
+  cursor: pointer;
+  box-shadow: none;
+  transition: background .15s ease, border-color .15s ease, color .15s ease;
 }
 
 .reg-resend-btn:hover {
-  transform: translateY(-1px);
-  filter: brightness(1.06);
-  box-shadow: 0 11px 22px #b8101b4f;
+  background: #e8eefc;
+  border-color: #c3d4fa;
+  color: #163a8f;
 }
 
 .reg-resend-btn:focus-visible {
-  outline: 3px solid #1414e0;
-  outline-offset: 3px;
+  outline: 3px solid #2251c4;
+  outline-offset: 2px;
 }
 
 .reg-resend-icon {
-  width: 16px;
-  height: 16px;
-  stroke-width: 2.2;
+  width: 15px;
+  height: 15px;
+  stroke-width: 2.1;
+}
+
+.otp-foot-strip {
+  padding-top: 12px;
+  border-top: 1px solid #ebeef5;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: .84rem;
+  color: #5b6375;
+  text-align: center;
+}
+
+@media (max-width: 480px) {
+  .otp-grid {
+    gap: 7px;
+  }
+  .reg-form input.otp-digit {
+    height: 48px;
+    border-radius: 12px;
+    font-size: 1.25rem;
+  }
+  .otp-footer-actions {
+    flex-direction: column-reverse;
+    align-items: stretch;
+  }
+  .otp-footer-actions .reg-next-btn,
+  .otp-footer-actions .reg-resend-btn {
+    width: 100%;
+    justify-content: center;
+  }
 }
 
 /* Step 4: Create a Password Card */

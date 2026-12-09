@@ -215,9 +215,9 @@ URINE_HEADING = re.compile(
     re.IGNORECASE | re.MULTILINE,
 )
 LAB_HEADER_DATE = re.compile(
-    r"(?:^\s*|\bage\s*[:;]?\s*\d{1,3}\s+|\bperformed\s*[:;]?\s*|\bdat[eo]\s*[:;]?\s*)"
-    r"(?:dat[eo]\s*[:;]?\s*)?"
-    r"(\d{1,2}[- ]?[a-z]{3,9}[- ]?\d{2,4}|\d{1,4}[-/]\d{1,2}[-/]?\d{2,4})\b",
+    r"(?:^\s*|\bage\s*[:;]?\s*\d{1,3}\s+|\bperformed\s*[:;]?\s*|\bd[ae][tl][eo]\s*[:;.]?\s*)"
+    r"(?:d[ae][tl][eo]\s*[:;.]?\s*)?"
+    r"(\d{1,2}[- ]?[a-z]{2,9}[- ]?\d{2,4}|\d{1,4}[-/]\d{1,2}[-/]?\d{2,4})\b",
     re.IGNORECASE | re.MULTILINE,
 )
 LEADING_DATE_ROW = re.compile(r"^\s*(\d{2}/\d{2}/\d{4})\s+(.+)$")
@@ -281,13 +281,13 @@ FIELDS = (
     ("laboratory", r"(?:laboratory|lab\s*name|diagnostic\s*center|medical\s*center|facility|hospital)"),
     ("employee_no", r"(?:employee\s*id|employee\s*no\.?|employee\s*ref\.?|patient\s*id|pat(?:ient|lert|t)?\s*no\.?|hospital\s*no\.?)"),
     ("name", r"(?:pat(?:ient|ent|ient's)\s*name|employee\s*name|patient)"),
-    ("report_no", r"(?:report\s*number|report\s*no\.?|report\s*id|lab(?:oratory)?\s*(?:no\.?|number|id)|accession\s*(?:no\.?|number|#)|(?:reference|control|exam(?:ination)?|charge\s*slip|specimen)\s*(?:no\.?|number|nn\.?))"),
+    ("report_no", r"(?:report\s*number|report\s*no\.?|report\s*id|lab(?:oratory)?\s*(?:no\.?|number|id)|accession\s*(?:no\.?|number|#)|x[\-\s]?ray\s*no\.?|(?:reference|cont(?:r?o?l?|al|o)|exam(?:ination)?|charge\s*slip|specimen)\s*(?:no\.?|num(?:b[ea]r|er)|nn\.?))"),
     ("collected_on", r"(?:collection\s*date|date\s*collected|test\s*date|specimen\s*date|date\s*taken|exam(?:ination)?\s*date|perfo+rmed)"),
-    ("report_date", r"(?:report\s*date|date\s*reported|result\s*date|date\s*released|release\s*date|date\s*printed|dat[eo])"),
-    ("_ignore_dob", r"(?:date\s*of\s*birth|birth\s*date|dob|age\s*/\s*sex|sex|gender|age|company|room\s*no\.?|hmo|physician|civil\s*status)"),
+    ("report_date", r"(?:report\s*date|date\s*reported|result\s*date|date\s*released|release\s*date|date\s*printed|d[ae][tl][eo])"),
+    ("_ignore_dob", r"(?:date\s*of\s*birth|birth\s*date|dob|age\s*/\s*sex|sex|g[ae]nd[eo]r|ag[ea]|comp[ae]ny|room\s*no\.?|hmo|physician|civil\s*status)"),
 )
 ALL_FIELD_LABELS = "|".join(pattern for _, pattern in FIELDS)
-FIELD_SPLIT = re.compile(rf"(?=(?:^|\s+|\s*\|\s*)(?:{ALL_FIELD_LABELS})\s*[:|])", re.IGNORECASE)
+FIELD_SPLIT = re.compile(rf"(?=(?:^|\s+|\s*\|\s*)(?:{ALL_FIELD_LABELS})(?:\s*[:|.]|\s+(?=[A-Z0-9\-]{{4,}})|(?=[A-Z]{{4,}})))", re.IGNORECASE)
 FACILITY_BANNER = re.compile(r"\b(?:laboratory|labor\.?tory|medisense|diagnostic|medical center|imaging center|hospital|clinic)\b", re.IGNORECASE)
 SUBTITLE_SKIP = re.compile(r"\b(?:report|chemistry|hematology|urinalysis|fictional|synthetic|summary)\b", re.IGNORECASE)
 
@@ -376,10 +376,19 @@ def fuzzy_match_test_prefix(line, panel=""):
         return None
     if exact := TEST_START.match(stripped):
         name = exact[1].strip()
-        # Normalize hyphen-glued urinalysis names ("Urine-Protein" -> "Urine - Protein") when exact-matched.
-        if re.match(r"^urine-[a-z]", name, re.IGNORECASE):
-            name = re.sub(r"^(urine)-", r"\1 - ", name, flags=re.IGNORECASE)
-        return name, stripped[exact.end():], False
+        after_exact = stripped[exact.end():]
+        # Avoid short-prefix hijacking (e.g., urinalysis "BLOOD" stealing "BLOOD URICACID" or "BLOOD UREA"):
+        # if another alphabetic word immediately follows a single space before the column gap, fall through to fuzzy match.
+        continues_label = bool(re.match(r"^[ \t][A-Za-z]{3,}(?![A-Za-z0-9]*\d)", after_exact)) and not re.match(
+            r"^[ \t](?:NEGATIVE|POSITIVE|TRACE|RARE|FEW|MODERATE|MANY|NORMAL|ABNORMAL|YELLOW|CLEAR|TURBID|HAZY|NONE|NOT|REACTIVE|NONREACTIVE|NON-REACTIVE|ACIDIC|ALKALINE|HIGH|LOW)\b",
+            after_exact,
+            re.IGNORECASE,
+        )
+        if not continues_label:
+            # Normalize hyphen-glued urinalysis names ("Urine-Protein" -> "Urine - Protein") when exact-matched.
+            if re.match(r"^urine-[a-z]", name, re.IGNORECASE):
+                name = re.sub(r"^(urine)-", r"\1 - ", name, flags=re.IGNORECASE)
+            return name, after_exact, False
 
     # Split off the candidate label cell before the first wide gap (2+ spaces), pipe, or value token.
     cell_match = re.match(r"^([A-Za-z][A-Za-z0-9 ./()\-]{1,36}?)(?=\s{2,}|\s*[|¦:]|\s+(?:[<>≤≥]?\d|\+{1,4}|[1-4]\+|NEGATIVE|POSITIVE|TRACE|RARE|FEW|MODERATE|MANY|NORMAL|YELLOW|HAZY|CLEAR|TURBID|SLIGHTLY|ACIDIC|NONE)\b|$)", stripped, re.IGNORECASE)
@@ -416,10 +425,14 @@ def fuzzy_match_test_prefix(line, panel=""):
             return display, rest, True
 
     # Common OCR glyph confusions on CBC & Chemistry sheets.
-    if compact_cand in {"sgftialt", "sgptialt", "sgptalt", "sgftalt"}:
+    if compact_cand in {"sgftialt", "sgptialt", "sgptalt", "sgftalt", "sgpt1alt", "sgft1alt"}:
         return "SGPT/ALT", rest, True
-    if compact_cand in {"sgotiast", "sgotast", "sgot1ast"}:
+    if compact_cand in {"sgotiast", "sgotast", "sgot1ast", "sg0tiast"}:
         return "SGOT/AST", rest, True
+    if compact_cand in {"sloodureanitrogen", "bloodureanitrogen", "bioodureanitrogen"}:
+        return "Blood Urea Nitrogen", rest, True
+    if compact_cand in {"blooduricacid", "slooduricacid", "biooduricacid", "uricacid"}:
+        return "Blood Uric Acid", rest, True
     if compact_cand in {"hemalooit", "hematooit", "hematorit", "hematoerit"}:
         return "Hematocrit", rest, True
     if compact_cand in {"nourtrophii", "neutrophii", "neutrophl", "neutrophli"}:
@@ -461,6 +474,10 @@ def parse_date(value):
     """
     cleaned = re.sub(r"\s*\d{1,2}:\d{2}(?::\d{2})?(?:\s*[AP]M)?$", "", value.strip(), flags=re.IGNORECASE)
     cleaned = re.sub(r"\s+", " ", cleaned)
+    # Repair common 2-3 letter OCR month confusions sandwiched between day and year (e.g. "15-Od-24" -> "15 Oct 24").
+    cleaned = re.sub(r"\b(\d{1,2})[- ](?:Od|0ct|Ocl|Octt)[- ](\d{2,4})\b", r"\1 Oct \2", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"\b(\d{1,2})[- ](?:N0v|Novv)[- ](\d{2,4})\b", r"\1 Nov \2", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"\b(\d{1,2})[- ](?:Dcc|Deo)[- ](\d{2,4})\b", r"\1 Dec \2", cleaned, flags=re.IGNORECASE)
     # Restore missing spaces in OCR dates like "15 Oct2024" -> "15 Oct 2024" or "01/142026" -> "01/14/2026".
     cleaned = re.sub(r"\b(\d{1,2})[- ]?([A-Za-z]{3,9})[- ]?(\d{2,4})\b", r"\1 \2 \3", cleaned)
     cleaned = re.sub(r"^(\d{2})/(\d{2})(\d{4})$", r"\1/\2/\3", cleaned)
@@ -657,13 +674,274 @@ def paired_chemistry_header(lines):
     return None
 
 
+def _detect_paired_chem_bounds(lines, header):
+    """Locate the 4 horizontal character-column cutpoints separating the 5 paired-chemistry columns:
+    [0: Test] | [1: SI Result] | [2: SI Reference] | [3: Conv Result] | [4: Conv Reference].
+    """
+    hdr_block = lines[max(0, header - 1):min(len(lines), header + 4)]
+    res_xs = []
+    norm_xs = []
+    for hline in hdr_block:
+        for m in re.finditer(r"\bRESULTS?\b", hline, re.I):
+            res_xs.append((m.start(), m.end()))
+        for m in re.finditer(r"\b(?:NORMAL|REFERENCE)\s*(?:VALUES?|RANGES?)\b", hline, re.I):
+            norm_xs.append((m.start(), m.end()))
+    res_xs.sort()
+    norm_xs.sort()
+    if len(res_xs) >= 2 and len(norm_xs) >= 2:
+        r1, r2 = res_xs[0], res_xs[-1]
+        n1, n2 = norm_xs[0], norm_xs[-1]
+        # Verify ordering: Test < SI Result < SI Norm < Conv Result < Conv Norm
+        if r1[0] < n1[0] < r2[0] < n2[0]:
+            b1 = max(14, r1[0] - 6)
+            b2 = int((r1[1] + n1[0]) / 2)
+            b3 = int((n1[1] + r2[0]) / 2)
+            b4 = int((r2[1] + n2[0]) / 2)
+            return (b1, b2, b3, b4)
+    return None
+
+
+def _clean_chem_ref_and_unit(raw_ref, test_name="", is_si=True):
+    """Clean OCR typos in a chemistry reference cell and extract its canonical unit.
+
+    Already-clean printed strings (e.g. 'M: 70 - 115 umol/L') are preserved verbatim.
+    """
+    text = re.sub(r"\s+", " ", (raw_ref or "").strip(" |¦"))
+    if not text:
+        return "", ""
+
+    # Preserve already-clean references with valid units verbatim (keeps exact formatting in clean PDFs).
+    clean_unit_m = re.search(r"(mmol/L|umol/L|mg/dL|IU/L|U/L|g/L|%)\s*$", text)
+    if clean_unit_m and re.fullmatch(
+        r"(?:[MF]:\s*)?(?:[<>≤≥]=?\s*\d+(?:\.\d+)?|\d+(?:\.\d+)?\s*[-–]\s*\d+(?:\.\d+)?)\s*(?:mmol/L|umol/L|mg/dL|IU/L|U/L|g/L|%)",
+        text,
+    ):
+        return text, clean_unit_m.group(1)
+
+    t_low = (test_name or "").lower()
+    s = text.rstrip(".,;")
+    # Fix OCR sex-prefix glitches: ":70-115" -> "M: 70-115", "Fr<31" -> "F: <31", "M45" -> "M: <45", "F<31" -> "F: <31"
+    s = re.sub(r"^[:;]\s*(?=\d)", "M: ", s)
+    s = re.sub(r"^Fr\s*([<>≤≥])", r"F: \1", s)
+    s = re.sub(r"^([MF])\s*[:;]\s*", lambda m: m.group(1).upper() + ": ", s)
+    s = re.sub(r"^([MF])\s*(?=[<>≤≥])", lambda m: m.group(1).upper() + ": ", s)
+    s = re.sub(r"^([MF])(?=\d)", lambda m: m.group(1).upper() + ": <" if any(k in t_low for k in ("sgpt", "sgot", "alt", "ast")) else m.group(1).upper() + ": ", s)
+
+    # Fix comma decimals inside numeric ranges (e.g. "F:>0,9mmoL" -> "F: >0.9mmoL")
+    s = re.sub(r"(\d),(\d)", r"\1.\2", s)
+    # Fix leading '<' OCR misreads on upper-bound references ("s1.7", "c150", "D.77")
+    s = re.sub(r"^((?:[MF]:\s*)?)[sc](?=\d)", r"\1<", s)
+    s = re.sub(r"^((?:[MF]:\s*)?)[DO]\.(\d)", r"\1<0.\2", s)
+
+    # Identify and replace trailing OCR-garbled unit token cleanly (never steal trailing digit from e.g. '<31UL').
+    unit_out = ""
+    unit_tail_m = re.search(
+        r"(?:(?<=[\s\d])(?:[a-zA-Zµμ/\\|][a-zA-Zµμ/\\|0-9]*)|(?<=[\s])1[uU][a-zA-Z/\\|]*)\s*$",
+        s,
+    )
+    if unit_tail_m:
+        raw_u = unit_tail_m.group(0).strip()
+        body = s[:unit_tail_m.start()].rstrip()
+        cu = re.sub(r"[^a-z0-9/µμ]", "", raw_u.lower())
+        if re.fullmatch(r"mmo[l1]?[/v|]?[l1]?", cu) or cu in {"mmo", "mmol", "mmo/l", "mmovl", "mmov", "mmoll", "mmo/"}:
+            unit_out = "mmol/L"
+        elif re.fullmatch(r"[µμu]mo[l1]?[/|]?[l1]?", cu) or cu in {"umo", "umol", "umoll", "mo", "mol"}:
+            unit_out = "umol/L" if ("creatin" in t_low or "u" in cu or "µ" in cu or "μ" in cu) else "mmol/L"
+        elif re.fullmatch(r"mg[/il1|a]?d?[l1o]?", cu) or cu in {"mgd", "mgdl", "mgldl", "mgidl", "mgal", "mgio", "mg/", "md"}:
+            unit_out = "mg/dL"
+        elif cu in {"iul", "iu/l", "1ul", "1u/l", "1u/", "iu/", "iu", "1u"}:
+            unit_out = "IU/L"
+        elif cu in {"ul", "u/l", "uil", "/l"}:
+            unit_out = "U/L"
+        else:
+            unit_out = normalize_ocr_unit(raw_u, test_name=test_name)
+        if unit_out and body and re.search(r"\d$", body):
+            s = f"{body} {unit_out}"
+
+    # Fallback unit inference ONLY from unambiguous clinical chemistry column convention when unit got clipped on edge.
+    if not unit_out and re.search(r"\d", s):
+        if any(k in t_low for k in ("sgpt", "alt")):
+            unit_out = "IU/L" if is_si else "U/L"
+        elif any(k in t_low for k in ("sgot", "ast")):
+            unit_out = "U/L"
+        elif "creatin" in t_low:
+            unit_out = "umol/L" if is_si else "mg/dL"
+        elif any(k in t_low for k in ("sugar", "glucose", "cholesterol", "triglycerid", "hdl", "ldl", "vldl", "urea", "uric")):
+            unit_out = "mmol/L" if is_si else "mg/dL"
+
+    # Restore missing '<' on known upper-limit lipid/enzyme ranges if OCR clipped the symbol (e.g. "2.6 mmol/L" on LDL).
+    if re.fullmatch(r"\d+(?:\.\d+)?(?:\s+\S+)?", s) and any(k in t_low for k in ("cholesterol", "triglycerid", "ldl", "vldl")):
+        s = "<" + s
+
+    return s.strip(), unit_out
+
+
+def _slice_paired_chem_cells(raw_line, bounds):
+    """Bucket horizontal text segments of a paired-chemistry row into the 5 columns using header cutpoints."""
+    b1, b2, b3, b4 = bounds
+    cols = [[], [], [], [], []]
+    clean_raw = raw_line.replace("|", " ").replace("¦", " ")
+    for m in re.finditer(r"\S+(?: \S+)*", clean_raw):
+        seg = m.group(0).strip()
+        if not seg:
+            continue
+        start_x = m.start()
+        mid_x = (m.start() + m.end()) / 2.0
+        # Determine natural column from midpoint, with start_x anchor for Col 0 test names.
+        if start_x < b1 - 4 and re.search(r"[A-Za-z]{2,}", seg) and not re.match(r"^[MF]\s*[:;]", seg):
+            col_idx = 0
+        elif mid_x < b1:
+            col_idx = 0
+        elif mid_x < b2:
+            col_idx = 1
+        elif mid_x < b3:
+            col_idx = 2
+        elif mid_x < b4:
+            col_idx = 3
+        else:
+            col_idx = 4
+
+        # Disambiguate if a reference segment nudged slightly left into a Result column (or vice versa).
+        is_pure_meas = bool(CHEMISTRY_MEASURED.fullmatch(seg))
+        is_ref_like = bool(re.search(r"[-–<>≤≥]|[MF]\s*[:;]|mmo|umo|mg|iu|u/l|ul\b", seg, re.I)) and not is_pure_meas
+        if col_idx == 1 and is_ref_like:
+            col_idx = 2
+        elif col_idx == 3 and is_ref_like:
+            col_idx = 4
+        elif col_idx == 2 and is_pure_meas and not cols[1]:
+            col_idx = 1
+        elif col_idx == 4 and is_pure_meas and not cols[3]:
+            col_idx = 3
+        cols[col_idx].append(seg)
+    return [" ".join(c).strip() for c in cols]
+
+
 def paired_chemistry_rows(lines, header):
     """Read test, SI result/reference and conventional result/reference cells in printed order.
 
-    Supports both single-line rows (Creatinine 58.3 M:70-115 umol/L 0.66 M:0.80-1.30 mg/dL)
-    and OCR-split rows where the label + male reference sits on line N and the measured values +
-    female reference sit on line N+1.
+    Uses column-aware 5-column slicing whenever the paired header cutpoints are available, cleanly
+    handling both preceding-Male and following-Female split lines while never fabricating blank cells.
     """
+    bounds = _detect_paired_chem_bounds(lines, header)
+    if bounds is not None:
+        results = []
+        previous_pair = []
+        pending_top = None  # Buffered preceding M: continuation line before the next test label
+
+        def _make_pair(t_name, approx_flag, si_val_raw, si_ref_raw, conv_val_raw, conv_ref_raw):
+            m_si = CHEMISTRY_MEASURED.fullmatch(si_val_raw.strip()) if si_val_raw else None
+            m_cv = CHEMISTRY_MEASURED.fullmatch(conv_val_raw.strip()) if conv_val_raw else None
+            si_ref, si_unit = _clean_chem_ref_and_unit(si_ref_raw, test_name=t_name, is_si=True)
+            cv_ref, cv_unit = _clean_chem_ref_and_unit(conv_ref_raw, test_name=t_name, is_si=False)
+            pair = [
+                {
+                    "test_name": t_name,
+                    "result_value": normalize_numeric_str(m_si["measured"]) if m_si else "",
+                    "unit": si_unit,
+                    "reference_range": si_ref,
+                    "remark": (m_si["flag"] or "") if m_si else "",
+                    "panel": "Chemistry",
+                },
+                {
+                    "test_name": t_name,
+                    "result_value": normalize_numeric_str(m_cv["measured"]) if m_cv else "",
+                    "unit": cv_unit,
+                    "reference_range": cv_ref,
+                    "remark": (m_cv["flag"] or "") if m_cv else "",
+                    "panel": "Chemistry",
+                },
+            ]
+            for row_item in pair:
+                if approx_flag:
+                    add_review_reason(row_item, REASON_APPROX_TEST_NAME)
+                if not row_item["result_value"]:
+                    add_review_reason(row_item, REASON_UNCLEAR_COLUMN)
+            return pair
+
+        for raw in lines[header + 1:]:
+            stripped = raw.strip(" |¦")
+            if not stripped:
+                continue
+            if re.match(r"^(?:remarks?\s*:?|omaric|[\W_]*n[o0c][tl]h?[ie]{1,2}n?g\s*f[o0e]l)", stripped, re.I):
+                break
+            if re.match(r"^(?:test\b|results?\b|normal\s*values?\b|\(?s\.?[i1l]|conventional\b|unit\b)", stripped, re.I):
+                continue
+
+            c_test, c_si_val, c_si_ref, c_cv_val, c_cv_ref = _slice_paired_chem_cells(raw, bounds)
+
+            # Check if c_test matches a known Chemistry test label (exact or fuzzy)
+            matched = fuzzy_match_test_prefix(c_test, panel="Chemistry") if c_test else None
+            if matched and matched[1].strip():
+                # Guard: ignore false short matches with leftover junk in c_test
+                if len(matched[1].strip()) > 3:
+                    matched = None
+
+            if not matched:
+                # Continuation line (no test label in Col 0): either Male-above-next-row OR Female/values-below-prev-row.
+                if not any((c_si_val, c_si_ref, c_cv_val, c_cv_ref)):
+                    continue
+                looks_male = any(re.match(r"^(?:M\s*[:;]|\s*[:;]\s*\d|M\d)", x, re.I) for x in (c_si_ref, c_cv_ref) if x)
+                looks_female = any(re.match(r"^(?:F\s*[:;]|Fr?\s*<)", x, re.I) for x in (c_si_ref, c_cv_ref) if x)
+
+                if looks_male and not looks_female:
+                    # Male reference row sitting immediately above the test label row!
+                    pending_top = (c_si_val, c_si_ref, c_cv_val, c_cv_ref)
+                    previous_pair = []
+                    continue
+
+                if previous_pair:
+                    # Merge continuation values / Female references into previous_pair
+                    t_name = previous_pair[0]["test_name"]
+                    for idx, (v_raw, r_raw, is_si) in enumerate(((c_si_val, c_si_ref, True), (c_cv_val, c_cv_ref, False))):
+                        row_item = previous_pair[idx]
+                        if v_raw and not row_item["result_value"]:
+                            m_v = CHEMISTRY_MEASURED.fullmatch(v_raw.strip())
+                            if m_v:
+                                row_item["result_value"] = normalize_numeric_str(m_v["measured"])
+                                row_item["remark"] = row_item["remark"] or (m_v["flag"] or "")
+                                if REASON_UNCLEAR_COLUMN in row_item.get("review_reasons", []):
+                                    row_item["review_reasons"].remove(REASON_UNCLEAR_COLUMN)
+                        if r_raw:
+                            clean_r, u_r = _clean_chem_ref_and_unit(r_raw, test_name=t_name, is_si=is_si)
+                            if clean_r:
+                                if row_item["reference_range"] and clean_r not in row_item["reference_range"]:
+                                    row_item["reference_range"] += " | " + clean_r
+                                elif not row_item["reference_range"]:
+                                    row_item["reference_range"] = clean_r
+                            if u_r and not row_item["unit"]:
+                                row_item["unit"] = u_r
+                continue
+
+            t_name = matched[0]
+            approx_flag = bool(matched[2])
+            si_v, si_r, cv_v, cv_r = c_si_val, c_si_ref, c_cv_val, c_cv_ref
+
+            # Merge buffered preceding Male line (if present) BEFORE current row's Female reference / values.
+            if pending_top is not None:
+                top_si_v, top_si_r, top_cv_v, top_cv_r = pending_top
+                pending_top = None
+                si_v = si_v or top_si_v
+                cv_v = cv_v or top_cv_v
+                top_si_clean, top_si_u = _clean_chem_ref_and_unit(top_si_r, test_name=t_name, is_si=True)
+                cur_si_clean, cur_si_u = _clean_chem_ref_and_unit(si_r, test_name=t_name, is_si=True)
+                top_cv_clean, top_cv_u = _clean_chem_ref_and_unit(top_cv_r, test_name=t_name, is_si=False)
+                cur_cv_clean, cur_cv_u = _clean_chem_ref_and_unit(cv_r, test_name=t_name, is_si=False)
+                pair = _make_pair(t_name, approx_flag, si_v, "", cv_v, "")
+                pair[0]["reference_range"] = " | ".join(p for p in (top_si_clean, cur_si_clean) if p)
+                pair[0]["unit"] = cur_si_u or top_si_u
+                pair[1]["reference_range"] = " | ".join(p for p in (top_cv_clean, cur_cv_clean) if p)
+                pair[1]["unit"] = cur_cv_u or top_cv_u
+            else:
+                pair = _make_pair(t_name, approx_flag, si_v, si_r, cv_v, cv_r)
+
+            results.extend(pair)
+            previous_pair = pair
+            if len(results) >= 40:
+                break
+        if results:
+            return results
+
+    # Fallback when header columns could not be located geometrically
     results = []
     previous_pair = []
     pending_split = None  # (test_name, male_si_ref, male_conv_ref)
@@ -1047,7 +1325,7 @@ def detect_facility_banner(lines, text):
     top = " ".join(lines[:4])
     if re.search(r"\bmedisense\b", top, re.IGNORECASE):
         return "Medisense Laboratory Center, Inc."
-    if re.search(r"lumed\.com\.ph|la\s*union\s*med", text, re.IGNORECASE):
+    if re.search(r"lumed\.com\.ph|la\s*u[nr][io]{0,2}[nm]\s*med|la\s*union\s*diagnostic", text, re.IGNORECASE):
         return "La Union Medical Diagnostic Center & Hospital, Inc."
     for header_line in lines[:3]:
         if ":" not in header_line and FACILITY_BANNER.search(header_line) and not SUBTITLE_SKIP.search(header_line):
@@ -1130,7 +1408,7 @@ def _parse_single_panel_lines(raw_lines, initial_panel="", fields_out=None, ambi
         matched_field = False
         for seg in segments:
             for key, label in FIELDS:
-                match = re.match(rf"^{label}\s*[:|]\s*(.+)$", seg, re.IGNORECASE)
+                match = re.match(rf"^{label}\s*(?:[:|.]|\s+(?=[A-Z0-9\-]{{4,}}))\s*(.+)$", seg, re.IGNORECASE)
                 if match:
                     matched_field = True
                     if key.startswith("_ignore_"):
@@ -1185,7 +1463,314 @@ def _parse_single_panel_lines(raw_lines, initial_panel="", fields_out=None, ambi
     return results
 
 
-def parse_report(text, engine, token_confidences=None):
+# Clinical radiology / ECG vocabulary for restoring spaces dropped by PP-OCRv4 on ALL-CAPS prose.
+_CLINICAL_SPACE_WORDS = {
+    "a", "an", "and", "are", "at", "be", "both", "by", "in", "is", "no", "not", "of", "on", "or", "the", "to", "with",
+    "without", "within", "normal", "limits", "significant", "unremarkable", "clear", "intact", "seen", "noted", "present",
+    "active", "acute", "chronic", "mild", "moderate", "severe", "bilateral", "left", "right", "upper", "lower", "middle",
+    "lobe", "lung", "lungs", "fields", "pulmonary", "infiltrates", "infiltrate", "consolidation", "effusion", "pleural",
+    "pneumothorax", "cardiomegaly", "heart", "enlarged", "size", "contour", "mediastinum", "mediastinal", "trachea",
+    "midline", "diaphragm", "hemidiaphragm", "hemidiaphragms", "costophrenic", "sulci", "sulcus", "angles", "bony",
+    "thorax", "thoracic", "cage", "ribs", "spine", "chest", "findings", "finding", "impression", "impressions", "pa", "ap",
+    "view", "lateral", "aorta", "aortic", "knob", "calcification", "atherosclerotic", "hilar", "vascular", "markings",
+    "sinus", "rhythm", "rate", "bpm", "regular", "irregular", "axis", "deviation", "interval", "pr", "qrs", "qt", "qtc",
+    "st", "t", "wave", "waves", "elevation", "depression", "inversion", "ischemia", "hypertrophy", "block", "bundle",
+    "branch", "atrial", "ventricular", "fibrillation", "flutter", "tachycardia", "bradycardia", "arrhythmia", "ecg",
+    "ekg", "electrocardiogram", "tracing", "interpret", "interpretation", "clinical", "correlation", "recommended",
+    "follow", "up", "negative", "positive", "masses", "nodules", "lesions", "suspicious", "opacity", "opacities",
+    "density", "densities", "fibrosis", "tuberculosis", "ptb", "pneumonia", "bronchitis", "edema", "congestion",
+    "there", "here", "for", "from", "all", "soft", "tissues", "visualized", "osseous", "structures", "appear", "remains",
+}
+
+
+def _restore_clinical_spaces(text):
+    """Restore missing spaces in glued ALL-CAPS RapidOCR clinical prose using dynamic word splitting."""
+    if not text:
+        return ""
+    tokens = re.findall(r"[A-Za-z]+|[^A-Za-z]+", text)
+    out = []
+    for tok in tokens:
+        if not tok.isalpha() or len(tok) < 7 or tok.lower() in _CLINICAL_SPACE_WORDS:
+            out.append(tok)
+            continue
+        low = tok.lower()
+        n = len(low)
+        # DP to maximize covered dictionary characters with minimum word count.
+        dp = [(-1, 0, None)] * (n + 1)
+        dp[0] = (0, 0, [])
+        for i in range(n):
+            if dp[i][0] < 0:
+                continue
+            cov, words_n, parts = dp[i]
+            for j in range(i + 2, min(n, i + 18) + 1):
+                w = low[i:j]
+                if w in _CLINICAL_SPACE_WORDS:
+                    cand = (cov + (j - i), -(abs(words_n) + 1), parts + [tok[i:j]])
+                    if cand[:2] > dp[j][:2]:
+                        dp[j] = cand
+            # Allow skipping a single unmatched short chunk only if it bridges known words
+            if i + 1 <= n:
+                cand_skip = (cov, -(abs(words_n) + 2), parts + [tok[i:i + 1]])
+                if cand_skip[:2] > dp[i + 1][:2]:
+                    dp[i + 1] = cand_skip
+        best_cov, _, best_parts = dp[n]
+        if best_parts and best_cov >= n * 0.72:
+            # Merge adjacent single-letter fallback fragments cleanly
+            rebuilt = []
+            for p in best_parts:
+                if len(p) == 1 and rebuilt and len(rebuilt[-1]) <= 2 and rebuilt[-1].lower() not in _CLINICAL_SPACE_WORDS:
+                    rebuilt[-1] += p
+                else:
+                    rebuilt.append(p)
+            out.append(" ".join(rebuilt))
+        else:
+            out.append(tok)
+    res = "".join(out)
+    res = re.sub(r",(?=[A-Za-z])", ", ", res)
+    res = re.sub(r"\.(?=[A-Z])", ". ", res)
+    return re.sub(r"\s+", " ", res).strip()
+
+
+def parse_imaging_or_ecg_report(raw_lines, text, fields):
+    """Extract structured Examination, Findings, and Impression from Chest X-Ray or ECG reports."""
+    is_xray = bool(re.search(r"\b(?:x[\-\s]?ray\s*result|chest\s*pa|radiolog(?:ist|ic\s*technologist)|x[\-\s]?ray\s*no)\b", text, re.I))
+    is_ecg = bool(re.search(r"\b(?:ecg\s*result|electrocardiogram|12[\-\s]?lead\s*ecg|sinus\s*rhythm)\b", text, re.I))
+    if not (is_xray or is_ecg):
+        return False
+
+    detected = "xray" if is_xray else "ecg"
+    fields["detected_type"] = detected
+
+    exam_val = ""
+    xray_no = ""
+    findings_lines = []
+    impression_lines = []
+    section = ""
+
+    stop_re = re.compile(
+        r"(?:license\s*no|lien\s*na|licene\s*no|radiologic|radiologist|technologist|cardiologist|"
+        r"print\s*date|ptnt\s*date|pent\s*qe|msl-f-|asus\s+vivobook|\d+\.\d+\s*kb|note\s*:|"
+        r"\b(?:rrt|rmt|rrpt|lpt|dpbr|fpsp|fpcp|fpha|m\.?\s*d\.?)\b|,\s*[A-Z]{2,5}(?:\s*,\s*[A-Z]{2,5})?\s*$)",
+        re.I,
+    )
+
+    for raw in raw_lines:
+        ln = " ".join(raw.split()).strip(" |¦")
+        if not ln:
+            continue
+        if stop_re.search(ln):
+            section = ""
+            continue
+        if m := re.match(r"^x[\-\s]?ray\s*no\.?\s*[:.]?\s*(.+)$", ln, re.I):
+            xray_no = m.group(1).strip()
+            if not fields.get("report_no") and xray_no:
+                fields["report_no"] = xray_no[:60]
+            section = ""
+            continue
+        if m := re.match(r"^examinat?(?:ion|on|bon)\s*[:.]?\s*(.+)$", ln, re.I):
+            exam_val = _restore_clinical_spaces(m.group(1).strip())
+            section = ""
+            continue
+        if m := re.match(r"^(?:f[iu]ndings?)\s*[:.]?\s*(.*)$", ln, re.I):
+            section = "findings"
+            if m.group(1).strip():
+                findings_lines.append(_restore_clinical_spaces(m.group(1).strip()))
+            continue
+        if m := re.match(r"^(?:impress[il]on|interpretation|conclusion)\s*[:.]?\s*(.*)$", ln, re.I):
+            section = "impression"
+            if m.group(1).strip():
+                impression_lines.append(_restore_clinical_spaces(m.group(1).strip()))
+            continue
+        if section == "findings":
+            # Detect an unlabelled final "NO SIGNIFICANT CHEST FINDINGS." line when phone OCR missed "Impression:"
+            restored = _restore_clinical_spaces(ln)
+            if re.search(r"\b(?:no\s+significant\s+chest\s+findings|normal\s+chest|essentially\s+normal)\b", restored, re.I) and not impression_lines:
+                impression_lines.append(restored)
+            elif len(restored) >= 6 and re.search(r"[A-Za-z]{3,}", restored) and not re.match(r"^[a-z]{3,6}$", ln):
+                findings_lines.append(restored)
+        elif section == "impression":
+            restored = _restore_clinical_spaces(ln)
+            if len(restored) >= 5 and re.search(r"[A-Za-z]{3,}", restored):
+                impression_lines.append(restored)
+
+    parts = []
+    if exam_val:
+        parts.append(f"Examination: {exam_val}")
+    if xray_no:
+        parts.append(f"X-Ray No.: {xray_no}")
+    if findings_lines:
+        parts.append("Findings: " + " ".join(findings_lines))
+    if impression_lines:
+        parts.append("Impression: " + " ".join(impression_lines))
+
+    if parts:
+        fields["interpretation"] = "\n".join(parts)[:2900]
+        return True
+    return False
+
+
+ECG_SIGNAL_RE = re.compile(
+    r"\b(?:resting\s*ecg|12[\-\s]?lead\s*ecg|electrocardiogram|ecg\s*(?:result|report|tracing)|"
+    r"sinus\s*rhythm|pq\s*\(\s*pr\s*\)|qtc\s*\(|qrs[\-\s]?axis|25(?:\.00)?\s*mm/s|10(?:\.00)?\s*mm/mv)\b",
+    re.IGNORECASE,
+)
+
+
+def parse_ecg_parameters(text, fields):
+    """Extract standard printed 12-lead ECG header measurements with strict physiological bounds.
+
+    Supports BTL, GE MAC, Philips, Schiller, Mindray, and Nihon Kohden printouts without ever
+    guessing or fabricating unreadable low-resolution values.
+    """
+    if not text:
+        return []
+
+    # Normalize common OCR typos in ECG header units/labels before matching (e.g. '174ms', 'QTc(Baz) 409ms').
+    clean = text.replace("\u00b0", " deg ")
+    clean = re.sub(r"(?<=\d)\s*m[s5]\b", " ms", clean, flags=re.I)
+    clean = re.sub(r"(?<=\d)\s*bp[mn]\b", " bpm", clean, flags=re.I)
+
+    # Extract Test Date from ECG header if report_date is still blank.
+    if not fields.get("report_date"):
+        for pat in (
+            r"Test\s*D[ae]te\s*[:.]?\s*([0-9A-Za-z/\-\s,:]+?)(?:\s{2,}|\n|$)",
+            r"\b(?:Recorded|Date)\s*[:.]?\s*(\d{1,2}[/\-]\d{1,2}[/\-]\d{4}|\d{4}[/\-]\d{1,2}[/\-]\d{1,2}|\d{1,2}[\-\s][A-Za-z]{3,9}[\-\s]\d{2,4})",
+        ):
+            m_dt = re.search(pat, clean, re.I)
+            if m_dt:
+                iso, _ = parse_date(m_dt.group(1).strip())
+                if iso:
+                    fields["report_date"] = iso
+                    break
+
+    # Extract Facility from ECG header text if still blank.
+    if not fields.get("laboratory"):
+        ecg_lines = [" ".join(ln.split()) for ln in clean.splitlines() if ln.strip()]
+        banner = detect_facility_banner(ecg_lines, clean)
+        if banner:
+            fields["laboratory"] = banner
+
+    def _first_int(patterns, lo, hi):
+        for pat in patterns:
+            for m in re.finditer(pat, clean, re.I):
+                try:
+                    val = int(m.group(1))
+                except (TypeError, ValueError):
+                    continue
+                if lo <= val <= hi:
+                    return val
+        return None
+
+    hr = _first_int(
+        (
+            r"\b(?:HR|Heart\s*Rate|Vent(?:ricular)?\.?\s*Rate)\s*[:=\-]?\s*(\d{2,3})\s*(?:bpm|/min|beats/min)?\b",
+            r"\b(\d{2,3})\s*bpm\b",
+        ),
+        30,
+        240,
+    )
+    rr = _first_int(
+        (
+            r"\bR[\-\s]?R(?:\s*Int(?:erval)?)?\s*[:=\-]?\s*(\d{3,4})\s*(?:ms|msec)\b",
+            r"\bR[\-\s]?R(?:\s*Int(?:erval)?)?\s*[:=]\s*(\d{3,4})\b",
+        ),
+        250,
+        2000,
+    )
+    pr = _first_int(
+        (
+            r"\b(?:PQ\s*\(\s*PR\s*\)|PR\s*\(\s*PQ\s*\)|P[RQ]\s*Int(?:erval)?|P[RQ])\s*[:=\-]?\s*(\d{2,3})\s*(?:ms|msec)\b",
+            r"\b(?:PQ\s*\(\s*PR\s*\)|PR\s*\(\s*PQ\s*\)|P[RQ]\s*Int(?:erval)?)\s*[:=\-]?\s*(\d{2,3})\b",
+        ),
+        60,
+        400,
+    )
+    qrs = _first_int(
+        (
+            r"\bQRS(?:\s*Dur(?:ation)?)?(?!\s*[\-\s]?axis)\s*[:=\-]?\s*(\d{2,3})\s*(?:ms|msec)\b",
+            r"\bQRS(?:\s*Dur(?:ation)?)\s*[:=]\s*(\d{2,3})\b",
+        ),
+        40,
+        240,
+    )
+
+    qt = None
+    qtc = None
+    # Combined GE/Philips format: "QT/QTc 382/409 ms" or "QT/QTc: 382 / 409"
+    if m_qt_pair := re.search(r"\bQT\s*/\s*QTc[BF]?\s*[:=\-]?\s*(\d{3})\s*/\s*(\d{3})\b", clean, re.I):
+        v1, v2 = int(m_qt_pair.group(1)), int(m_qt_pair.group(2))
+        if 200 <= v1 <= 700:
+            qt = v1
+        if 250 <= v2 <= 700:
+            qtc = v2
+
+    if qt is None:
+        qt = _first_int(
+            (
+                r"\bQT(?!c)(?:\s*Int(?:erval)?)?\s*[:=\-]?\s*(\d{3})\s*(?:ms|msec)\b",
+                r"\bQT(?!c)(?:\s*Int(?:erval)?)\s*[:=]\s*(\d{3})\b",
+            ),
+            200,
+            700,
+        )
+    if qtc is None:
+        qtc = _first_int(
+            (
+                r"\bQTc(?:[BF]|\s*\([^)]{1,8}\))?\s*[:=\-]?\s*(\d{3})\s*(?:ms|msec)\b",
+                r"\bQTc(?:[BF]|\s*\([^)]{1,8}\))\s*[:=\-]?\s*(\d{3})\b",
+                r"\bQTc\s*[:=]\s*(\d{3})\b",
+            ),
+            250,
+            700,
+        )
+
+    qrs_axis = _first_int(
+        (
+            r"\bQRS[\-\s]?axis\s*[:=\-]?\s*([+-]?\d{1,3})\s*(?:deg)?\b",
+            r"\bP[\-/](?:R|QRS)[\-/]T\s*ax(?:is|es)\s*[:=]?\s*[+-]?\d{1,3}\s*[/,\s]\s*([+-]?\d{1,3})\s*[/,\s]\s*[+-]?\d{1,3}\b",
+        ),
+        -180,
+        180,
+    )
+
+    # Derive R-R from HR (or HR from R-R) mathematically when only one of the pair was printed/readable.
+    if hr is not None and rr is None:
+        derived_rr = round(60000 / hr)
+        if 250 <= derived_rr <= 2000:
+            rr = derived_rr
+    elif rr is not None and hr is None:
+        derived_hr = round(60000 / rr)
+        if 30 <= derived_hr <= 240:
+            hr = derived_hr
+
+    rows = []
+    specs = (
+        ("Heart Rate", hr, "bpm", "60 - 100 bpm"),
+        ("R-R Interval", rr, "ms", "600 - 1000 ms"),
+        ("PR Interval", pr, "ms", "120 - 200 ms"),
+        ("QRS Duration", qrs, "ms", "<= 120 ms"),
+        ("QT Interval", qt, "ms", "350 - 440 ms"),
+        ("QTc Interval", qtc, "ms", "< 440 ms (M) / < 460 ms (F)"),
+        ("QRS Axis", qrs_axis, "deg", "-30 to +90 deg"),
+    )
+    for name, val, unit, ref in specs:
+        if val is not None:
+            rows.append({
+                "test_name": name,
+                "result_value": str(val),
+                "unit": unit,
+                "panel": "ECG",
+                "reference_range": ref,
+                "remark": "",
+                "review_reasons": [],
+            })
+
+    if rows or ECG_SIGNAL_RE.search(clean):
+        fields["detected_type"] = "ecg"
+    return rows
+
+
+def parse_report(text, engine, token_confidences=None, doc_type=""):
     """Extract header fields, measurement rows, field-level review reasons, and review warnings.
 
     Prefers collection/test date over report/print date when both appear, distinguishes independent
@@ -1276,13 +1861,24 @@ def parse_report(text, engine, token_confidences=None):
             f"The printed date ({ambiguous_dates[0]}) is ambiguous or uncertain and was left blank. Confirm the result date against the original."
         )
 
+    has_imaging_interp = False
+    is_ecg_doc = doc_type == "ecg"
+    if not results and not (receipt or unrelated or multi_visit):
+        has_imaging_interp = parse_imaging_or_ecg_report(raw_lines, text, fields)
+        if is_ecg_doc or fields.get("detected_type") == "ecg" or ECG_SIGNAL_RE.search(text):
+            ecg_rows = parse_ecg_parameters(text, fields)
+            if ecg_rows:
+                results = ecg_rows
+            elif is_ecg_doc:
+                fields["detected_type"] = "ecg"
+
     if multi_visit:
         warnings.append(
             "This report appears to contain multiple historical result columns (multi-visit summary). Compare the original and enter the target report's values manually."
         )
-    elif not results:
+    elif not results and not has_imaging_interp:
         warnings.append("No supported result rows were found. Compare the original and enter the results manually.")
-    elif any(
+    elif results and any(
         not result["unit"]
         and re.search(r"\d", result["result_value"])
         and re.sub(r"\s*\([^)]*\)$", "", result["test_name"]).strip().lower() not in UNITLESS_NUMERIC_TESTS
@@ -1304,8 +1900,8 @@ def parse_report(text, engine, token_confidences=None):
     if missing_labels:
         warnings.append("Missing report details need review: " + ", ".join(missing_labels) + ".")
 
-    has_reading = any(row["result_value"] for row in results)
-    context = chemistry_header is not None or side_by_side is not None or bool(REPORT_CONTEXT.search(text)) or date_prefixed_portal or (
+    has_reading = any(row["result_value"] for row in results) or has_imaging_interp
+    context = chemistry_header is not None or side_by_side is not None or has_imaging_interp or bool(REPORT_CONTEXT.search(text)) or date_prefixed_portal or (
         fields.get("laboratory") and fields.get("report_date") and (fields.get("report_no") or fields.get("name"))
     )
     if receipt:
@@ -1511,12 +2107,12 @@ def _ocr_candidate_score(text, confidences):
 
 
 def rapidocr_extract_page(path):
-    """Run local PP-OCRv4 with CPU perspective/orientation/deskew correction and automatic fallback to original."""
+    """Run local PP-OCRv4 with EXIF orientation, CPU perspective/orientation/deskew correction, and automatic fallback."""
     import numpy as np
-    from PIL import Image
+    from PIL import Image, ImageOps
 
     with Image.open(path) as source:
-        image = source.convert("RGB")
+        image = ImageOps.exif_transpose(source).convert("RGB")
         # Low-res phone/Messenger images (< 1200px wide) have 6-8px table text; upscaling cleanly
         # to ~1400px dramatically improves PP-OCRv4 recognition accuracy without distorting strokes.
         if image.width < 1200:
@@ -1793,11 +2389,64 @@ def image_text(path, setting, work_dir, attachment=False):
     raise ValueError("Image OCR is unavailable. Install rapidocr-onnxruntime, PaddleOCR, or Tesseract, or enter the fields manually.")
 
 
-def image_report(source, setting, work, attachment):
+def extract_ecg_header_text(normalized_path):
+    """Crop and upscale the top ECG parameter header strip (~34% of sheet) for crisp tiny-font OCR."""
+    try:
+        import numpy as np
+        from PIL import Image, ImageFilter, ImageOps
+    except ImportError:
+        return "", []
+
+    with Image.open(normalized_path) as source:
+        img = ImageOps.exif_transpose(source).convert("RGB")
+
+    # ECG printouts are typically landscape; if portrait, inspect both upright top strip and 90-deg landscape top strip.
+    candidates = [img]
+    if img.height > img.width * 1.1:
+        candidates.append(img.rotate(90, expand=True))
+        candidates.append(img.rotate(270, expand=True))
+
+    model = rapidocr_model()
+    best_text = ""
+    best_conf = []
+    best_hits = (-1, 0)
+
+    for cand in candidates:
+        w, h = cand.size
+        crop = cand.crop((0, 0, w, max(60, int(h * 0.34))))
+        scale = min(3.8, 2200.0 / max(crop.width, 1))
+        if scale > 1.1:
+            crop = crop.resize((round(crop.width * scale), round(crop.height * scale)), Image.Resampling.LANCZOS)
+        enhanced = ImageOps.autocontrast(crop, cutoff=1).filter(ImageFilter.UnsharpMask(radius=1.2, percent=135, threshold=2))
+        res, _ = model(np.array(enhanced))
+        txt, conf = _rapidocr_tokens_from_result(res)
+        probe_fields = {}
+        rows = parse_ecg_parameters(txt, probe_fields)
+        score = (len(rows) + (1 if probe_fields.get("laboratory") else 0) + (1 if probe_fields.get("report_date") else 0), len(txt))
+        if score > best_hits:
+            best_hits, best_text, best_conf = score, txt, conf
+            if len(rows) >= 3:
+                break
+
+    return best_text, best_conf
+
+
+def image_report(source, setting, work, attachment, doc_type=""):
     active = resolve_image_engine(setting)
     if attachment or active in ("paddleocr", "rapidocr") or active == "pdf-only":
         text, engine, confidences = image_text(source, setting, work, attachment)
-        return parse_report(text, engine, token_confidences=confidences)
+        normalized = work / (source.stem + "-clean.png")
+        wants_ecg_header = (
+            active == "rapidocr"
+            and normalized.is_file()
+            and (doc_type == "ecg" or bool(ECG_SIGNAL_RE.search(text)))
+        )
+        if wants_ecg_header:
+            header_text, header_conf = extract_ecg_header_text(normalized)
+            if header_text:
+                text = header_text + "\n" + text
+                confidences = list(header_conf) + list(confidences)
+        return parse_report(text, engine, token_confidences=confidences, doc_type=doc_type)
 
     # Tesseract multi-pass fallback: original -> upscaled high-contrast -> sparse TSV.
     executable = locate_tesseract()
@@ -1872,7 +2521,7 @@ def render_page(pdf_page, output, scale):
         bitmap.to_pil().save(output, format="PNG")
 
 
-def extract(data, mime, setting="auto", attachment=False):
+def extract(data, mime, setting="auto", attachment=False, doc_type=""):
     """Main extraction pipeline:
     - Images (JPG/PNG): EXIF normalize -> quality check -> configured image OCR -> parse_report.
     - PDFs (<= 5 pages): extract embedded digital text first; render any scanned/text-poor page
@@ -1883,7 +2532,7 @@ def extract(data, mime, setting="auto", attachment=False):
         if mime != "application/pdf":
             source = work / ("scan" + MIME_EXTENSIONS[mime])
             source.write_bytes(data)
-            return image_report(source, setting, work, attachment)
+            return image_report(source, setting, work, attachment, doc_type=doc_type)
 
         from pypdf import PdfReader
         from pypdf.errors import PdfReadError
@@ -1927,7 +2576,7 @@ def extract(data, mime, setting="auto", attachment=False):
             if image_pdf is not None:
                 image_pdf.close()
 
-        result = parse_report("\n".join(text_parts), engine, token_confidences=all_confidences)
+        result = parse_report("\n".join(text_parts), engine, token_confidences=all_confidences, doc_type=doc_type)
         try:
             import pypdfium2 as pdfium
 
@@ -1975,8 +2624,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         self.connection.settimeout(15)
         try:
-            attachment = self.headers.get("X-Document-Type") in ("xray", "ecg", "other")
-            result = extract(self.rfile.read(length), mime, self.server.ocr_engine, attachment)
+            doc_type = (self.headers.get("X-Document-Type") or "").strip().lower()
+            attachment = doc_type in ("xray", "ecg", "other")
+            result = extract(self.rfile.read(length), mime, self.server.ocr_engine, attachment, doc_type=doc_type)
         except RetakeScan as error:
             self.write_json(422, {"message": str(error), "retry": True, "document_check": "retake"})
             return
@@ -1997,7 +2647,11 @@ class Handler(BaseHTTPRequestHandler):
                                   "document_check": "manual_review"})
             return
         if attachment and result["document_check"] != "wrong_document":
-            result.update(document_check="attachment_review", results=[], warnings=[])
+            is_ecg = doc_type == "ecg" or result.get("fields", {}).get("detected_type") == "ecg"
+            if is_ecg:
+                result.update(document_check="attachment_review", warnings=[])
+            else:
+                result.update(document_check="attachment_review", results=[], warnings=[])
         self.write_json(200, result)
 
 

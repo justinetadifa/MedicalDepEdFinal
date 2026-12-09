@@ -77,7 +77,12 @@ function stage_scan(array $config, bool $sample, ?array $fileOverride = null): a
         if ($uploadError === UPLOAD_ERR_NO_FILE) {
             throw new RuntimeException('Choose a PDF, JPG, or PNG file, or capture a page with your camera.');
         }
+        if ($uploadError === UPLOAD_ERR_PARTIAL) {
+            error_log('stage_scan UPLOAD_ERR_PARTIAL for ' . (string)($file['name'] ?? 'unknown'));
+            throw new RuntimeException('The upload was interrupted mid-transfer. Tap retry to upload again.');
+        }
         if ($uploadError !== UPLOAD_ERR_OK || !is_string($file['tmp_name']) || !is_uploaded_file($file['tmp_name'])) {
+            error_log('stage_scan upload error code=' . (int)$uploadError . ' name=' . (string)($file['name'] ?? 'unknown'));
             throw new RuntimeException('The file upload could not be completed. Try again with a PDF, JPG, or PNG file up to 8 MB.');
         }
         $original = $file['tmp_name'];
@@ -111,6 +116,58 @@ function stage_scan(array $config, bool $sample, ?array $fileOverride = null): a
         copy(__DIR__ . '/../samples/northstar-report.png', $target . '.preview.png');
     }
     return ['key' => $key, 'mime' => $mime, 'name' => $name, 'hash' => hash_file('sha256', $target)];
+}
+
+/**
+ * Fallback scan stager for base64-encoded single files (used automatically when mobile WebKit/proxy
+ * interrupts multipart uploads). Runs identical 8 MB, real-MIME finfo, and pixel-bound checks.
+ */
+function stage_scan_from_base64(array $config, string $encoded, string $rawName): array
+{
+    $clean = trim($encoded);
+    if (str_starts_with($clean, 'data:')) {
+        $comma = strpos($clean, ',');
+        $clean = $comma !== false ? substr($clean, $comma + 1) : '';
+    }
+    // Reject oversized base64 strings before decoding (~4/3 expansion + whitespace slack).
+    if ($clean === '' || strlen($clean) > (int)ceil(MAX_SCAN_BYTES * 1.4)) {
+        throw new RuntimeException('This file exceeds the 8 MB upload limit. Split the report or scan at a lower resolution and try again.');
+    }
+    $bytes = base64_decode($clean, true);
+    if ($bytes === false || strlen($bytes) < 1) {
+        throw new RuntimeException('The uploaded scan could not be decoded. Capture or select the file again.');
+    }
+    if (strlen($bytes) > MAX_SCAN_BYTES) {
+        throw new RuntimeException('This file exceeds the 8 MB upload limit. Split the report or scan at a lower resolution and try again.');
+    }
+    $root = scan_root($config);
+    $tmp = $root . DIRECTORY_SEPARATOR . 'tmp_' . bin2hex(random_bytes(12));
+    if (@file_put_contents($tmp, $bytes, LOCK_EX) === false) {
+        throw new RuntimeException('The scan could not be saved to temporary storage.');
+    }
+    try {
+        $mime = (new finfo(FILEINFO_MIME_TYPE))->file($tmp);
+        if (!isset(SCAN_TYPES[$mime])) {
+            throw new RuntimeException('Unsupported file type. Upload a PDF, JPG, or PNG clinical report.');
+        }
+        if ($mime !== 'application/pdf') {
+            $dims = @getimagesize($tmp);
+            if ($dims === false || min($dims[0], $dims[1]) < 350 || $dims[0] * $dims[1] > 30_000_000) {
+                throw new RuntimeException('Try again. Capture or scan the full page clearly (at least 350 pixels per side and under 30 megapixels).');
+            }
+        }
+        $name = basename(str_replace('\\', '/', $rawName));
+        $name = substr(preg_replace('/[^a-zA-Z0-9. _-]/', '_', $name) ?? '', 0, 140) ?: 'camera-scan.' . SCAN_TYPES[$mime];
+        $key = bin2hex(random_bytes(18)) . '.' . SCAN_TYPES[$mime];
+        $target = scan_path($config, $key);
+        if (!@rename($tmp, $target)) {
+            throw new RuntimeException('The scan could not be copied to report storage.');
+        }
+        return ['key' => $key, 'mime' => $mime, 'name' => $name, 'hash' => hash_file('sha256', $target)];
+    } catch (Throwable $e) {
+        @unlink($tmp);
+        throw $e;
+    }
 }
 
 /** Normalize a multi-file $_FILES['report_files'] array into an ordered list of single-file entries. */

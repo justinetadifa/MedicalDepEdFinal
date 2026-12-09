@@ -92,26 +92,43 @@ document.querySelectorAll("form[data-once-form]").forEach(form => {
     });
 });
 
-// --- 3. Unlimited multi-file batch scan upload, camera capture & live RapidOCR extraction (intake screen) ---
+// --- 3. Multi-file batch scan upload, full-screen mobile camera scanner & reliable RapidOCR extraction ---
 const upload = document.querySelector("[data-upload-form]");
 if (upload) {
     const panel = upload.querySelector("[data-camera-panel]");
+    const liveStage = upload.querySelector('[data-camera-stage="live"]');
+    const reviewStage = upload.querySelector('[data-camera-stage="review"]');
     const list = upload.querySelector("[data-camera-list]");
     const view = upload.querySelector("[data-camera-view]");
+    const flashLayer = upload.querySelector("[data-camera-flash]");
+    const statusPill = upload.querySelector("[data-camera-status-pill]");
+    const camErrorBox = upload.querySelector("[data-camera-error]");
+    const camErrorTitle = upload.querySelector("[data-camera-error-title]");
+    const camErrorCopy = upload.querySelector("[data-camera-error-copy]");
+    const camThumbWrap = upload.querySelector("[data-camera-thumb-wrap]");
+    const camThumbImg = upload.querySelector("[data-camera-thumb-img]");
+    const camThumbBadge = upload.querySelector("[data-camera-thumb-badge]");
+    const camAltNative = upload.querySelector("[data-cam-alt-native]");
+    const camAltFiles = upload.querySelector("[data-cam-alt-files]");
+    const camDoneUpload = upload.querySelector("[data-camera-done-upload]");
+    const shotImg = upload.querySelector("[data-camera-shot-img]");
+    const shotMeta = upload.querySelector("[data-camera-shot-meta]");
+    const shotRetakeBtns = Array.from(upload.querySelectorAll("[data-shot-retake]"));
+    const shotAddMoreBtn = upload.querySelector("[data-shot-add-more]");
+    const shotUploadBtn = upload.querySelector("[data-shot-upload]");
+    const nativeCamInput = upload.querySelector("[data-native-camera-input]");
+    const nativeCamBtns = Array.from(upload.querySelectorAll("[data-native-camera-btn]"));
+    const camFilesBtns = Array.from(upload.querySelectorAll("[data-camera-files-btn]"));
+    const closeBtns = Array.from(upload.querySelectorAll("[data-camera-close]"));
+
     const status = upload.querySelector("[data-camera-message]");
     const open = upload.querySelector("[data-camera-open]");
     const uploadTrigger = upload.querySelector("[data-upload-trigger]");
     const captureBtn = upload.querySelector("[data-capture]");
-    const closeBtn = upload.querySelector("[data-camera-close]");
-    const previewBox = upload.querySelector("[data-capture-preview]");
-    const previewImg = upload.querySelector("[data-capture-image]");
-    const previewTitle = upload.querySelector("[data-capture-title]");
-    const previewMeta = upload.querySelector("[data-capture-meta]");
-    const retakeBtn = upload.querySelector("[data-retake]");
-    const clearCaptureBtn = upload.querySelector("[data-clear-capture]");
     const fileSummary = upload.querySelector("[data-file-summary]");
+    const submitRow = upload.querySelector("[data-submit-row]");
     const submit = upload.querySelector("[data-submit-report]") || upload.querySelector("button[type=submit]");
-    const file = upload.querySelector("input[type=file]");
+    const file = upload.querySelector('input[name="report_files[]"]') || upload.querySelector("input[type=file]:not([data-native-camera-input])");
     const dropzone = upload.querySelector("[data-batch-dropzone]");
     const queueWrap = upload.querySelector("[data-batch-queue-wrap]");
     const queueList = upload.querySelector("[data-batch-queue]");
@@ -123,11 +140,12 @@ if (upload) {
     const progressBar = upload.querySelector("[data-batch-progress-bar]");
     const summaryBox = upload.querySelector("[data-batch-summary]");
     const typeCards = Array.from(upload.querySelectorAll("[data-type-card]"));
+    const apeYearInput = upload.querySelector('input[name="ape_year"]');
     const isClinic = upload.dataset.isClinic === "1";
     const batchEndpoint = upload.dataset.batchEndpoint || window.location.href;
     const csrfToken = upload.dataset.csrf || (upload.querySelector('input[name="csrf_token"]')?.value ?? "");
     const resultsBase = upload.dataset.resultsBase || "?page=diagnostics&view=results";
-    const defaultSubmitText = submit ? submit.textContent : "Upload & extract all files";
+    const defaultSubmitText = submit ? submit.textContent : "Upload & extract";
 
     const DOC_TYPE_LABELS = {
         laboratory: "Laboratory",
@@ -137,11 +155,11 @@ if (upload) {
     };
 
     let stream;
-    let previewUrl = "";
     let lastDeviceId = "";
     let submitting = false;
     let captureCounter = 0;
     let itemSeq = 0;
+    let pendingShot = null;
     const queue = [];
 
     function activeDocType() {
@@ -151,12 +169,45 @@ if (upload) {
         return sel ? sel.value : "laboratory";
     }
 
+    function syncCameraStatusPill() {
+        if (!statusPill) return;
+        const catLbl = DOC_TYPE_LABELS[activeDocType()] || "Report";
+        const yr = apeYearInput && apeYearInput.value ? " · " + apeYearInput.value.trim() : "";
+        const pendingN = queue.filter(i => i.state === "queued" || i.state === "error").length;
+        statusPill.textContent = pendingN > 0
+            ? `${catLbl} · ${pendingN} ${pendingN === 1 ? "page" : "pages"} queued`
+            : `${catLbl}${yr}`;
+    }
+
+    function syncCameraControls() {
+        const queuedItems = queue.filter(i => i.state === "queued" || i.state === "error");
+        const count = queuedItems.length;
+        const lastWithThumb = [...queuedItems].reverse().find(i => i.thumbUrl);
+        if (camThumbWrap) camThumbWrap.hidden = count === 0;
+        if (camAltNative) camAltNative.hidden = count > 0;
+        if (camThumbBadge) camThumbBadge.textContent = String(count);
+        if (camThumbImg) {
+            if (lastWithThumb && lastWithThumb.thumbUrl) {
+                camThumbImg.src = lastWithThumb.thumbUrl;
+            } else {
+                camThumbImg.removeAttribute("src");
+            }
+        }
+        if (camDoneUpload) {
+            camDoneUpload.hidden = count === 0;
+            camDoneUpload.textContent = count > 0 ? `Upload (${count})` : "Upload";
+        }
+        if (camAltFiles) camAltFiles.hidden = count > 0;
+        syncCameraStatusPill();
+    }
+
     function syncTypeCards() {
         const current = activeDocType();
         typeCards.forEach(card => {
             const radio = card.querySelector('input[type="radio"]');
             card.classList.toggle("is-selected", Boolean(radio && radio.value === current));
         });
+        syncCameraStatusPill();
     }
 
     typeCards.forEach(card => {
@@ -174,7 +225,9 @@ if (upload) {
             });
         }
     });
+    if (apeYearInput) apeYearInput.addEventListener("input", syncCameraStatusPill);
     syncTypeCards();
+    updateSubmitLabel();
 
     function formatSize(bytes) {
         if (bytes >= 1024 * 1024) {
@@ -190,16 +243,31 @@ if (upload) {
         status.hidden = !message;
     }
 
-    function revokePreview() {
-        if (previewUrl) {
-            URL.revokeObjectURL(previewUrl);
-            previewUrl = "";
+    function clearPendingShot() {
+        if (pendingShot && pendingShot.url) {
+            URL.revokeObjectURL(pendingShot.url);
         }
-        if (previewImg) previewImg.removeAttribute("src");
-        if (previewBox) previewBox.hidden = true;
+        pendingShot = null;
+        if (shotImg) shotImg.removeAttribute("src");
     }
 
-    function stopCamera() {
+    function showCameraStage(mode) {
+        if (liveStage) liveStage.hidden = mode !== "live";
+        if (reviewStage) reviewStage.hidden = mode !== "review";
+    }
+
+    function setCameraError(title, copy) {
+        if (!camErrorBox) return;
+        if (!title) {
+            camErrorBox.hidden = true;
+            return;
+        }
+        if (camErrorTitle) camErrorTitle.textContent = title;
+        if (camErrorCopy) camErrorCopy.textContent = copy || "";
+        camErrorBox.hidden = false;
+    }
+
+    function stopTracksOnly() {
         if (stream) {
             stream.getTracks().forEach(track => {
                 track.onended = null;
@@ -209,29 +277,55 @@ if (upload) {
         }
         if (view) view.srcObject = null;
         if (captureBtn) captureBtn.disabled = true;
+    }
+
+    function stopCamera() {
+        stopTracksOnly();
+        clearPendingShot();
+        setCameraError("");
+        showCameraStage("live");
         if (panel) panel.hidden = true;
+        document.body.classList.remove("cam-open");
+    }
+
+    function shortCameraLabel(rawLabel, idx) {
+        const cleaned = (rawLabel || "")
+            .replace(/\s*\([^)]*\)/g, "")
+            .replace(/\bcamera\b/gi, "")
+            .replace(/\s+/g, " ")
+            .trim();
+        if (!cleaned) return "Camera " + (idx + 1);
+        return cleaned.length > 18 ? cleaned.slice(0, 17) + "…" : cleaned;
     }
 
     async function refreshCameraList(activeDeviceId) {
         if (!navigator.mediaDevices?.enumerateDevices || !list) return;
         const devices = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === "videoinput");
-        list.replaceChildren(...devices.map((d, i) => new Option(d.label || "Camera " + (i + 1), d.deviceId)));
+        list.replaceChildren(...devices.map((d, i) => new Option(shortCameraLabel(d.label, i), d.deviceId)));
         if (activeDeviceId && devices.some(d => d.deviceId === activeDeviceId)) {
             list.value = activeDeviceId;
         } else if (list.options[0]) {
             list.value = list.options[0].value;
         }
         if (list.value) lastDeviceId = list.value;
+        const wrap = list.closest(".cam-lens-wrap");
+        if (wrap) wrap.hidden = devices.length <= 1;
     }
 
     async function startCamera(deviceId) {
         if (submitting || !view || !panel) return;
+        panel.hidden = false;
+        document.body.classList.add("cam-open");
+        showCameraStage("live");
+        syncCameraControls();
+        setCameraError("");
+
         if (!navigator.mediaDevices?.getUserMedia) {
-            showMessage("Camera access requires http://localhost or HTTPS. Use Add scanned files instead.", "error");
+            setCameraError("Live camera unavailable here", "Open your phone’s built-in camera below or choose scanned files instead.");
             return;
         }
         if (open) open.disabled = true;
-        stopCamera();
+        stopTracksOnly();
         try {
             const preferredId = deviceId || lastDeviceId;
             const constraints = preferredId
@@ -241,7 +335,10 @@ if (upload) {
                 stream = await navigator.mediaDevices.getUserMedia({ video: constraints, audio: false });
             } catch (firstError) {
                 if (preferredId) {
-                    stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
+                    stream = await navigator.mediaDevices.getUserMedia({
+                        video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+                        audio: false,
+                    });
                 } else {
                     throw firstError;
                 }
@@ -249,29 +346,28 @@ if (upload) {
             const track = stream.getVideoTracks()[0];
             if (track) {
                 track.onended = () => {
-                    stopCamera();
-                    showMessage("The camera disconnected. Reconnect it or choose Add scanned files.", "error");
+                    stopTracksOnly();
+                    setCameraError("Camera disconnected", "Tap below to use your phone’s built-in camera or pick files.");
                 };
             }
             view.srcObject = stream;
-            panel.hidden = false;
             await view.play().catch(() => {});
             await refreshCameraList(track ? track.getSettings().deviceId : "");
             if (captureBtn) captureBtn.disabled = !(view.videoWidth > 0);
             showMessage("");
         } catch {
-            stopCamera();
-            showMessage("Camera access failed. Check browser camera permissions or use Add scanned files.", "error");
+            stopTracksOnly();
+            setCameraError("Camera permission needed", "Allow camera access in your browser, or use your phone’s built-in camera below.");
         } finally {
             if (open) open.disabled = false;
         }
     }
 
     function validateSelectedFile(selected) {
-        if (!selected) return "Choose a PDF, JPG, or PNG file, or capture a page with your camera.";
+        if (!selected) return "Choose a PDF, JPG, or PNG file, or scan a page with your camera.";
         if (selected.size < 1) return "The selected file is empty.";
         if (selected.size > MAX_UPLOAD_BYTES) {
-            return "Exceeds the 8 MB per-file limit (" + formatSize(selected.size) + "). Split or scan at a lower resolution.";
+            return "Exceeds the 8 MB per-file limit (" + formatSize(selected.size) + "). Scan at a lower resolution.";
         }
         const mimeOk = selected.type ? ALLOWED_MIME.has(selected.type) : false;
         const extOk = ALLOWED_EXT.test(selected.name || "");
@@ -281,23 +377,6 @@ if (upload) {
 
     function isImageFile(f) {
         return f && (f.type === "image/jpeg" || f.type === "image/png" || /\.(?:jpe?g|png)$/i.test(f.name || ""));
-    }
-
-    function showImagePreview(selected, capturedFromCamera, dimensionsText = "") {
-        revokePreview();
-        if (!previewBox || !previewImg || !selected || !isImageFile(selected)) return;
-        previewUrl = URL.createObjectURL(selected);
-        previewImg.src = previewUrl;
-        if (previewTitle) {
-            previewTitle.textContent = capturedFromCamera ? "Last captured page (added to queue)" : "Selected scan preview";
-        }
-        if (previewMeta) {
-            const parts = [formatSize(selected.size)];
-            if (dimensionsText) parts.unshift(dimensionsText);
-            previewMeta.textContent = selected.name + " · " + parts.join(" · ");
-        }
-        if (retakeBtn) retakeBtn.hidden = !capturedFromCamera;
-        previewBox.hidden = false;
     }
 
     function updateSubmitLabel() {
@@ -312,9 +391,10 @@ if (upload) {
             }
         }
         if (clearQueueBtn) clearQueueBtn.hidden = queue.length === 0;
+        if (submitRow) submitRow.hidden = pendingCount === 0 && !submitting;
         if (fileSummary) {
             if (queue.length > 0) {
-                const totalBytes = queue.reduce((acc, i) => acc + i.file.size, 0);
+                const totalBytes = queue.reduce((acc, i) => acc + i.size, 0);
                 fileSummary.textContent = queue.length + (queue.length === 1 ? " file queued" : " files queued") + " · " + formatSize(totalBytes) + " total";
                 fileSummary.hidden = false;
             } else {
@@ -322,6 +402,7 @@ if (upload) {
                 fileSummary.hidden = true;
             }
         }
+        syncCameraControls();
     }
 
     function renderQueue() {
@@ -334,7 +415,7 @@ if (upload) {
             const done = queue.filter(i => i.state === "extracted" || i.state === "saved" || i.state === "duplicate").length;
             queueCount.textContent = done > 0
                 ? `${queue.length} ${queue.length === 1 ? "file" : "files"} · ${done} processed`
-                : `${queue.length} ${queue.length === 1 ? "file" : "files"} queued for OCR`;
+                : `${queue.length} ${queue.length === 1 ? "file" : "files"} queued`;
         }
         const frag = document.createDocumentFragment();
         queue.forEach(item => {
@@ -355,9 +436,9 @@ if (upload) {
             const info = document.createElement("div");
             info.className = "batch-q-info";
             const title = document.createElement("strong");
-            title.textContent = item.file.name;
+            title.textContent = item.name;
             const meta = document.createElement("small");
-            meta.textContent = formatSize(item.file.size) + (item.message ? " · " + item.message : "");
+            meta.textContent = formatSize(item.size) + (item.message ? " · " + item.message : "");
             info.append(title, meta);
 
             const controls = document.createElement("div");
@@ -366,7 +447,7 @@ if (upload) {
             if (item.state === "queued" || item.state === "error") {
                 const sel = document.createElement("select");
                 sel.className = "batch-q-type";
-                sel.setAttribute("aria-label", "Category for " + item.file.name);
+                sel.setAttribute("aria-label", "Category for " + item.name);
                 sel.disabled = submitting;
                 Object.entries(DOC_TYPE_LABELS).forEach(([k, lbl]) => {
                     sel.add(new Option(lbl, k, false, item.docType === k));
@@ -377,12 +458,12 @@ if (upload) {
                 const pill = document.createElement("span");
                 pill.className = "batch-q-pill is-" + item.state;
                 pill.textContent = item.state === "scanning"
-                    ? "Scanning OCR…"
+                    ? "Scanning…"
                     : item.state === "extracted"
-                        ? (item.readingCount + " tests ✓")
+                        ? (item.readingCount + " tests")
                         : item.state === "duplicate"
                             ? "Already uploaded"
-                            : "Saved ✓";
+                            : "Saved";
                 controls.appendChild(pill);
             }
 
@@ -390,7 +471,7 @@ if (upload) {
                 const link = document.createElement("a");
                 link.className = "batch-q-link";
                 link.href = item.reviewUrl;
-                link.textContent = isClinic ? "Review →" : "Open →";
+                link.textContent = isClinic ? "Review" : "Open";
                 controls.appendChild(link);
             }
 
@@ -398,7 +479,7 @@ if (upload) {
                 const rm = document.createElement("button");
                 rm.type = "button";
                 rm.className = "batch-q-remove";
-                rm.setAttribute("aria-label", "Remove " + item.file.name);
+                rm.setAttribute("aria-label", "Remove " + item.name);
                 rm.textContent = "×";
                 rm.addEventListener("click", () => {
                     const idx = queue.findIndex(q => q.id === item.id);
@@ -418,35 +499,125 @@ if (upload) {
         updateSubmitLabel();
     }
 
-    function addFilesToQueue(fileList) {
+    function canvasToJpegBlob(canvas, quality) {
+        return new Promise(resolve => canvas.toBlob(resolve, "image/jpeg", quality));
+    }
+
+    async function normalizeNativeImageFile(f) {
+        // Compress oversized >2.5 MB phone camera images cleanly on-canvas so mobile uploads stay fast & crisp.
+        if (!f || !f.type.startsWith("image/") || f.size <= 2.5 * 1024 * 1024) {
+            const buf = await f.arrayBuffer();
+            const bytes = new Uint8Array(buf);
+            return {
+                bytes,
+                mime: f.type || "image/jpeg",
+                name: f.name || ("camera-scan-" + (++captureCounter) + ".jpg"),
+                size: bytes.byteLength,
+                file: f,
+            };
+        }
+        try {
+            const url = URL.createObjectURL(f);
+            const img = await new Promise((resolve, reject) => {
+                const el = new Image();
+                el.onload = () => resolve(el);
+                el.onerror = reject;
+                el.src = url;
+            });
+            URL.revokeObjectURL(url);
+            const maxDim = 2048;
+            const scale = Math.min(1, maxDim / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+            const canvas = document.createElement("canvas");
+            canvas.width = Math.max(1, Math.round((img.naturalWidth || 1) * scale));
+            canvas.height = Math.max(1, Math.round((img.naturalHeight || 1) * scale));
+            canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+            let blob = await canvasToJpegBlob(canvas, 0.86);
+            if (blob && blob.size > MAX_UPLOAD_BYTES) blob = await canvasToJpegBlob(canvas, 0.76);
+            if (blob) {
+                const bytes = new Uint8Array(await blob.arrayBuffer());
+                const baseName = (f.name || "camera-scan").replace(/\.[^.]+$/, "") + ".jpg";
+                return { bytes, mime: "image/jpeg", name: baseName, size: bytes.byteLength, file: null };
+            }
+        } catch {
+            // Fall through to raw bytes if decoding fails
+        }
+        const buf = await f.arrayBuffer();
+        const bytes = new Uint8Array(buf);
+        return { bytes, mime: f.type || "image/jpeg", name: f.name || "camera-scan.jpg", size: bytes.byteLength, file: f };
+    }
+
+    function pushMemoryItemToQueue(entry) {
+        const memBlob = new Blob([entry.bytes], { type: entry.mime });
+        const thumbUrl = entry.mime.startsWith("image/") ? URL.createObjectURL(memBlob) : "";
+        queue.push({
+            id: ++itemSeq,
+            file: entry.file || null,
+            bytes: entry.bytes,
+            mime: entry.mime,
+            name: entry.name,
+            size: entry.size,
+            docType: activeDocType(),
+            state: "queued",
+            message: "Ready to upload",
+            thumbUrl,
+            reviewUrl: "",
+            reportUrl: "",
+            readingCount: 0,
+            panels: [],
+        });
+        if (summaryBox) summaryBox.hidden = true;
+        renderQueue();
+    }
+
+    async function addFilesToQueue(fileList, fromNativeCamera = false) {
         const chosen = Array.from(fileList || []);
         if (!chosen.length) return;
         const rejected = [];
-        const defaultType = activeDocType();
-        let lastValidImage = null;
-        chosen.forEach(f => {
+        for (const f of chosen) {
+            if (fromNativeCamera) {
+                try {
+                    const norm = await normalizeNativeImageFile(f);
+                    if (norm.size < 1 || norm.size > MAX_UPLOAD_BYTES) {
+                        rejected.push(norm.name + ": Exceeds 8 MB upload limit.");
+                        continue;
+                    }
+                    pushMemoryItemToQueue(norm);
+                } catch {
+                    rejected.push((f.name || "Photo") + ": Could not read captured photo.");
+                }
+                continue;
+            }
             const err = validateSelectedFile(f);
             if (err) {
                 rejected.push(f.name + ": " + err);
-                return;
+                continue;
             }
-            const thumbUrl = isImageFile(f) ? URL.createObjectURL(f) : "";
+            let bytes = null;
+            try {
+                bytes = new Uint8Array(await f.arrayBuffer());
+            } catch {
+                bytes = null;
+            }
+            const mime = f.type || (/\.pdf$/i.test(f.name) ? "application/pdf" : (/\.png$/i.test(f.name) ? "image/png" : "image/jpeg"));
+            const thumbUrl = isImageFile(f)
+                ? URL.createObjectURL(bytes ? new Blob([bytes], { type: mime }) : f)
+                : "";
             queue.push({
                 id: ++itemSeq,
                 file: f,
-                docType: defaultType,
+                bytes,
+                mime,
+                name: f.name,
+                size: bytes ? bytes.byteLength : f.size,
+                docType: activeDocType(),
                 state: "queued",
-                message: "Ready for RapidOCR",
+                message: "Ready to upload",
                 thumbUrl,
                 reviewUrl: "",
                 reportUrl: "",
                 readingCount: 0,
                 panels: [],
             });
-            if (isImageFile(f)) lastValidImage = f;
-        });
-        if (lastValidImage && chosen.length === 1) {
-            showImagePreview(lastValidImage, false);
         }
         if (rejected.length) {
             showMessage(rejected.slice(0, 2).join(" "), "error");
@@ -469,11 +640,37 @@ if (upload) {
         });
     }
 
+    camFilesBtns.forEach(btn => {
+        btn.addEventListener("click", () => {
+            if (submitting || !file) return;
+            stopCamera();
+            file.click();
+        });
+    });
+
+    nativeCamBtns.forEach(btn => {
+        btn.addEventListener("click", () => {
+            if (submitting || !nativeCamInput) return;
+            stopCamera();
+            nativeCamInput.click();
+        });
+    });
+
+    if (nativeCamInput) {
+        nativeCamInput.addEventListener("change", async () => {
+            if (nativeCamInput.files && nativeCamInput.files.length > 0) {
+                await addFilesToQueue(nativeCamInput.files, true);
+                nativeCamInput.value = "";
+                if (queueWrap) queueWrap.scrollIntoView({ behavior: "smooth", block: "nearest" });
+            }
+        });
+    }
+
     if (file) {
-        file.addEventListener("change", () => {
+        file.addEventListener("change", async () => {
             stopCamera();
             if (file.files && file.files.length > 0) {
-                addFilesToQueue(file.files);
+                await addFilesToQueue(file.files, false);
                 file.value = "";
             }
         });
@@ -489,12 +686,12 @@ if (upload) {
         ["dragleave", "dragend"].forEach(evt => {
             dropzone.addEventListener(evt, () => dropzone.classList.remove("is-dragover"));
         });
-        dropzone.addEventListener("drop", e => {
+        dropzone.addEventListener("drop", async e => {
             e.preventDefault();
             dropzone.classList.remove("is-dragover");
             if (submitting) return;
             if (e.dataTransfer?.files?.length) {
-                addFilesToQueue(e.dataTransfer.files);
+                await addFilesToQueue(e.dataTransfer.files, false);
             }
         });
     }
@@ -504,7 +701,6 @@ if (upload) {
             if (submitting) return;
             queue.forEach(item => { if (item.thumbUrl) URL.revokeObjectURL(item.thumbUrl); });
             queue.length = 0;
-            revokePreview();
             if (progressBox) progressBox.hidden = true;
             if (summaryBox) summaryBox.hidden = true;
             showMessage("");
@@ -524,68 +720,218 @@ if (upload) {
             if (stream) refreshCameraList(lastDeviceId);
         });
     }
-    if (closeBtn) {
-        closeBtn.addEventListener("click", () => {
+    closeBtns.forEach(btn => {
+        btn.addEventListener("click", () => {
             stopCamera();
             showMessage("");
         });
+    });
+    if (camThumbWrap) {
+        camThumbWrap.addEventListener("click", () => {
+            stopCamera();
+            if (queueWrap) queueWrap.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        });
     }
-
-    function canvasToJpegBlob(canvas, quality) {
-        return new Promise(resolve => canvas.toBlob(resolve, "image/jpeg", quality));
+    if (camDoneUpload) {
+        camDoneUpload.addEventListener("click", () => {
+            stopCamera();
+            runBatchUpload();
+        });
     }
+    document.addEventListener("keydown", e => {
+        if (e.key === "Escape" && panel && !panel.hidden) {
+            stopCamera();
+        }
+    });
 
     if (captureBtn && view) {
         captureBtn.addEventListener("click", async () => {
-            if (!view.videoWidth || !view.videoHeight) {
-                showMessage("Wait for the live camera preview and try capturing again.", "warn");
-                return;
-            }
+            if (!view.videoWidth || !view.videoHeight) return;
             captureBtn.disabled = true;
+            if (flashLayer) {
+                flashLayer.classList.remove("is-flashing");
+                void flashLayer.offsetWidth;
+                flashLayer.classList.add("is-flashing");
+            }
+            const maxDim = 2048;
+            const scale = Math.min(1, maxDim / Math.max(view.videoWidth, view.videoHeight));
             const canvas = document.createElement("canvas");
-            canvas.width = view.videoWidth;
-            canvas.height = view.videoHeight;
-            canvas.getContext("2d").drawImage(view, 0, 0);
-            let blob = await canvasToJpegBlob(canvas, 0.93);
-            if (blob && blob.size > MAX_UPLOAD_BYTES) blob = await canvasToJpegBlob(canvas, 0.82);
+            canvas.width = Math.max(1, Math.round(view.videoWidth * scale));
+            canvas.height = Math.max(1, Math.round(view.videoHeight * scale));
+            canvas.getContext("2d").drawImage(view, 0, 0, canvas.width, canvas.height);
+
+            let blob = await canvasToJpegBlob(canvas, 0.88);
+            if (blob && blob.size > 4 * 1024 * 1024) blob = await canvasToJpegBlob(canvas, 0.78);
             if (!blob || blob.size > MAX_UPLOAD_BYTES) {
                 captureBtn.disabled = false;
-                showMessage("Could not capture a valid image under 8 MB. Try again.", "error");
+                setCameraError("Could not capture image", "Try capturing again or use your phone’s built-in camera.");
                 return;
             }
+            // Immediately materialize into an immutable Uint8Array so iOS WKWebView never drops the blob on upload.
+            const bytes = new Uint8Array(await blob.arrayBuffer());
+            const memBlob = new Blob([bytes], { type: "image/jpeg" });
+            clearPendingShot();
             captureCounter += 1;
-            const capturedFile = new File([blob], "camera-scan-" + captureCounter + ".jpg", { type: "image/jpeg" });
-            stopCamera();
-            addFilesToQueue([capturedFile]);
-            showImagePreview(capturedFile, true, canvas.width + "×" + canvas.height + " px");
-            showMessage("Page #" + captureCounter + " added to your batch queue. Capture more pages or start scanning.");
+            pendingShot = {
+                bytes,
+                mime: "image/jpeg",
+                name: "camera-scan-" + captureCounter + ".jpg",
+                size: bytes.byteLength,
+                url: URL.createObjectURL(memBlob),
+            };
+            if (shotImg) shotImg.src = pendingShot.url;
+            if (shotMeta) shotMeta.textContent = `${canvas.width}×${canvas.height} · ${formatSize(bytes.byteLength)}`;
+            showCameraStage("review");
             captureBtn.disabled = false;
         });
     }
 
-    if (retakeBtn) {
-        retakeBtn.addEventListener("click", () => {
-            if (!submitting) startCamera(lastDeviceId);
+    shotRetakeBtns.forEach(btn => {
+        btn.addEventListener("click", () => {
+            clearPendingShot();
+            showCameraStage("live");
+            if (view && stream) view.play().catch(() => {});
+        });
+    });
+
+    if (shotAddMoreBtn) {
+        shotAddMoreBtn.addEventListener("click", () => {
+            if (!pendingShot) return;
+            pushMemoryItemToQueue(pendingShot);
+            clearPendingShot();
+            showCameraStage("live");
+            if (view && stream) view.play().catch(() => {});
         });
     }
-    if (clearCaptureBtn) {
-        clearCaptureBtn.addEventListener("click", () => {
-            if (!submitting) revokePreview();
+
+    if (shotUploadBtn) {
+        shotUploadBtn.addEventListener("click", () => {
+            if (pendingShot) {
+                pushMemoryItemToQueue(pendingShot);
+                clearPendingShot();
+            }
+            stopCamera();
+            runBatchUpload();
         });
+    }
+
+    function bytesToBase64(uint8) {
+        let binary = "";
+        const step = 0x8000;
+        for (let i = 0; i < uint8.length; i += step) {
+            binary += String.fromCharCode.apply(null, uint8.subarray(i, i + step));
+        }
+        return btoa(binary);
+    }
+
+    function xhrPost(url, body, contentType, onUploadFraction) {
+        return new Promise((resolve, reject) => {
+            const xhr = new XMLHttpRequest();
+            xhr.open("POST", url, true);
+            xhr.withCredentials = true;
+            xhr.timeout = 120000;
+            xhr.setRequestHeader("X-Requested-With", "fetch");
+            if (contentType) xhr.setRequestHeader("Content-Type", contentType);
+            if (xhr.upload && typeof onUploadFraction === "function") {
+                xhr.upload.onprogress = evt => {
+                    if (evt.lengthComputable && evt.total > 0) {
+                        onUploadFraction(Math.min(1, evt.loaded / evt.total));
+                    }
+                };
+            }
+            xhr.onload = () => {
+                let data = null;
+                try {
+                    data = JSON.parse(xhr.responseText);
+                } catch {
+                    data = null;
+                }
+                resolve({ status: xhr.status, ok: xhr.status >= 200 && xhr.status < 300, data });
+            };
+            xhr.onerror = () => reject(new Error("network"));
+            xhr.ontimeout = () => reject(new Error("timeout"));
+            xhr.send(body);
+        });
+    }
+
+    async function uploadSingleItem(item, apeYearVal, empIdVal, onFraction) {
+        // 1. Primary path: memory-backed Blob via XMLHttpRequest multipart/form-data.
+        const blobToSend = item.bytes
+            ? new Blob([item.bytes], { type: item.mime })
+            : item.file;
+        const fd = new FormData();
+        fd.append("csrf_token", csrfToken);
+        fd.append("action", "upload_batch_item");
+        fd.append("document_type", item.docType);
+        fd.append("ape_year", apeYearVal);
+        if (empIdVal) fd.append("employee_id", empIdVal);
+        fd.append("report_file", blobToSend, item.name);
+
+        let res = null;
+        let transportFailed = false;
+        try {
+            res = await xhrPost(batchEndpoint, fd, null, onFraction);
+        } catch {
+            transportFailed = true;
+        }
+
+        const msgText = (res && res.data && res.data.message) ? String(res.data.message) : "";
+        const shouldFallbackB64 = transportFailed
+            || (res && !res.ok && (
+                res.status === 400
+                || res.status === 502
+                || /upload could not be completed|interrupted mid-transfer|empty/i.test(msgText)
+            ));
+
+        // 2. Automatic resilient fallback for iOS WKWebView / tunnel multipart quirks: standard URL-encoded base64 POST.
+        if (shouldFallbackB64) {
+            let rawBytes = item.bytes;
+            if (!rawBytes && item.file) {
+                try {
+                    rawBytes = new Uint8Array(await item.file.arrayBuffer());
+                    item.bytes = rawBytes;
+                } catch {
+                    rawBytes = null;
+                }
+            }
+            if (rawBytes && rawBytes.byteLength > 0 && rawBytes.byteLength <= MAX_UPLOAD_BYTES) {
+                const params = new URLSearchParams();
+                params.set("csrf_token", csrfToken);
+                params.set("action", "upload_batch_item");
+                params.set("document_type", item.docType);
+                params.set("ape_year", apeYearVal);
+                if (empIdVal) params.set("employee_id", empIdVal);
+                params.set("file_name", item.name);
+                params.set("file_b64", bytesToBase64(rawBytes));
+                try {
+                    res = await xhrPost(
+                        batchEndpoint,
+                        params.toString(),
+                        "application/x-www-form-urlencoded; charset=UTF-8",
+                        onFraction
+                    );
+                    transportFailed = false;
+                } catch {
+                    transportFailed = true;
+                }
+            }
+        }
+        return { res, transportFailed };
     }
 
     function renderBatchSummary(stats, firstReviewUrl, mainCat) {
         if (!summaryBox) return;
         const panelsList = Array.from(stats.panels);
+        const anySucceeded = stats.uploaded > 0 || stats.duplicates > 0;
         const heading = stats.failed === 0
-            ? "Batch scan & OCR complete"
-            : "Batch finished with " + stats.failed + " file(s) needing attention";
+            ? (stats.uploaded === 1 ? "Scan uploaded" : "All scans uploaded")
+            : (anySucceeded ? "Uploaded with some issues" : "Upload couldn’t finish");
         const parts = [];
         if (stats.uploaded > 0) parts.push(stats.uploaded + (stats.uploaded === 1 ? " scan saved" : " scans saved"));
-        if (stats.readings > 0) parts.push(stats.readings + " lab values extracted via OCR");
-        if (panelsList.length > 0) parts.push("Panels: " + panelsList.join(", "));
-        if (stats.duplicates > 0) parts.push(stats.duplicates + " already uploaded");
-        if (stats.failed > 0) parts.push(stats.failed + " failed (you can retry them)");
+        if (stats.readings > 0) parts.push(stats.readings + " lab values extracted");
+        if (panelsList.length > 0) parts.push(panelsList.join(", "));
+        if (stats.duplicates > 0) parts.push(stats.duplicates + " already on file");
+        if (stats.failed > 0) parts.push(stats.failed + " failed");
 
         summaryBox.replaceChildren();
         const strong = document.createElement("strong");
@@ -595,19 +941,38 @@ if (upload) {
         const actions = document.createElement("div");
         actions.className = "actions";
 
-        const viewUrl = resultsBase + "&cat=" + encodeURIComponent(mainCat === "other" ? "laboratory" : mainCat);
-        const viewBtn = document.createElement("a");
-        viewBtn.className = "button primary";
-        viewBtn.href = viewUrl;
-        viewBtn.textContent = "View uploaded results →";
-        actions.appendChild(viewBtn);
+        if (anySucceeded) {
+            if (firstReviewUrl) {
+                const revBtn = document.createElement("a");
+                revBtn.className = "button primary";
+                revBtn.href = firstReviewUrl;
+                revBtn.textContent = isClinic ? "Review report" : "Open report";
+                actions.appendChild(revBtn);
+            }
+            const viewUrl = resultsBase + "&cat=" + encodeURIComponent(mainCat === "other" ? "laboratory" : mainCat);
+            const viewBtn = document.createElement("a");
+            viewBtn.className = firstReviewUrl ? "button secondary" : "button primary";
+            viewBtn.href = viewUrl;
+            viewBtn.textContent = "View results";
+            actions.appendChild(viewBtn);
+        }
 
-        if (firstReviewUrl) {
-            const revBtn = document.createElement("a");
-            revBtn.className = "button secondary";
-            revBtn.href = firstReviewUrl;
-            revBtn.textContent = isClinic ? "Review first report" : "Open first report";
-            actions.appendChild(revBtn);
+        if (stats.failed > 0) {
+            const retryBtn = document.createElement("button");
+            retryBtn.type = "button";
+            retryBtn.className = anySucceeded ? "button secondary" : "button primary";
+            retryBtn.textContent = "Retry failed";
+            retryBtn.addEventListener("click", () => runBatchUpload());
+            actions.appendChild(retryBtn);
+
+            if (!anySucceeded) {
+                const scanAgain = document.createElement("button");
+                scanAgain.type = "button";
+                scanAgain.className = "button secondary";
+                scanAgain.textContent = "Scan again";
+                scanAgain.addEventListener("click", () => startCamera(lastDeviceId));
+                actions.appendChild(scanAgain);
+            }
         }
 
         summaryBox.className = "batch-summary-box" + (stats.failed > 0 ? " has-errors" : "");
@@ -615,10 +980,8 @@ if (upload) {
         summaryBox.hidden = false;
     }
 
-    upload.addEventListener("submit", async event => {
-        event.preventDefault();
+    async function runBatchUpload() {
         if (submitting) return;
-
         const empSelect = upload.querySelector('select[name="employee_id"]');
         if (empSelect && !empSelect.value) {
             showMessage("Select an employee before uploading scanned reports.", "error");
@@ -627,7 +990,7 @@ if (upload) {
         }
         const pending = queue.filter(i => i.state === "queued" || i.state === "error");
         if (pending.length === 0) {
-            showMessage("Add at least one PDF, JPG, or PNG scan (or capture a page) before starting OCR.", "error");
+            showMessage("Scan a page with your camera or choose a PDF, JPG, or PNG file first.", "error");
             return;
         }
 
@@ -635,7 +998,7 @@ if (upload) {
         stopCamera();
         if (submit) {
             submit.disabled = true;
-            submit.textContent = "Scanning & extracting…";
+            submit.textContent = "Uploading & scanning…";
         }
         if (open) open.disabled = true;
         if (uploadTrigger) uploadTrigger.disabled = true;
@@ -643,8 +1006,13 @@ if (upload) {
         if (summaryBox) summaryBox.hidden = true;
         showMessage("");
 
-        if (progressBox) progressBox.hidden = false;
-        const apeYearVal = upload.querySelector('input[name="ape_year"]')?.value ?? "";
+        if (progressBox) {
+            progressBox.hidden = false;
+            progressBox.classList.remove("is-done", "is-error");
+            progressBox.classList.add("is-running");
+            progressBox.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        }
+        const apeYearVal = apeYearInput ? apeYearInput.value : "";
         const empIdVal = empSelect ? empSelect.value : "";
 
         const stats = { uploaded: 0, duplicates: 0, failed: 0, readings: 0, panels: new Set() };
@@ -654,58 +1022,41 @@ if (upload) {
         for (let i = 0; i < total; i++) {
             const item = pending[i];
             item.state = "scanning";
-            item.message = "Uploading & running RapidOCR…";
+            item.message = "Uploading & running OCR…";
             renderQueue();
 
-            const pctBefore = Math.round((i / total) * 100);
-            if (progressLabel) progressLabel.textContent = `Scanning file ${i + 1} of ${total}: ${item.file.name}`;
-            if (progressPct) progressPct.textContent = pctBefore + "%";
-            if (progressBar) progressBar.value = pctBefore;
+            const updatePct = frac => {
+                const pct = Math.min(99, Math.round(((i + frac * 0.85) / total) * 100));
+                if (progressPct) progressPct.textContent = pct + "%";
+                if (progressBar) progressBar.value = pct;
+            };
+            if (progressLabel) progressLabel.textContent = total === 1
+                ? `Uploading ${item.name}…`
+                : `Uploading ${i + 1} of ${total}: ${item.name}`;
+            updatePct(0.1);
 
-            const fd = new FormData();
-            fd.append("csrf_token", csrfToken);
-            fd.append("action", "upload_batch_item");
-            fd.append("document_type", item.docType);
-            fd.append("ape_year", apeYearVal);
-            if (empIdVal) fd.append("employee_id", empIdVal);
-            fd.append("report_file", item.file, item.file.name);
-
-            try {
-                const resp = await fetch(batchEndpoint, {
-                    method: "POST",
-                    body: fd,
-                    credentials: "same-origin",
-                    headers: { "X-Requested-With": "fetch" },
-                });
-                let data = null;
-                try {
-                    data = await resp.json();
-                } catch {
-                    data = null;
-                }
-                if (resp.ok && data && data.ok) {
-                    item.state = data.status === "duplicate" ? "duplicate" : (data.reading_count > 0 ? "extracted" : "saved");
-                    item.message = data.message || "Uploaded";
-                    item.reviewUrl = data.review_url || data.report_url || "";
-                    item.reportUrl = data.report_url || "";
-                    item.readingCount = Number(data.reading_count || 0);
-                    item.panels = Array.isArray(data.panels) ? data.panels : [];
-                    if (!firstReviewUrl && item.reviewUrl) firstReviewUrl = item.reviewUrl;
-                    if (data.status === "duplicate") {
-                        stats.duplicates += 1;
-                    } else {
-                        stats.uploaded += 1;
-                        stats.readings += item.readingCount;
-                        item.panels.forEach(p => stats.panels.add(p));
-                    }
+            const { res, transportFailed } = await uploadSingleItem(item, apeYearVal, empIdVal, frac => updatePct(frac));
+            if (!transportFailed && res && res.ok && res.data && res.data.ok) {
+                const data = res.data;
+                item.state = data.status === "duplicate" ? "duplicate" : (data.reading_count > 0 ? "extracted" : "saved");
+                item.message = data.message || "Uploaded";
+                item.reviewUrl = data.review_url || data.report_url || "";
+                item.reportUrl = data.report_url || "";
+                item.readingCount = Number(data.reading_count || 0);
+                item.panels = Array.isArray(data.panels) ? data.panels : [];
+                if (!firstReviewUrl && item.reviewUrl) firstReviewUrl = item.reviewUrl;
+                if (data.status === "duplicate") {
+                    stats.duplicates += 1;
                 } else {
-                    item.state = "error";
-                    item.message = (data && data.message) ? data.message : ("Upload failed (HTTP " + resp.status + ")");
-                    stats.failed += 1;
+                    stats.uploaded += 1;
+                    stats.readings += item.readingCount;
+                    item.panels.forEach(p => stats.panels.add(p));
                 }
-            } catch {
+            } else {
                 item.state = "error";
-                item.message = "Network error during upload. Check XAMPP and retry.";
+                item.message = (res && res.data && res.data.message)
+                    ? res.data.message
+                    : (transportFailed ? "Connection interrupted. Tap retry to upload again." : ("Upload failed (HTTP " + (res ? res.status : "error") + ")"));
                 stats.failed += 1;
             }
             const pctAfter = Math.round(((i + 1) / total) * 100);
@@ -714,10 +1065,14 @@ if (upload) {
             renderQueue();
         }
 
+        if (progressBox) {
+            progressBox.classList.remove("is-running");
+            progressBox.classList.add(stats.failed > 0 && stats.uploaded === 0 && stats.duplicates === 0 ? "is-error" : "is-done");
+        }
         if (progressLabel) {
             progressLabel.textContent = stats.failed === 0
-                ? `Completed ${total} of ${total} ${total === 1 ? "file" : "files"}`
-                : `Finished ${total} files (${stats.failed} failed)`;
+                ? (total === 1 ? "Completed" : `Completed ${total} of ${total} files`)
+                : (stats.uploaded + stats.duplicates > 0 ? `${stats.uploaded + stats.duplicates} uploaded · ${stats.failed} failed` : "Upload failed");
         }
 
         submitting = false;
@@ -727,6 +1082,23 @@ if (upload) {
         if (clearQueueBtn) clearQueueBtn.disabled = false;
         renderQueue();
         renderBatchSummary(stats, firstReviewUrl, activeDocType());
+
+        // Single-file scan: immediately open the prefilled Review / Report page so extracted values appear right away.
+        if (total === 1 && stats.failed === 0 && firstReviewUrl) {
+            if (progressLabel) {
+                progressLabel.textContent = isClinic
+                    ? "Opening editable review fields…"
+                    : "Opening extracted results…";
+            }
+            window.setTimeout(() => {
+                window.location.href = firstReviewUrl;
+            }, 550);
+        }
+    }
+
+    upload.addEventListener("submit", event => {
+        event.preventDefault();
+        runBatchUpload();
     });
 
     window.addEventListener("pageshow", () => {
@@ -743,7 +1115,6 @@ if (upload) {
     // Always release hardware camera tracks and revoke blob preview URLs when leaving the page.
     window.addEventListener("pagehide", () => {
         stopCamera();
-        revokePreview();
         queue.forEach(item => { if (item.thumbUrl) URL.revokeObjectURL(item.thumbUrl); });
     });
     window.addEventListener("beforeunload", stopCamera);
@@ -2272,5 +2643,261 @@ if (mobileSheets.length && mobileSheetTriggers.length) {
                 window.setTimeout(() => { copyBtn.textContent = prevLabel; }, 2000);
             });
         }
+    }
+
+    // --- 14. Digital ECG Review Editor (live R-R auto-calc) & 1-Tap Impression Chips ---
+    document.querySelectorAll("[data-ecg-editor]").forEach(editor => {
+        const hrInput = editor.querySelector('[data-ecg-input="hr"]');
+        const rrInput = editor.querySelector('[data-ecg-input="rr"]');
+        if (!hrInput || !rrInput) return;
+
+        rrInput.addEventListener("input", () => {
+            rrInput.dataset.ecgAuto = rrInput.value.trim() === "" ? "1" : "";
+        });
+
+        hrInput.addEventListener("input", () => {
+            const hrVal = Number(hrInput.value.trim());
+            const canAuto = rrInput.value.trim() === "" || rrInput.dataset.ecgAuto === "1";
+            if (canAuto && Number.isFinite(hrVal) && hrVal >= 30 && hrVal <= 240) {
+                rrInput.value = String(Math.round(60000 / hrVal));
+                rrInput.dataset.ecgAuto = "1";
+            } else if (rrInput.dataset.ecgAuto === "1" && hrInput.value.trim() === "") {
+                rrInput.value = "";
+            }
+        });
+    });
+
+    document.querySelectorAll("[data-interp-group]").forEach(group => {
+        const textarea = group.querySelector("[data-interp-textarea]");
+        const chips = Array.from(group.querySelectorAll("[data-interp-chip]"));
+        if (!textarea || !chips.length) return;
+
+        function syncChipStates() {
+            const currentLower = textarea.value.toLowerCase();
+            chips.forEach(chip => {
+                const phrase = (chip.getAttribute("data-interp-chip") || "").trim();
+                const present = phrase !== "" && currentLower.includes(phrase.toLowerCase());
+                chip.classList.toggle("is-active", present);
+                chip.setAttribute("aria-pressed", present ? "true" : "false");
+            });
+        }
+
+        chips.forEach(chip => {
+            chip.addEventListener("click", () => {
+                const phrase = (chip.getAttribute("data-interp-chip") || "").trim();
+                if (!phrase) return;
+                const val = textarea.value;
+                const escaped = phrase.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+                const rx = new RegExp(`(?:^|\\n)\\s*${escaped}\\.?\\s*(?=\\n|$)`, "i");
+                if (rx.test(val)) {
+                    textarea.value = val.replace(rx, "\n").replace(/\n{2,}/g, "\n").trim();
+                } else if (val.toLowerCase().includes(phrase.toLowerCase())) {
+                    textarea.value = val.replace(new RegExp(escaped + "\\.?", "i"), "").replace(/\s{2,}/g, " ").trim();
+                } else {
+                    const trimmed = val.trim();
+                    textarea.value = trimmed ? `${trimmed}\n${phrase}.` : `${phrase}.`;
+                }
+                syncChipStates();
+                textarea.focus();
+            });
+        });
+
+        textarea.addEventListener("input", syncChipStates);
+        syncChipStates();
+    });
+
+    // --- 15. Animated Moving Blue ECG Strip Canvas (canvas[data-ecg-wave]) ---
+    // Synthesizes a smooth physiological P-QRS-T waveform paced strictly to the recorded Heart Rate,
+    // PR interval, and QRS duration, with a subtle blue "Now" highlight cursor and zero inline CSS.
+    const ecgCanvases = Array.from(document.querySelectorAll("canvas[data-ecg-wave]"));
+    if (ecgCanvases.length) {
+        const prefersReduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+        function gaussian(x, mu, sigma) {
+            const d = (x - mu) / sigma;
+            return Math.exp(-0.5 * d * d);
+        }
+
+        function ecgSampleAtPhase(phase, prSec, qrsSec, rrSec, rhythmMode, beatIdx) {
+            // Normalize local beat phase t in [0, rrSec) with QRS centered at rCenter
+            const rCenter = Math.min(0.42 * rrSec, Math.max(0.20, prSec + 0.08));
+            const t = phase * rrSec;
+            const qrsScale = Math.max(0.75, Math.min(1.65, qrsSec / 0.095));
+
+            let y = 0;
+            if (rhythmMode === "afib") {
+                // Fine irregular atrial baseline instead of organized P-wave
+                y += 0.032 * Math.sin(t * 42 + beatIdx * 1.7) + 0.022 * Math.cos(t * 68 + beatIdx);
+            } else {
+                const pCenter = Math.max(0.05, rCenter - prSec * 0.72);
+                y += 0.13 * gaussian(t, pCenter, 0.026);
+            }
+
+            // QRS complex (Q dip, tall crisp R spike, S nadir)
+            const isPvcBeat = rhythmMode === "pvc" && (beatIdx % 4 === 3);
+            if (isPvcBeat) {
+                y -= 0.12 * gaussian(t, rCenter - 0.045, 0.018);
+                y += 0.88 * gaussian(t, rCenter, 0.032);
+                y -= 0.42 * gaussian(t, rCenter + 0.055, 0.028);
+                y -= 0.20 * gaussian(t, rCenter + 0.24, 0.058);
+                return y;
+            }
+
+            y -= 0.13 * gaussian(t, rCenter - 0.024 * qrsScale, 0.0085 * qrsScale);
+            y += 1.00 * gaussian(t, rCenter, 0.0115 * qrsScale);
+            y -= 0.27 * gaussian(t, rCenter + 0.026 * qrsScale, 0.0105 * qrsScale);
+
+            // ST segment & T wave
+            const tCenter = Math.min(rrSec - 0.08, rCenter + Math.min(0.28, 0.22 + 0.06 * (rrSec - 0.7)));
+            const tAmp = rhythmMode === "st_change" ? 0.15 : 0.24;
+            if (rhythmMode === "st_change") {
+                y -= 0.045 * gaussian(t, rCenter + 0.085, 0.036);
+            }
+            y += tAmp * gaussian(t, tCenter, 0.046);
+            return y;
+        }
+
+        ecgCanvases.forEach(canvas => {
+            const ctx = canvas.getContext("2d");
+            if (!ctx) return;
+
+            const hrRaw = Number(canvas.getAttribute("data-hr") || "72");
+            const hr = Number.isFinite(hrRaw) && hrRaw >= 30 && hrRaw <= 240 ? hrRaw : 72;
+            const prMs = Number(canvas.getAttribute("data-pr") || "164");
+            const qrsMs = Number(canvas.getAttribute("data-qrs") || "94");
+            const rhythm = (canvas.getAttribute("data-rhythm") || "sinus").toLowerCase();
+            const isRecorded = canvas.getAttribute("data-recorded") === "1";
+
+            const rrBase = 60 / hr;
+            const prSec = Math.max(0.08, Math.min(0.32, (Number.isFinite(prMs) ? prMs : 164) / 1000));
+            const qrsSec = Math.max(0.05, Math.min(0.20, (Number.isFinite(qrsMs) ? qrsMs : 94) / 1000));
+            const visibleSeconds = 3.2; // ~3-4 beats across the strip, matching medical 25 mm/s rhythm preview
+
+            let rafId = 0;
+            let visible = true;
+            let startTs = 0;
+
+            function drawFrame(elapsedSec) {
+                const rect = canvas.getBoundingClientRect();
+                const cssW = Math.max(240, Math.round(rect.width || 480));
+                const cssH = Math.max(100, Math.round(rect.height || 132));
+                const dpr = Math.min(window.devicePixelRatio || 1, 2);
+                const targetW = Math.round(cssW * dpr);
+                const targetH = Math.round(cssH * dpr);
+                if (canvas.width !== targetW || canvas.height !== targetH) {
+                    canvas.width = targetW;
+                    canvas.height = targetH;
+                }
+
+                ctx.save();
+                ctx.scale(dpr, dpr);
+                ctx.clearRect(0, 0, cssW, cssH);
+
+                const baselineY = cssH * 0.63;
+                const ampPx = cssH * 0.38;
+                const axisY = cssH - 14;
+                const nowX = cssW * 0.74;
+
+                // Subtle horizontal baseline ticks along bottom (echoing Image 3 clean bottom track)
+                ctx.beginPath();
+                ctx.moveTo(0, axisY);
+                ctx.lineTo(cssW, axisY);
+                ctx.strokeStyle = "rgba(37, 86, 206, 0.16)";
+                ctx.lineWidth = 1;
+                ctx.stroke();
+
+                // Sample continuous ECG waveform moving smoothly left across the window
+                const step = 1.5;
+                const grad = ctx.createLinearGradient(0, 0, cssW, 0);
+                grad.addColorStop(0, "rgba(37, 86, 206, 0.22)");
+                grad.addColorStop(0.22, "rgba(37, 86, 206, 0.62)");
+                grad.addColorStop(0.62, isRecorded ? "#2556ce" : "rgba(37, 86, 206, 0.75)");
+                grad.addColorStop(0.86, isRecorded ? "#1d4ed8" : "rgba(37, 86, 206, 0.72)");
+                grad.addColorStop(1, "rgba(37, 86, 206, 0.24)");
+
+                let cursorY = baselineY;
+                const tickXs = [];
+
+                ctx.beginPath();
+                for (let x = 0; x <= cssW; x += step) {
+                    const tWorld = elapsedSec - (nowX - x) * (visibleSeconds / cssW);
+                    // Mild natural RR jitter only for clinician-verified AFib
+                    const rawIdx = Math.floor(tWorld / rrBase);
+                    const jitter = rhythm === "afib" ? 0.14 * Math.sin(rawIdx * 2.3) : 0;
+                    const rrEff = Math.max(0.32, rrBase * (1 + jitter));
+                    const localMod = ((tWorld % rrEff) + rrEff) % rrEff;
+                    const phase = localMod / rrEff;
+                    const yNorm = ecgSampleAtPhase(phase, prSec, qrsSec, rrEff, rhythm, rawIdx);
+                    const y = baselineY - yNorm * ampPx;
+
+                    if (x === 0) {
+                        ctx.moveTo(x, y);
+                    } else {
+                        ctx.lineTo(x, y);
+                    }
+
+                    if (Math.abs(x - nowX) < step * 0.75) {
+                        cursorY = y;
+                    }
+                    // Detect R-peak crossings to render clean subtle beat markers on bottom axis
+                    if (yNorm > 0.82 && (!tickXs.length || x - tickXs[tickXs.length - 1] > 28)) {
+                        tickXs.push(x);
+                    }
+                }
+
+                ctx.strokeStyle = grad;
+                ctx.lineWidth = 2.1;
+                ctx.lineJoin = "round";
+                ctx.lineCap = "round";
+                ctx.stroke();
+
+                // Small beat chevrons along the bottom baseline
+                ctx.fillStyle = "rgba(37, 86, 206, 0.36)";
+                tickXs.forEach(tx => {
+                    ctx.beginPath();
+                    ctx.arc(tx, axisY, 2.2, 0, Math.PI * 2);
+                    ctx.fill();
+                });
+
+                // Subtle focal pulse dot right at the "Now" column
+                ctx.beginPath();
+                ctx.arc(nowX, cursorY, 6.5, 0, Math.PI * 2);
+                ctx.fillStyle = "rgba(37, 86, 206, 0.18)";
+                ctx.fill();
+
+                ctx.beginPath();
+                ctx.arc(nowX, cursorY, 3.2, 0, Math.PI * 2);
+                ctx.fillStyle = "#2556ce";
+                ctx.fill();
+
+                ctx.restore();
+            }
+
+            if (prefersReduced) {
+                drawFrame(1.4);
+                return;
+            }
+
+            function loop(ts) {
+                if (!visible) {
+                    rafId = 0;
+                    return;
+                }
+                if (!startTs) startTs = ts;
+                drawFrame((ts - startTs) / 1000);
+                rafId = window.requestAnimationFrame(loop);
+            }
+
+            if ("IntersectionObserver" in window) {
+                const io = new IntersectionObserver(entries => {
+                    visible = entries.some(e => e.isIntersecting);
+                    if (visible && !rafId) {
+                        rafId = window.requestAnimationFrame(loop);
+                    }
+                }, { threshold: 0.05 });
+                io.observe(canvas);
+            }
+            rafId = window.requestAnimationFrame(loop);
+        });
     }
 })();

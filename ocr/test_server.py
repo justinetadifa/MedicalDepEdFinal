@@ -207,6 +207,53 @@ Interpretation: Normal cervical cytology.
         self.assertEqual(got_rot.get("fasting blood glucose"), ("142", "mg/dL"))
         self.assertEqual(got_rot.get("total cholesterol"), ("218", "mg/dL"))
 
+    def test_ecg_header_parameter_extraction_and_bounds(self):
+        btl_ecg = """La Union Medical Diagnostic Center & Hospital, Inc.
+Test Date: 1/14/2025 11:57:20 AM    Test type: Resting ECG
+HR 68bpm   PQ(PR) 174ms   QRS 102ms   QT 382ms   QTc(Baz) 409ms   QRS-axis 47 deg
+25.00 mm/sec   10.00 mm/mV
+"""
+        res = parse_report(btl_ecg, "rapidocr", doc_type="ecg")
+        self.assertEqual(res["fields"].get("detected_type"), "ecg")
+        self.assertEqual(res["fields"].get("laboratory"), "La Union Medical Diagnostic Center & Hospital, Inc.")
+        self.assertEqual(res["fields"].get("report_date"), "2025-01-14")
+        got = {r["test_name"]: (r["result_value"], r["unit"], r["panel"]) for r in res["results"]}
+        self.assertEqual(got["Heart Rate"], ("68", "bpm", "ECG"))
+        self.assertEqual(got["R-R Interval"], ("882", "ms", "ECG"))
+        self.assertEqual(got["PR Interval"], ("174", "ms", "ECG"))
+        self.assertEqual(got["QRS Duration"], ("102", "ms", "ECG"))
+        self.assertEqual(got["QT Interval"], ("382", "ms", "ECG"))
+        self.assertEqual(got["QTc Interval"], ("409", "ms", "ECG"))
+        self.assertEqual(got["QRS Axis"], ("47", "deg", "ECG"))
+
+        # GE/Philips combined QT/QTc + out-of-range garbage rejection (HR 999 ignored)
+        ge_ecg = """Regional Heart Diagnostic Clinic
+12-Lead ECG   Date: 2026-03-19
+Vent. rate: 76 bpm   PR int: 158 ms   QRS dur: 92 ms   QT/QTc: 374/418 ms   P-R-T axes: 45 52 38
+"""
+        res2 = parse_report(ge_ecg, "rapidocr", doc_type="ecg")
+        got2 = {r["test_name"]: r["result_value"] for r in res2["results"]}
+        self.assertEqual(got2["Heart Rate"], "76")
+        self.assertEqual(got2["R-R Interval"], "789")
+        self.assertEqual(got2["PR Interval"], "158")
+        self.assertEqual(got2["QRS Duration"], "92")
+        self.assertEqual(got2["QT Interval"], "374")
+        self.assertEqual(got2["QTc Interval"], "418")
+        self.assertEqual(got2["QRS Axis"], "52")
+
+        # Synthetic ECG image with top-header crop pass
+        ecg_img = _render_synthetic_lab_image([
+            "La Union Medical Diagnostic Center & Hospital, Inc.",
+            "Test Date: 1/14/2025    Test type: Resting ECG",
+            "HR 72 bpm   RR 833 ms   PQ(PR) 164 ms   QRS 96 ms   QT 378 ms   QTc 414 ms",
+        ])
+        res_img = extract(ecg_img, "image/png", setting="rapidocr", attachment=True, doc_type="ecg")
+        got_img = {r["test_name"]: r["result_value"] for r in res_img["results"]}
+        self.assertEqual(got_img.get("Heart Rate"), "72")
+        self.assertEqual(got_img.get("PR Interval"), "164")
+        self.assertEqual(got_img.get("QRS Duration"), "96")
+        self.assertEqual(got_img.get("QTc Interval"), "414")
+
 
 if __name__ == "__main__":
     unittest.main()
