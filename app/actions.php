@@ -29,7 +29,8 @@ if ($workspaceMode === 'employee') {
     $permitted = ['ict_provision_account', 'ict_update_employment', 'ict_reset_general_password', 'assign_access', 'toggle_account_status', 'link_account_employee', 'change_password', 'upload_avatar', 'remove_avatar'];
 } else {
     $permitted = ['upload', 'upload_batch_item', 'sample', 'new_manual', 'save_report', 'save_interpretation', 'retry_ocr', 'receive_paper', 'save_profile',
-        'assess_ape', 'save_visit', 'add_employee', 'consult_action', 'change_password', 'upload_avatar', 'remove_avatar'];
+        'assess_ape', 'save_visit', 'add_employee', 'consult_action', 'change_password', 'upload_avatar', 'remove_avatar',
+        'bp_scan_upload', 'bp_manual_create', 'bp_save_draft', 'bp_toggle_review', 'bp_add_division', 'bp_save_reviewed'];
 }
 if (!in_array($action, $permitted, true)) {
     problem(403, 'This action is unavailable in your workspace.');
@@ -101,6 +102,37 @@ if ($action === 'upload_batch_item') {
             }
         }
         $panels = array_keys($panelSet);
+        $previewTokens = [];
+        foreach ($extraction['results'] as $rRow) {
+            $tName = trim((string)($rRow['test_name'] ?? ''));
+            $tVal = trim((string)($rRow['result_value'] ?? ''));
+            if ($tName !== '' && $tVal !== '') {
+                $tUnit = trim((string)($rRow['unit'] ?? ''));
+                $chip = mb_strimwidth($tName, 0, 18, '…') . ': ' . $tVal . ($tUnit !== '' ? ' ' . $tUnit : '');
+                $previewTokens[] = mb_strimwidth($chip, 0, 32, '…');
+                if (count($previewTokens) >= 5) {
+                    break;
+                }
+            }
+        }
+        if (!$previewTokens && $hasExtractedInterp) {
+            $interpLines = preg_split('/\r?\n/', trim((string)$extraction['fields']['interpretation'])) ?: [];
+            foreach ($interpLines as $il) {
+                $cleanIl = trim(preg_replace('/\s+/', ' ', $il) ?? '');
+                if (mb_strlen($cleanIl) >= 4) {
+                    $previewTokens[] = mb_strimwidth($cleanIl, 0, 34, '…');
+                    if (count($previewTokens) >= 3) {
+                        break;
+                    }
+                }
+            }
+        }
+        if (!$previewTokens && !empty($extraction['fields']['laboratory'])) {
+            $previewTokens[] = mb_strimwidth(trim((string)$extraction['fields']['laboratory']), 0, 32, '…');
+        }
+        if (!$previewTokens && !empty($extraction['fields']['report_date'])) {
+            $previewTokens[] = 'Date: ' . (string)$extraction['fields']['report_date'];
+        }
         $msg = $type === 'laboratory'
             ? ($readingCount > 0
                 ? 'Extracted ' . $readingCount . ' ' . ($readingCount === 1 ? 'value' : 'values') . ($panels ? ' (' . implode(', ', $panels) . ')' : '')
@@ -119,6 +151,7 @@ if ($action === 'upload_batch_item') {
             'engine' => (string)($extraction['engine'] ?? 'manual'),
             'reading_count' => $readingCount,
             'panels' => $panels,
+            'extracted_preview' => $previewTokens,
             'review_url' => url($clinic ? 'review' : 'report', ['id' => $newId]),
             'report_url' => url('report', ['id' => $newId]),
             'message' => $msg,
@@ -1050,4 +1083,150 @@ if ($action === 'add_employee') {
         flash($error->getCode() === '23000' ? 'That employee ID is already in the directory.' : 'The employee could not be added.', 'error');
     }
     redirect('employees');
+}
+
+// =========================================================================
+// Clinic -> Daily BP Rounds ("Scan BP sheet") Actions (strictly clinic-only)
+// =========================================================================
+if ($action === 'bp_scan_upload') {
+    if (!$clinic) {
+        problem(403, 'Daily BP Rounds are restricted to authorized clinic staff.');
+    }
+    $wantsJson = post('response_mode') === 'json';
+    $sendBpJson = static function (int $status, array $payload): never {
+        http_response_code($status);
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode($payload, JSON_INVALID_UTF8_SUBSTITUTE);
+        exit;
+    };
+    $scan = null;
+    try {
+        $idemKey = post('idempotency_key');
+        $fallbackOffice = trim(post('default_office'));
+        $fallbackDateRaw = trim(post('default_date'));
+        $fallbackDate = valid_date($fallbackDateRaw) ? $fallbackDateRaw : null;
+
+        $hasMultipart = isset($_FILES['bp_sheet_file']) && is_array($_FILES['bp_sheet_file'])
+            && (int)($_FILES['bp_sheet_file']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE;
+        $b64Payload = post('file_b64');
+        $scan = (!$hasMultipart && $b64Payload !== '')
+            ? stage_scan_from_base64($config, $b64Payload, post('file_name') ?: 'bp-sheet.jpg')
+            : stage_scan($config, false, $_FILES['bp_sheet_file'] ?? null);
+
+        $ocr = read_bp_sheet_scan($config, $scan);
+        $roundId = bp_create_round_from_scan($db, $config, $scan, $ocr, $actor, $idemKey, $fallbackOffice, $fallbackDate);
+        $reviewUrl = url('bp_round', ['id' => $roundId]);
+
+        $bpPreview = [];
+        $bpRowCount = 0;
+        foreach (($ocr['divisions'] ?? []) as $bpDiv) {
+            $divTitle = trim((string)($bpDiv['heading'] ?? $bpDiv['office'] ?? ''));
+            if ($divTitle !== '' && count($bpPreview) < 3) {
+                $bpPreview[] = mb_strimwidth($divTitle, 0, 28, '…');
+            }
+            $bpRowCount += count($bpDiv['rows'] ?? []);
+        }
+        if ($bpRowCount > 0) {
+            $bpPreview[] = $bpRowCount . ($bpRowCount === 1 ? ' BP reading' : ' BP readings');
+        }
+        if (!empty($ocr['sheet_date'])) {
+            $bpPreview[] = (string)$ocr['sheet_date'];
+        }
+        $msg = ($ocr['ocr_status'] ?? '') === 'manual_draft'
+            ? 'Opened an editable BP round draft beside your scan.'
+            : 'BP sheet extracted into division review cards.';
+        if ($wantsJson) {
+            $sendBpJson(200, [
+                'ok' => true,
+                'round_id' => $roundId,
+                'redirect_url' => $reviewUrl,
+                'row_count' => $bpRowCount,
+                'extracted_preview' => array_slice($bpPreview, 0, 5),
+                'message' => $msg,
+            ]);
+        }
+        flash($msg);
+        redirect('bp_round', ['id' => $roundId]);
+    } catch (DomainException $error) {
+        if ($scan) delete_scan($config, $scan);
+        if ($wantsJson) {
+            $sendBpJson(422, ['ok' => false, 'retry' => false, 'wrong_document' => true, 'message' => $error->getMessage()]);
+        }
+        flash($error->getMessage(), 'error');
+        redirect('bp_rounds');
+    } catch (RuntimeException $error) {
+        if ($scan) delete_scan($config, $scan);
+        if ($wantsJson) {
+            $sendBpJson(422, ['ok' => false, 'retry' => true, 'message' => $error->getMessage()]);
+        }
+        flash($error->getMessage(), 'error');
+        redirect('bp_rounds');
+    } catch (Throwable $error) {
+        if ($scan) delete_scan($config, $scan);
+        error_log('bp_scan_upload error: ' . $error->getMessage());
+        $fallbackMsg = 'Could not process the BP sheet right now. Try again or start a manual draft.';
+        if ($wantsJson) {
+            $sendBpJson(500, ['ok' => false, 'retry' => true, 'message' => $fallbackMsg]);
+        }
+        flash($fallbackMsg, 'error');
+        redirect('bp_rounds');
+    }
+}
+
+if ($action === 'bp_manual_create') {
+    if (!$clinic) {
+        problem(403, 'Daily BP Rounds are restricted to authorized clinic staff.');
+    }
+    try {
+        $office = trim(post('default_office'));
+        $dateRaw = trim(post('default_date'));
+        $date = valid_date($dateRaw) ? $dateRaw : date('Y-m-d');
+        $roundId = bp_create_manual_round($db, $actor, post('idempotency_key'), $office, $date);
+        flash('Manual BP round draft created.');
+        redirect('bp_round', ['id' => $roundId]);
+    } catch (Throwable $error) {
+        flash($error->getMessage(), 'error');
+        redirect('bp_rounds');
+    }
+}
+
+if (in_array($action, ['bp_save_draft', 'bp_toggle_review', 'bp_add_division', 'bp_save_reviewed'], true)) {
+    if (!$clinic) {
+        problem(403, 'Daily BP Rounds are restricted to authorized clinic staff.');
+    }
+    $roundId = max(0, (int)post('round_id'));
+    try {
+        // Always persist any pending form edits first so edits are never lost when clicking review/add/save!
+        $editResult = bp_save_round_edits($db, $roundId, $_POST, $actor);
+
+        if ($action === 'bp_save_draft') {
+            $reopenNote = !empty($editResult['reopened'])
+                ? ' Edited divisions were reopened to Draft for re-confirmation.'
+                : '';
+            flash('Draft changes saved.' . $reopenNote);
+        } elseif ($action === 'bp_add_division') {
+            bp_add_division($db, $roundId, trim(post('new_division_office')));
+            flash('Added a new division card to this BP round.');
+        } elseif ($action === 'bp_toggle_review') {
+            $divId = max(0, (int)post('division_id'));
+            $mark = post('mark_reviewed') === '1';
+            bp_set_division_reviewed($db, $roundId, $divId, $mark, $actor);
+            flash($mark ? 'Division marked reviewed and ready to save.' : 'Division reopened for editing.');
+        } elseif ($action === 'bp_save_reviewed') {
+            $res = bp_save_reviewed_readings($db, $roundId, $user);
+            if (!empty($res['idempotent'])) {
+                flash('Reviewed readings for this round were already saved.');
+            } else {
+                $rCnt = (int)$res['saved_readings'];
+                $dCnt = (int)$res['saved_divisions'];
+                flash("Saved {$rCnt} confirmed BP " . ($rCnt === 1 ? 'reading' : 'readings') . " across {$dCnt} " . ($dCnt === 1 ? 'division' : 'divisions') . ' to employee health histories.');
+            }
+        }
+    } catch (DomainException $error) {
+        flash($error->getMessage(), 'error');
+    } catch (Throwable $error) {
+        error_log($action . ' error: ' . $error->getMessage());
+        flash('Could not complete that BP round action right now.', 'error');
+    }
+    redirect('bp_round', ['id' => $roundId]);
 }

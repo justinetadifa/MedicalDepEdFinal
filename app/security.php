@@ -16,6 +16,21 @@ function csrf_field(): string
 function check_csrf(): void
 {
     if (!hash_equals(csrf_token(), post('csrf_token'))) {
+        $action = post('action');
+        // Double-tap on Sign In / 6-digit OTP Verify after authentication already rotated the CSRF token:
+        // execute no action and smoothly land the already-signed-in user inside the portal.
+        if (isset($_SESSION['account_id']) && in_array($action, ['signin', 'verify_code', 'send_code', 'request_code'], true)) {
+            redirect('welcome');
+        }
+        if ($action === 'upload_batch_item' || ($action === 'bp_scan_upload' && post('response_mode') === 'json')) {
+            http_response_code(403);
+            header('Content-Type: application/json; charset=utf-8');
+            echo json_encode(['ok' => false, 'status' => 'error', 'message' => 'Your session refreshed. Reload the page and try uploading again.']);
+            exit;
+        }
+        if (function_exists('problem')) {
+            problem(403, 'This form expired or was already submitted. Return to the portal and open the form again.');
+        }
         http_response_code(403);
         exit('The form expired. Return to the application and open the form again.');
     }

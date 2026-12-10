@@ -2608,8 +2608,8 @@ class Handler(BaseHTTPRequestHandler):
             self.write_json(404, {"message": "Use /health or POST a report to /extract."})
 
     def do_POST(self):
-        if self.path != "/extract":
-            self.write_json(404, {"message": "Use POST /extract."})
+        if self.path not in ("/extract", "/extract-bp-sheet"):
+            self.write_json(404, {"message": "Use POST /extract or POST /extract-bp-sheet."})
             return
         mime = self.headers.get_content_type()
         if mime not in MIME_EXTENSIONS:
@@ -2624,9 +2624,15 @@ class Handler(BaseHTTPRequestHandler):
             return
         self.connection.settimeout(15)
         try:
+            raw_body = self.rfile.read(length)
+            if self.path == "/extract-bp-sheet":
+                import bp_sheet
+                result = bp_sheet.extract_bp_sheet(raw_body, mime, self.server.ocr_engine, sys.modules[__name__])
+                self.write_json(200, result)
+                return
             doc_type = (self.headers.get("X-Document-Type") or "").strip().lower()
             attachment = doc_type in ("xray", "ecg", "other")
-            result = extract(self.rfile.read(length), mime, self.server.ocr_engine, attachment, doc_type=doc_type)
+            result = extract(raw_body, mime, self.server.ocr_engine, attachment, doc_type=doc_type)
         except RetakeScan as error:
             self.write_json(422, {"message": str(error), "retry": True, "document_check": "retake"})
             return

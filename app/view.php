@@ -5,8 +5,10 @@ $title = PAGE_TITLES[$page];
 // Render the Welcome splash full-stage (without sidebar/topbar chrome) just like the registration flow.
 $welcomeSplash = $user !== null && $page === 'welcome';
 $shell = $user !== null && $page !== 'setup' && !$welcomeSplash;
+$clinic = false;
 if ($shell) {
     $workspaceMode = active_workspace($user);
+    $clinic = $workspaceMode === 'staff' && is_clinic($user);
     $workspace = $workspaceMode === 'employee'
         ? 'Employee health workspace'
         : ($user['role'] === 'ict' ? 'ICT workspace' : 'Clinic workspace');
@@ -66,6 +68,7 @@ if ($shell) {
             'treatment_menu' => [
                 'label' => 'Treatment & Consults', 'short' => 'Treatment', 'icon' => 'visit', 'badge' => $clinicConsultBadge, 'badge_class' => '',
                 'items' => [
+                    ['label' => 'Daily BP Rounds', 'sub' => 'Scan & review office BP round sheets', 'icon' => 'health', 'href' => url('bp_rounds')],
                     ['label' => 'Treatment Records', 'sub' => 'All clinic visits & prescriptions', 'icon' => 'visit', 'href' => url('visits')],
                     ['label' => 'Record Treatment / Visit', 'sub' => 'Log SOAP notes, Rx & disposition', 'icon' => 'upload', 'href' => url('visit_new')],
                     ['label' => 'Consultations Queue', 'sub' => $clinicConsultBadge > 0 ? $clinicConsultBadge . ' active employee check-ins' : 'Employee triage messages', 'icon' => 'message', 'href' => url('consults'), 'badge' => $clinicConsultBadge],
@@ -107,7 +110,7 @@ if ($shell) {
                 default => 'lab_menu',
             },
             'reports' => 'lab_menu',
-            'visit', 'visit_new', 'visits' => 'treatment_menu',
+            'visit', 'visit_new', 'visits', 'bp_rounds', 'bp_round' => 'treatment_menu',
             'consults', 'consult', 'consult_new', 'checkin' => 'treatment_menu',
             'ape', 'summary' => 'exams_menu',
             'history', 'profile', 'chart' => 'employees',
@@ -122,7 +125,7 @@ if ($shell) {
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-    <meta name="theme-color" content="<?= ($shell && $workspaceMode === 'employee' && $page === 'health') ? '#1842a8' : '#e6e3db' ?>">
+    <meta name="theme-color" content="<?= ($shell && $workspaceMode === 'employee' && $page === 'health') ? '#f3f5f8' : '#e6e3db' ?>">
     <title><?= h($title) ?> · Employee Health</title>
     <!-- Browser tab favicon (zoomed & sharpened from browserLogo.png); UI/print headers use assets/medical-logo.png -->
     <link rel="icon" type="image/png" sizes="256x256" href="<?= h(asset_url('assets/browser-icon.png')) ?>">
@@ -206,6 +209,13 @@ if ($shell) {
             <?php endforeach; ?>
         </nav>
         <div class="topbar-tools">
+            <?php if ($clinic): ?>
+                <button type="button" class="qj-trigger-btn" data-qj-open aria-label="Quick jump to employee or clinic tool" title="Find employee (Ctrl+K)">
+                    <?php ui_icon('search', 'qj-trig-ic'); ?>
+                    <span class="qj-trig-lbl">Find employee</span>
+                    <kbd class="qj-kbd">Ctrl K</kbd>
+                </button>
+            <?php endif; ?>
             <?php if (can_switch_workspace($user)): ?>
                 <form method="post" class="workspace-switch-form">
                     <?= form_action('switch_workspace', ['mode' => $workspaceMode === 'staff' ? 'employee' : 'staff']) ?>
@@ -248,7 +258,7 @@ if ($shell) {
     <?php
     $mobRecordsActive = in_array($page, ['diagnostics', 'reports', 'report', 'review', 'profile'], true)
         || ($workspaceMode === 'staff' && $page === 'intake');
-    $mobMoreActive = in_array($page, ['employees', 'ape', 'summary', 'chart', 'visit_new'], true);
+    $mobMoreActive = in_array($page, ['employees', 'ape', 'summary', 'chart', 'visit_new', 'bp_rounds', 'bp_round'], true);
     ?>
     <div class="mobile-sheet-backdrop" data-mobile-sheet-backdrop hidden></div>
     <?php if ($workspaceMode === 'employee'): ?>
@@ -336,6 +346,7 @@ if ($shell) {
                         <span><strong>Treatments</strong><small>Visits &amp; notes</small></span>
                     </a>
                     <div class="ms-sublinks">
+                        <a href="<?= h(url('bp_rounds')) ?>">Daily BP Rounds</a>
                         <a href="<?= h(url('visit_new')) ?>">Record Visit</a>
                         <a href="<?= h(url('visits')) ?>">All Visits</a>
                         <a class="is-dark" href="<?= h(url('diagnostics', ['cat' => 'treatment', 'view' => 'interpretation'])) ?>">Interpretation</a>
@@ -350,6 +361,7 @@ if ($shell) {
                 <button type="button" class="mobile-sheet-close" data-mobile-sheet-close aria-label="Close clinic tools menu">×</button>
             </div>
             <div class="mobile-sheet-list">
+                <a class="nav-dd-item" href="<?= h(url('bp_rounds')) ?>"><span class="nav-dd-icon-box"><?php ui_icon('health', 'nav-dd-icon'); ?></span><span class="nav-dd-copy"><strong>Daily BP Rounds</strong><small>Scan paper BP sheets &amp; verify by division</small></span></a>
                 <a class="nav-dd-item" href="<?= h(url('employees')) ?>"><span class="nav-dd-icon-box"><?php ui_icon('users', 'nav-dd-icon'); ?></span><span class="nav-dd-copy"><strong>Employees Directory</strong><small>Search charts &amp; medical history</small></span></a>
                 <a class="nav-dd-item" href="<?= h(url('ape')) ?>"><span class="nav-dd-icon-box"><?php ui_icon('calendar', 'nav-dd-icon'); ?></span><span class="nav-dd-copy"><strong>Annual Physical Exams</strong><small>APE roster &amp; assessments</small></span></a>
                 <a class="nav-dd-item" href="<?= h(url('summary')) ?>"><span class="nav-dd-icon-box"><?php ui_icon('chart', 'nav-dd-icon'); ?></span><span class="nav-dd-copy"><strong>Clinic Summaries</strong><small>Monthly reports &amp; exports</small></span></a>
@@ -398,16 +410,19 @@ if ($shell) {
 <?php endif; ?>
 
 <?php if ($shell && !empty($user['must_change_password']) && $page !== 'security'): ?>
-    <div class="default-pw-ribbon" role="status">
+    <div class="default-pw-ribbon" data-pw-ribbon role="status">
         <div class="default-pw-ribbon-copy">
             <span class="default-pw-mark" aria-hidden="true">*</span>
             <span class="default-pw-full"><strong>Temporary password</strong> — you’re still using the default ICT password.</span>
             <span class="default-pw-short"><strong>Temporary password</strong></span>
         </div>
-        <a class="default-pw-ribbon-btn" href="<?= h(url('security', ['prompt' => 'password'])) ?>#update-password">
-            <span class="default-pw-full">Change password</span>
-            <span class="default-pw-short">Change</span>
-        </a>
+        <div class="default-pw-ribbon-acts">
+            <a class="default-pw-ribbon-btn" href="<?= h(url('security', ['prompt' => 'password'])) ?>#update-password">
+                <span class="default-pw-full">Change password</span>
+                <span class="default-pw-short">Change</span>
+            </a>
+            <button type="button" class="default-pw-dismiss" data-dismiss-pw-ribbon aria-label="Dismiss reminder for this session" title="Hide for this session">×</button>
+        </div>
     </div>
 <?php endif; ?>
 
@@ -424,6 +439,7 @@ $screen = match ($page) {
     'ape', 'profile', 'employees' => 'ape',
     'chart' => 'chart',
     'visits', 'visit', 'visit_new', 'summary' => 'visits',
+    'bp_rounds', 'bp_round' => 'bp-rounds',
     'consults', 'consult', 'consult_new', 'checkin' => 'consults',
     'history' => 'history',
     'security' => 'security',
@@ -436,6 +452,33 @@ require __DIR__ . '/screens/' . $screen . '.php';
 </main>
 <?php if (!$shell) require __DIR__ . '/screens/login-art.php'; ?>
 </div>
+<?php endif; ?>
+<?php if ($shell && in_array($page, ['report', 'review', 'diagnostics', 'chart', 'reports', 'bp_round'], true) && function_exists('render_xray_lightbox_modal')) {
+    render_xray_lightbox_modal();
+} ?>
+<?php if ($shell && in_array($page, ['intake', 'bp_rounds'], true) && function_exists('portal_scan_stage')) {
+    portal_scan_stage();
+} ?>
+<?php if ($shell && $clinic): ?>
+    <!-- Clinic Quick-Jump Employee & Tool Command Palette (Ctrl+K) -->
+    <div class="qj-backdrop" data-qj-modal data-qj-endpoint="<?= h(url('employee_quick_search')) ?>" role="dialog" aria-modal="true" aria-label="Quick jump to employee" hidden>
+        <div class="qj-dialog">
+            <div class="qj-search-row">
+                <?php ui_icon('search', 'qj-search-ic'); ?>
+                <input type="search" class="qj-input" data-qj-input placeholder="Search employee name, ID, or office…" autocomplete="off" aria-label="Search employees">
+                <button type="button" class="qj-esc-btn" data-qj-close>Esc</button>
+            </div>
+            <div class="qj-shortcuts" aria-label="Clinic quick actions">
+                <a class="qj-sc-pill is-dark" href="<?= h(url('bp_rounds')) ?>">Scan BP sheet</a>
+                <a class="qj-sc-pill" href="<?= h(url('visit_new')) ?>">Record clinic visit</a>
+                <a class="qj-sc-pill" href="<?= h(url('reports', ['status' => 'needs_review'])) ?>">Pending labs</a>
+                <a class="qj-sc-pill" href="<?= h(url('consults')) ?>">Consultations</a>
+            </div>
+            <div class="qj-results" data-qj-results aria-live="polite">
+                <p class="qj-hint">Type a name, employee ID, or office to jump straight to their chart, history, or new visit.</p>
+            </div>
+        </div>
+    </div>
 <?php endif; ?>
 </body>
 </html>

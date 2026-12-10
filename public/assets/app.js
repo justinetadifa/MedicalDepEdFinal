@@ -13,6 +13,260 @@ const MAX_UPLOAD_BYTES = 8 * 1024 * 1024;
 const ALLOWED_MIME = new Set(["application/pdf", "image/jpeg", "image/png"]);
 const ALLOWED_EXT = /\.(?:pdf|jpe?g|png)$/i;
 
+// --- 0. Shared Animated Mascot Scanning Stage Controller ([data-scan-stage]) ---
+// Displays the waving, jumping DepEd mascot + live scanned thumbnail while RapidOCR runs,
+// then triggers a victory jump + real extracted word chips before seamlessly proceeding.
+const portalScanStage = (() => {
+    const overlay = document.querySelector("[data-scan-stage]");
+    if (!overlay) {
+        return {
+            start() {},
+            setUploadFraction() {},
+            setPage() {},
+            celebrate(opts) {
+                if (opts && opts.redirectUrl) {
+                    window.location.assign(opts.redirectUrl);
+                }
+            },
+            close() {},
+        };
+    }
+    const card = overlay.querySelector("[data-scan-card]");
+    const pillText = overlay.querySelector("[data-scan-pill-text]");
+    const pctEl = overlay.querySelector("[data-scan-pct]");
+    const meter = overlay.querySelector("[data-scan-meter]");
+    const titleEl = overlay.querySelector("[data-scan-title]");
+    const subEl = overlay.querySelector("[data-scan-sub]");
+    const docWrap = overlay.querySelector("[data-scan-doc-wrap]");
+    const docImg = overlay.querySelector("[data-scan-doc-img]");
+    const tokensEl = overlay.querySelector("[data-scan-tokens]");
+    const stepEls = Array.from(overlay.querySelectorAll("[data-scan-step]"));
+    const footEl = overlay.querySelector("[data-scan-foot]");
+    const goBtn = overlay.querySelector("[data-scan-go]");
+    const mascotEl = overlay.querySelector(".mscan-mascot");
+
+    const SUB_MESSAGES = {
+        intake: [
+            "Uploading your scan securely…",
+            "Checking photo clarity & page layout…",
+            "Reading headings, values, and units…",
+            "Organizing extracted words into fields…",
+        ],
+        bp: [
+            "Uploading BP round sheet…",
+            "Detecting division & office headings…",
+            "Reading systolic & diastolic pairs…",
+            "Matching employees to the RO I roster…",
+        ],
+    };
+
+    let currentPct = 0;
+    let glideTimer = 0;
+    let msgTimer = 0;
+    let navTimer = 0;
+    let msgIdx = 0;
+    let activeMode = "intake";
+    let ownedThumbUrl = "";
+    let customSubLocked = false;
+
+    function clearTimers() {
+        window.clearInterval(glideTimer);
+        window.clearInterval(msgTimer);
+        window.clearTimeout(navTimer);
+        glideTimer = 0;
+        msgTimer = 0;
+        navTimer = 0;
+    }
+
+    function releaseOwnedThumb() {
+        if (ownedThumbUrl) {
+            URL.revokeObjectURL(ownedThumbUrl);
+            ownedThumbUrl = "";
+        }
+    }
+
+    function setSteps(activeIndex, allDone = false) {
+        stepEls.forEach((el, idx) => {
+            el.classList.toggle("is-done", allDone || idx < activeIndex);
+            el.classList.toggle("is-active", !allDone && idx === activeIndex);
+        });
+    }
+
+    function applyPct(val) {
+        const clamped = Math.max(0, Math.min(100, Math.round(val)));
+        currentPct = clamped;
+        if (pctEl) pctEl.textContent = clamped + "%";
+        if (meter) meter.value = clamped;
+        if (clamped >= 100) {
+            setSteps(2, true);
+        } else if (clamped >= 38) {
+            setSteps(1, false);
+        } else {
+            setSteps(0, false);
+        }
+    }
+
+    function setThumb(thumbUrl, fileOrBlob) {
+        releaseOwnedThumb();
+        let src = thumbUrl || "";
+        if (!src && fileOrBlob && /^image\//i.test(fileOrBlob.type || "")) {
+            try {
+                ownedThumbUrl = URL.createObjectURL(fileOrBlob);
+                src = ownedThumbUrl;
+            } catch {
+                src = "";
+            }
+        }
+        if (docWrap && docImg) {
+            if (src) {
+                docImg.src = src;
+                docWrap.hidden = false;
+            } else {
+                docImg.removeAttribute("src");
+                docWrap.hidden = true;
+            }
+        }
+    }
+
+    function start(opts = {}) {
+        clearTimers();
+        activeMode = opts.mode === "bp" ? "bp" : "intake";
+        msgIdx = 0;
+        customSubLocked = false;
+
+        if (card) {
+            card.classList.remove("is-celebrating");
+            card.classList.add("is-scanning");
+        }
+        if (pillText) {
+            pillText.textContent = opts.pill || (activeMode === "bp" ? "Daily BP Rounds" : "RapidOCR Scan");
+        }
+        if (titleEl) {
+            titleEl.textContent = opts.title || (activeMode === "bp" ? "Reading BP sheet…" : "Scanning your report…");
+        }
+        const pool = SUB_MESSAGES[activeMode];
+        if (subEl) {
+            subEl.textContent = opts.sub || pool[0];
+        }
+        if (tokensEl) {
+            tokensEl.replaceChildren();
+            tokensEl.hidden = true;
+        }
+        if (footEl) footEl.hidden = true;
+        setThumb(opts.thumbUrl || "", opts.file || null);
+
+        applyPct(8);
+        overlay.hidden = false;
+        document.body.classList.add("mscan-open");
+
+        // Trigger a fresh playful wave right on open
+        if (mascotEl) {
+            mascotEl.classList.remove("is-victory");
+        }
+
+        // Smoothly glide progress during server OCR so the bar never feels stuck at 85%
+        glideTimer = window.setInterval(() => {
+            if (currentPct < 95) {
+                const step = currentPct < 45 ? 3.2 : (currentPct < 75 ? 2.4 : (currentPct < 88 ? 1.3 : 0.6));
+                applyPct(Math.min(95, currentPct + step));
+            }
+        }, 190);
+
+        msgTimer = window.setInterval(() => {
+            if (customSubLocked || !subEl) return;
+            msgIdx = Math.min(pool.length - 1, msgIdx + 1);
+            subEl.textContent = pool[msgIdx];
+        }, 1350);
+    }
+
+    function setUploadFraction(frac, pageIndex = 0, totalPages = 1) {
+        const clampedFrac = Math.max(0, Math.min(1, Number(frac) || 0));
+        const pageStart = (pageIndex / Math.max(1, totalPages)) * 90;
+        const pageSpan = (1 / Math.max(1, totalPages)) * 90;
+        // Upload accounts for first 45% of each page's slice; server OCR glides through the rest
+        const target = Math.min(94, Math.round(pageStart + clampedFrac * pageSpan * 0.48));
+        if (target > currentPct) {
+            applyPct(target);
+        }
+    }
+
+    function setPage(pageIndex, totalPages, fileName, thumbUrl, fileOrBlob) {
+        if (totalPages > 1) {
+            customSubLocked = true;
+            if (pillText) pillText.textContent = `Page ${pageIndex + 1} of ${totalPages}`;
+            if (titleEl) titleEl.textContent = "Reading page " + (pageIndex + 1) + "…";
+            if (subEl) subEl.textContent = fileName ? ("Extracting text from " + fileName) : "Running OCR extraction…";
+        }
+        if (thumbUrl || fileOrBlob) {
+            setThumb(thumbUrl || "", fileOrBlob || null);
+        }
+    }
+
+    function celebrate(opts = {}) {
+        clearTimers();
+        applyPct(100);
+        if (card) {
+            card.classList.remove("is-scanning");
+            card.classList.add("is-celebrating");
+        }
+        if (mascotEl) {
+            mascotEl.classList.remove("is-victory");
+            void mascotEl.offsetWidth;
+            mascotEl.classList.add("is-victory");
+        }
+        if (pillText) pillText.textContent = opts.pill || "Extraction complete";
+        if (titleEl) titleEl.textContent = opts.title || "All set!";
+        if (subEl) subEl.textContent = opts.sub || (opts.redirectUrl ? "Opening your extracted results…" : "Your files are ready below.");
+
+        if (tokensEl) {
+            tokensEl.replaceChildren();
+            const chips = Array.isArray(opts.chips) ? opts.chips.filter(Boolean).slice(0, 5) : [];
+            if (chips.length) {
+                chips.forEach((txt, idx) => {
+                    const chip = document.createElement("span");
+                    chip.className = "mscan-chip is-c" + idx;
+                    chip.textContent = String(txt);
+                    tokensEl.append(chip);
+                });
+                tokensEl.hidden = false;
+            } else {
+                tokensEl.hidden = true;
+            }
+        }
+
+        if (opts.redirectUrl) {
+            if (goBtn) {
+                goBtn.href = opts.redirectUrl;
+                goBtn.textContent = opts.ctaLabel || "Open results now →";
+            }
+            if (footEl) footEl.hidden = false;
+            const delay = typeof opts.delayMs === "number" ? opts.delayMs : 1150;
+            navTimer = window.setTimeout(() => {
+                window.location.assign(opts.redirectUrl);
+            }, delay);
+        } else {
+            if (footEl) footEl.hidden = true;
+            const closeDelay = typeof opts.autoCloseMs === "number" ? opts.autoCloseMs : 1250;
+            navTimer = window.setTimeout(() => {
+                close();
+            }, closeDelay);
+        }
+    }
+
+    function close() {
+        clearTimers();
+        releaseOwnedThumb();
+        overlay.hidden = true;
+        document.body.classList.remove("mscan-open");
+        if (card) card.classList.remove("is-scanning", "is-celebrating");
+        if (mascotEl) mascotEl.classList.remove("is-victory");
+    }
+
+    window.addEventListener("pageshow", close);
+
+    return { start, setUploadFraction, setPage, celebrate, close };
+})();
+
 // --- 1. Editable laboratory test rows (review screen) ---
 const rows = document.querySelector("[data-test-rows]");
 const addResult = document.querySelector("[data-add-row]");
@@ -1015,20 +1269,39 @@ if (upload) {
         const apeYearVal = apeYearInput ? apeYearInput.value : "";
         const empIdVal = empSelect ? empSelect.value : "";
 
-        const stats = { uploaded: 0, duplicates: 0, failed: 0, readings: 0, panels: new Set() };
+        const stats = { uploaded: 0, duplicates: 0, failed: 0, readings: 0, panels: new Set(), previewChips: [] };
         let firstReviewUrl = "";
         const total = pending.length;
+
+        const firstItem = pending[0];
+        const catTitleMap = {
+            laboratory: "Scanning lab report…",
+            ecg: "Reading ECG tracing…",
+            xray: "Processing X-Ray scan…",
+            other: "Scanning clinical file…",
+        };
+        portalScanStage.start({
+            mode: "intake",
+            pill: total > 1 ? `Batch · 1 of ${total}` : "RapidOCR Scan",
+            title: catTitleMap[firstItem?.docType] || "Scanning your report…",
+            thumbUrl: firstItem?.thumbUrl || "",
+            file: firstItem?.file || null,
+        });
 
         for (let i = 0; i < total; i++) {
             const item = pending[i];
             item.state = "scanning";
             item.message = "Uploading & running OCR…";
             renderQueue();
+            if (i > 0) {
+                portalScanStage.setPage(i, total, item.name, item.thumbUrl || "", item.file || null);
+            }
 
             const updatePct = frac => {
                 const pct = Math.min(99, Math.round(((i + frac * 0.85) / total) * 100));
                 if (progressPct) progressPct.textContent = pct + "%";
                 if (progressBar) progressBar.value = pct;
+                portalScanStage.setUploadFraction(frac, i, total);
             };
             if (progressLabel) progressLabel.textContent = total === 1
                 ? `Uploading ${item.name}…`
@@ -1044,6 +1317,13 @@ if (upload) {
                 item.reportUrl = data.report_url || "";
                 item.readingCount = Number(data.reading_count || 0);
                 item.panels = Array.isArray(data.panels) ? data.panels : [];
+                if (Array.isArray(data.extracted_preview)) {
+                    data.extracted_preview.forEach(tok => {
+                        if (stats.previewChips.length < 5 && !stats.previewChips.includes(tok)) {
+                            stats.previewChips.push(tok);
+                        }
+                    });
+                }
                 if (!firstReviewUrl && item.reviewUrl) firstReviewUrl = item.reviewUrl;
                 if (data.status === "duplicate") {
                     stats.duplicates += 1;
@@ -1083,16 +1363,43 @@ if (upload) {
         renderQueue();
         renderBatchSummary(stats, firstReviewUrl, activeDocType());
 
-        // Single-file scan: immediately open the prefilled Review / Report page so extracted values appear right away.
+        const anyOk = stats.uploaded > 0 || stats.duplicates > 0;
+        const fallbackChips = stats.previewChips.length
+            ? stats.previewChips
+            : Array.from(stats.panels).slice(0, 4);
+
+        // Single-file scan: mascot victory jump + real extracted word chips, then open results right away!
         if (total === 1 && stats.failed === 0 && firstReviewUrl) {
-            if (progressLabel) {
-                progressLabel.textContent = isClinic
-                    ? "Opening editable review fields…"
-                    : "Opening extracted results…";
-            }
-            window.setTimeout(() => {
-                window.location.href = firstReviewUrl;
-            }, 550);
+            const celTitle = stats.duplicates > 0
+                ? "Already on file!"
+                : (stats.readings > 0
+                    ? `Extracted ${stats.readings} ${stats.readings === 1 ? "value" : "values"}!`
+                    : "Scan ready to open!");
+            const celSub = isClinic
+                ? "Opening editable review fields…"
+                : "Opening your extracted report…";
+            if (progressLabel) progressLabel.textContent = celSub;
+            portalScanStage.celebrate({
+                pill: stats.readings > 0 ? "OCR Extracted" : "Saved",
+                title: celTitle,
+                sub: celSub,
+                chips: fallbackChips,
+                redirectUrl: firstReviewUrl,
+                ctaLabel: isClinic ? "Review report now →" : "Open report now →",
+                delayMs: 1150,
+            });
+        } else if (anyOk) {
+            portalScanStage.celebrate({
+                pill: "Batch complete",
+                title: stats.readings > 0
+                    ? `${stats.uploaded} saved · ${stats.readings} values extracted!`
+                    : `${stats.uploaded + stats.duplicates} ${stats.uploaded + stats.duplicates === 1 ? "scan" : "scans"} ready!`,
+                sub: "Showing your upload summary below…",
+                chips: fallbackChips,
+                autoCloseMs: 1200,
+            });
+        } else {
+            portalScanStage.close();
         }
     }
 
@@ -1679,13 +1986,35 @@ if (otpForm) {
     });
 
     otpForm.addEventListener("submit", event => {
+        if (otpForm.dataset.submitting === "1") {
+            event.preventDefault();
+            return;
+        }
         const code = syncOtpCode();
         if (code.length < digits.length) {
             event.preventDefault();
             showOtpError("Enter all 6 digits from your verification code.");
             const firstEmpty = digits.find(input => input.value === "") || digits[0];
             firstEmpty?.focus();
+            return;
         }
+        otpForm.dataset.submitting = "1";
+        const submitBtn = otpForm.querySelector('button[type="submit"]:not([form])');
+        if (submitBtn) {
+            submitBtn.disabled = true;
+        }
+    });
+}
+
+// Guard Sign-In form against mobile double-tap while preserving clicked signin_mode value.
+const signinForm = document.querySelector(".signin-mascot-form");
+if (signinForm) {
+    signinForm.addEventListener("submit", event => {
+        if (signinForm.dataset.submitting === "1") {
+            event.preventDefault();
+            return;
+        }
+        signinForm.dataset.submitting = "1";
     });
 }
 
@@ -2898,6 +3227,1899 @@ if (mobileSheets.length && mobileSheetTriggers.length) {
                 io.observe(canvas);
             }
             rafId = window.requestAnimationFrame(loop);
+        });
+    }
+
+    // --- 16. Interactive Chest X-Ray Inline Film Toggles & Full-Screen Canvas PACS Lightbox ---
+    // 100% CSP-compliant: uses CSS class toggles for inline previews and Canvas 2D transforms/filters
+    // inside the full-screen lightbox (zero element.style mutations).
+    document.querySelectorAll("[data-xray-inline-stage]").forEach(stage => {
+        const img = stage.querySelector("[data-xray-inline-img]");
+        if (!img) return;
+        stage.querySelectorAll("[data-xray-inline-toggle]").forEach(btn => {
+            btn.addEventListener("click", () => {
+                const mode = btn.getAttribute("data-xray-inline-toggle");
+                const cls = mode === "invert" ? "is-film-inverted" : "is-film-contrast";
+                const active = img.classList.toggle(cls);
+                btn.classList.toggle("is-active", active);
+                btn.setAttribute("aria-pressed", active ? "true" : "false");
+            });
+        });
+    });
+
+    const lbModal = document.querySelector("[data-xray-lightbox]");
+    if (lbModal) {
+        const lbCanvas = lbModal.querySelector("[data-xray-canvas]");
+        const lbPdf = lbModal.querySelector("[data-xray-pdf]");
+        const lbStage = lbModal.querySelector("[data-xray-stage]");
+        const lbTitle = lbModal.querySelector("[data-xray-lb-title]");
+        const lbMeta = lbModal.querySelector("[data-xray-lb-meta]");
+        const lbDownload = lbModal.querySelector("[data-xray-lb-download]");
+        const lbLoading = lbModal.querySelector("[data-xray-loading]");
+        const lbZoomLabel = lbModal.querySelector("[data-xray-zoom-label]");
+        const lbBright = lbModal.querySelector("[data-xray-brightness]");
+        const lbContrast = lbModal.querySelector("[data-xray-contrast]");
+        const lbInvertBtn = lbModal.querySelector('[data-xray-action="invert"]');
+        const lbCloseBtn = lbModal.querySelector("[data-xray-close]");
+        const lbImgOnlyEls = Array.from(lbModal.querySelectorAll("[data-xray-img-only]"));
+        const ctx = lbCanvas ? lbCanvas.getContext("2d") : null;
+
+        let loadedImg = null;
+        let currentKind = "image";
+        let lastTrigger = null;
+        let state = { zoom: 1, panX: 0, panY: 0, rotateDeg: 0, brightness: 100, contrast: 100, inverted: false };
+        const pointers = new Map();
+        let dragAnchor = null;
+        let pinchStartDist = 0;
+        let pinchStartZoom = 1;
+        let lastTapTs = 0;
+
+        function syncHud() {
+            if (lbZoomLabel) lbZoomLabel.textContent = `${Math.round(state.zoom * 100)}%`;
+            if (lbBright) lbBright.value = String(state.brightness);
+            if (lbContrast) lbContrast.value = String(state.contrast);
+            if (lbInvertBtn) {
+                lbInvertBtn.classList.toggle("is-active", state.inverted);
+                lbInvertBtn.setAttribute("aria-pressed", state.inverted ? "true" : "false");
+            }
+        }
+
+        function resetView() {
+            state = { zoom: 1, panX: 0, panY: 0, rotateDeg: 0, brightness: 100, contrast: 100, inverted: false };
+            syncHud();
+            renderLightbox();
+        }
+
+        function clampZoom(z) {
+            return Math.max(0.5, Math.min(4.5, Math.round(z * 100) / 100));
+        }
+
+        function renderLightbox() {
+            if (!lbCanvas || !lbStage || !ctx || lbModal.hidden) return;
+            const rect = lbStage.getBoundingClientRect();
+            const cssW = Math.max(240, Math.round(rect.width));
+            const cssH = Math.max(220, Math.round(rect.height));
+            const dpr = Math.min(window.devicePixelRatio || 1, 2);
+            const targetW = Math.round(cssW * dpr);
+            const targetH = Math.round(cssH * dpr);
+            if (lbCanvas.width !== targetW || lbCanvas.height !== targetH) {
+                lbCanvas.width = targetW;
+                lbCanvas.height = targetH;
+            }
+
+            ctx.save();
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            ctx.fillStyle = "#070b14";
+            ctx.fillRect(0, 0, cssW, cssH);
+
+            if (loadedImg && loadedImg.naturalWidth > 0) {
+                const swapped = state.rotateDeg % 180 !== 0;
+                const imgW = swapped ? loadedImg.naturalHeight : loadedImg.naturalWidth;
+                const imgH = swapped ? loadedImg.naturalWidth : loadedImg.naturalHeight;
+                const pad = 28;
+                const fitScale = Math.min((cssW - pad) / imgW, (cssH - pad) / imgH);
+                const drawScale = fitScale * state.zoom;
+
+                ctx.translate(cssW / 2 + state.panX, cssH / 2 + state.panY);
+                ctx.rotate((state.rotateDeg * Math.PI) / 180);
+                ctx.scale(drawScale, drawScale);
+
+                const filterStr = `brightness(${state.brightness}%) contrast(${state.contrast}%)${state.inverted ? " invert(1)" : ""}`;
+                if ("filter" in ctx) {
+                    ctx.filter = filterStr;
+                }
+                lbCanvas.classList.toggle("is-film-inverted", state.inverted && !("filter" in ctx));
+                ctx.drawImage(loadedImg, -loadedImg.naturalWidth / 2, -loadedImg.naturalHeight / 2);
+            }
+            ctx.restore();
+        }
+
+        function openLightbox(trigger) {
+            const src = trigger.getAttribute("data-xray-src") || trigger.getAttribute("href") || "";
+            if (!src) return;
+            lastTrigger = trigger;
+            currentKind = (trigger.getAttribute("data-xray-kind") || "image").toLowerCase() === "pdf" ? "pdf" : "image";
+            const dlSrc = trigger.getAttribute("data-xray-download") || src.replace(/([?&])inline=1/, "$1download=1");
+            if (lbTitle) lbTitle.textContent = trigger.getAttribute("data-xray-title") || "Clinical Document Viewer";
+            if (lbMeta) lbMeta.textContent = trigger.getAttribute("data-xray-meta") || "";
+            if (lbDownload) lbDownload.setAttribute("href", dlSrc);
+
+            const isPdf = currentKind === "pdf";
+            lbModal.classList.toggle("is-pdf", isPdf);
+            lbImgOnlyEls.forEach(el => { el.hidden = isPdf; });
+            if (lbCanvas) lbCanvas.hidden = isPdf;
+            if (lbPdf) {
+                lbPdf.hidden = !isPdf;
+                lbPdf.src = isPdf ? src : "about:blank";
+            }
+
+            loadedImg = null;
+            lbModal.hidden = false;
+            document.body.classList.add("xray-lb-open");
+
+            if (isPdf) {
+                if (lbLoading) lbLoading.hidden = true;
+                lbCloseBtn?.focus();
+                return;
+            }
+
+            if (lbLoading) {
+                lbLoading.textContent = "Loading scan…";
+                lbLoading.hidden = false;
+            }
+            resetView();
+
+            const img = new Image();
+            img.onload = () => {
+                loadedImg = img;
+                if (lbLoading) lbLoading.hidden = true;
+                renderLightbox();
+            };
+            img.onerror = () => {
+                if (lbLoading) {
+                    lbLoading.textContent = "Could not display scan preview. Use Download above.";
+                    lbLoading.hidden = false;
+                }
+            };
+            img.src = src;
+            lbCloseBtn?.focus();
+        }
+
+        function closeLightbox() {
+            if (lbModal.hidden) return;
+            lbModal.hidden = true;
+            lbModal.classList.remove("is-pdf");
+            document.body.classList.remove("xray-lb-open");
+            if (lbPdf) {
+                lbPdf.hidden = true;
+                lbPdf.src = "about:blank";
+            }
+            pointers.clear();
+            dragAnchor = null;
+            if (lbLoading) {
+                lbLoading.textContent = "Loading scan…";
+                lbLoading.hidden = true;
+            }
+            lastTrigger?.focus();
+        }
+
+        document.addEventListener("click", ev => {
+            const opener = ev.target.closest("[data-xray-open]");
+            if (opener) {
+                ev.preventDefault();
+                openLightbox(opener);
+            }
+        });
+
+        lbCloseBtn?.addEventListener("click", closeLightbox);
+        document.addEventListener("keydown", ev => {
+            if (!lbModal.hidden && ev.key === "Escape") {
+                ev.preventDefault();
+                closeLightbox();
+            }
+        });
+
+        lbModal.querySelectorAll("[data-xray-action]").forEach(btn => {
+            btn.addEventListener("click", () => {
+                const act = btn.getAttribute("data-xray-action");
+                if (act === "zoom-in") {
+                    state.zoom = clampZoom(state.zoom + 0.25);
+                } else if (act === "zoom-out") {
+                    state.zoom = clampZoom(state.zoom - 0.25);
+                    if (state.zoom <= 1) { state.panX = 0; state.panY = 0; }
+                } else if (act === "rotate") {
+                    state.rotateDeg = (state.rotateDeg + 90) % 360;
+                } else if (act === "invert") {
+                    state.inverted = !state.inverted;
+                } else if (act === "reset") {
+                    resetView();
+                    return;
+                }
+                syncHud();
+                renderLightbox();
+            });
+        });
+
+        lbBright?.addEventListener("input", () => {
+            state.brightness = Number(lbBright.value) || 100;
+            renderLightbox();
+        });
+        lbContrast?.addEventListener("input", () => {
+            state.contrast = Number(lbContrast.value) || 100;
+            renderLightbox();
+        });
+
+        lbStage?.addEventListener("wheel", ev => {
+            if (lbModal.hidden || currentKind !== "image") return;
+            ev.preventDefault();
+            const delta = ev.deltaY < 0 ? 0.18 : -0.18;
+            state.zoom = clampZoom(state.zoom + delta);
+            if (state.zoom <= 1) { state.panX = 0; state.panY = 0; }
+            syncHud();
+            renderLightbox();
+        }, { passive: false });
+
+        lbStage?.addEventListener("pointerdown", ev => {
+            if (lbModal.hidden || currentKind !== "image") return;
+            lbStage.setPointerCapture?.(ev.pointerId);
+            pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+            if (pointers.size === 1) {
+                const now = Date.now();
+                if (now - lastTapTs < 300) {
+                    state.zoom = state.zoom > 1.3 ? 1 : 2;
+                    if (state.zoom === 1) { state.panX = 0; state.panY = 0; }
+                    syncHud();
+                    renderLightbox();
+                    lastTapTs = 0;
+                    return;
+                }
+                lastTapTs = now;
+                dragAnchor = { x: ev.clientX - state.panX, y: ev.clientY - state.panY };
+            } else if (pointers.size === 2) {
+                const pts = Array.from(pointers.values());
+                pinchStartDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+                pinchStartZoom = state.zoom;
+                dragAnchor = null;
+            }
+        });
+
+        lbStage?.addEventListener("pointermove", ev => {
+            if (!pointers.has(ev.pointerId)) return;
+            pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+            if (pointers.size === 1 && dragAnchor) {
+                state.panX = ev.clientX - dragAnchor.x;
+                state.panY = ev.clientY - dragAnchor.y;
+                renderLightbox();
+            } else if (pointers.size === 2 && pinchStartDist > 0) {
+                const pts = Array.from(pointers.values());
+                const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+                state.zoom = clampZoom(pinchStartZoom * (dist / pinchStartDist));
+                syncHud();
+                renderLightbox();
+            }
+        });
+
+        const endPointer = ev => {
+            pointers.delete(ev.pointerId);
+            if (pointers.size < 2) pinchStartDist = 0;
+            if (pointers.size === 1) {
+                const p = Array.from(pointers.values())[0];
+                dragAnchor = { x: p.x - state.panX, y: p.y - state.panY };
+            } else {
+                dragAnchor = null;
+            }
+        };
+        lbStage?.addEventListener("pointerup", endPointer);
+        lbStage?.addEventListener("pointercancel", endPointer);
+
+        window.addEventListener("resize", () => {
+            if (!lbModal.hidden) renderLightbox();
+        });
+    }
+
+    // --- 17. Editorial Past Medical History Progress Switcher ([data-pmh-progress-card]) ---
+    document.querySelectorAll("[data-pmh-progress-card]").forEach(card => {
+        const tabs = Array.from(card.querySelectorAll("[data-pmh-mode]"));
+        const pctOut = card.querySelector("[data-pmh-pct-out]");
+        const kickerOut = card.querySelector("[data-pmh-kicker-out]");
+        const statusOut = card.querySelector("[data-pmh-status-out]");
+        if (!tabs.length || !pctOut) return;
+
+        tabs.forEach(tab => {
+            tab.addEventListener("click", () => {
+                tabs.forEach(t => {
+                    const active = t === tab;
+                    t.classList.toggle("is-active", active);
+                    t.setAttribute("aria-selected", active ? "true" : "false");
+                });
+                pctOut.textContent = tab.getAttribute("data-pmh-pct") || "";
+                if (kickerOut) kickerOut.textContent = tab.getAttribute("data-pmh-kicker") || "";
+                if (statusOut) statusOut.textContent = tab.getAttribute("data-pmh-status") || "";
+            });
+        });
+    });
+
+    // --- 18. Folder-Tab Consultations Live Filter Chips ([data-cf-scope]) ---
+    document.querySelectorAll("[data-cf-scope]").forEach(scope => {
+        const chips = Array.from(scope.querySelectorAll("[data-cf-filter]"));
+        const items = Array.from(scope.querySelectorAll("[data-cf-item]"));
+        const emptyMsg = scope.querySelector("[data-cf-empty]");
+        const cycleBtn = scope.querySelector("[data-cf-cycle]");
+        if (!chips.length) return;
+
+        function applyFilter(mode) {
+            chips.forEach(ch => {
+                const on = ch.getAttribute("data-cf-filter") === mode;
+                ch.classList.toggle("is-selected", on);
+                ch.setAttribute("aria-selected", on ? "true" : "false");
+            });
+            let shown = 0;
+            items.forEach(card => {
+                const st = card.getAttribute("data-cf-state") || "";
+                const match = mode === "all"
+                    || (mode === "replied" && st === "replied")
+                    || (mode === "active" && st !== "closed")
+                    || (mode === "closed" && st === "closed");
+                card.hidden = !match;
+                if (match) shown++;
+            });
+            if (emptyMsg) {
+                emptyMsg.hidden = items.length === 0 || shown > 0;
+            }
+        }
+
+        chips.forEach(ch => {
+            ch.addEventListener("click", () => applyFilter(ch.getAttribute("data-cf-filter") || "all"));
+        });
+
+        cycleBtn?.addEventListener("click", () => {
+            const idx = chips.findIndex(ch => ch.classList.contains("is-selected"));
+            const next = chips[(idx + 1) % chips.length];
+            if (next) applyFilter(next.getAttribute("data-cf-filter") || "all");
+        });
+    });
+
+    // --- 19. Clinic -> Daily BP Rounds ("Scan BP sheet") Capture & Split Division Review ---
+    // A. Capture & Upload Controller ([data-bp-capture])
+    const bpCapture = document.querySelector("[data-bp-capture]");
+    if (bpCapture) {
+        const bpEndpoint = bpCapture.getAttribute("data-bp-endpoint") || window.location.href;
+        const bpCsrf = bpCapture.getAttribute("data-csrf") || (bpCapture.querySelector('input[name="csrf_token"]')?.value ?? "");
+        const bpForm = bpCapture.querySelector("[data-bp-upload-form]");
+        const idemInput = bpCapture.querySelector('input[name="idempotency_key"]');
+        const defaultOfficeSel = bpCapture.querySelector("[data-bp-default-office]");
+        const defaultDateInp = bpCapture.querySelector("[data-bp-default-date]");
+        const manualOfficeInp = bpCapture.querySelector("[data-bp-manual-office]");
+        const manualDateInp = bpCapture.querySelector("[data-bp-manual-date]");
+        const fileInput = bpCapture.querySelector("[data-bp-file-input]");
+        const nativeCamInput = bpCapture.querySelector("[data-bp-native-cam]");
+        const dropzone = bpCapture.querySelector("[data-bp-dropzone]");
+        const readingBanner = bpCapture.querySelector("[data-bp-reading]");
+        const readingSub = bpCapture.querySelector("[data-bp-reading-sub]");
+        const ocrStageEls = Array.from(bpCapture.querySelectorAll("[data-bp-stage]"));
+        const STAGE_SUBS = [
+            "Sending scan securely to local portal storage…",
+            "Checking page clarity and orientation…",
+            "Reading division headings, employee names, and BP pairs…",
+            "Matching employees against DepEd RO I roster…",
+        ];
+        let bpStageTimer = 0;
+        let bpStageIdx = 0;
+
+        function setBpStage(idx) {
+            bpStageIdx = Math.max(0, Math.min(ocrStageEls.length - 1, idx));
+            ocrStageEls.forEach((el, i) => {
+                el.classList.toggle("is-done", i < bpStageIdx);
+                el.classList.toggle("is-active", i === bpStageIdx);
+            });
+            if (readingSub && STAGE_SUBS[bpStageIdx]) {
+                readingSub.textContent = STAGE_SUBS[bpStageIdx];
+            }
+        }
+
+        function setBpReading(active) {
+            bpSubmitting = active;
+            if (readingBanner) readingBanner.hidden = !active;
+            window.clearInterval(bpStageTimer);
+            if (active) {
+                setBpStage(0);
+                bpStageTimer = window.setInterval(() => {
+                    if (bpStageIdx < ocrStageEls.length - 1) {
+                        setBpStage(bpStageIdx + 1);
+                    }
+                }, 1300);
+            }
+            bpCapture.querySelectorAll("button").forEach(btn => {
+                if (!btn.closest("[data-bp-cam-modal]")) {
+                    btn.disabled = active;
+                }
+            });
+            if (dropzone) dropzone.classList.toggle("is-busy", active);
+        }
+        const errorBox = bpCapture.querySelector("[data-bp-error-box]");
+        const errorMsg = bpCapture.querySelector("[data-bp-error]");
+        const retryBar = bpCapture.querySelector("[data-bp-retry-bar]");
+        const camOpenBtns = Array.from(bpCapture.querySelectorAll("[data-bp-cam-open], [data-bp-retry-cam]"));
+        const fileTriggerBtns = Array.from(bpCapture.querySelectorAll("[data-bp-file-trigger]"));
+        const nativeTriggers = Array.from(bpCapture.querySelectorAll("[data-bp-native-trigger]"));
+
+        const camModal = bpCapture.querySelector("[data-bp-cam-modal]");
+        const camLiveStage = bpCapture.querySelector('[data-bp-cam-stage="live"]');
+        const camPreviewStage = bpCapture.querySelector('[data-bp-cam-stage="preview"]');
+        const camVideo = bpCapture.querySelector("[data-bp-cam-video]");
+        const camList = bpCapture.querySelector("[data-bp-cam-list]");
+        const camFlash = bpCapture.querySelector("[data-bp-cam-flash]");
+        const camErrBox = bpCapture.querySelector("[data-bp-cam-error]");
+        const camErrTitle = bpCapture.querySelector("[data-bp-cam-error-title]");
+        const camErrCopy = bpCapture.querySelector("[data-bp-cam-error-copy]");
+        const camCaptureBtn = bpCapture.querySelector("[data-bp-cam-capture]");
+        const camCloseBtns = Array.from(bpCapture.querySelectorAll("[data-bp-cam-close]"));
+        const camRetakeBtns = Array.from(bpCapture.querySelectorAll("[data-bp-cam-retake]"));
+        const camConfirmBtn = bpCapture.querySelector("[data-bp-cam-confirm]");
+        const camPreviewImg = bpCapture.querySelector("[data-bp-cam-preview-img]");
+        const camPreviewMeta = bpCapture.querySelector("[data-bp-cam-preview-meta]");
+
+        let bpSubmitting = false;
+        let bpStream = null;
+        let bpLastDeviceId = "";
+        let bpPendingShot = null; // { blob, bytes, name, mime, url, fromNative }
+
+        function syncManualDefaults() {
+            if (manualOfficeInp && defaultOfficeSel) manualOfficeInp.value = defaultOfficeSel.value;
+            if (manualDateInp && defaultDateInp) manualDateInp.value = defaultDateInp.value;
+        }
+        defaultOfficeSel?.addEventListener("change", syncManualDefaults);
+        defaultDateInp?.addEventListener("change", syncManualDefaults);
+        syncManualDefaults();
+
+        function freshIdemKey() {
+            const bytes = new Uint8Array(12);
+            if (window.crypto && typeof window.crypto.getRandomValues === "function") {
+                window.crypto.getRandomValues(bytes);
+            } else {
+                for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+            }
+            return "bpr_" + Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("");
+        }
+
+        function bpBytesToBase64(uint8) {
+            let binary = "";
+            const step = 0x8000;
+            for (let i = 0; i < uint8.length; i += step) {
+                binary += String.fromCharCode.apply(null, uint8.subarray(i, i + step));
+            }
+            return btoa(binary);
+        }
+
+        function formatBpSize(bytes) {
+            return bytes >= 1024 * 1024
+                ? (bytes / (1024 * 1024)).toFixed(2) + " MB"
+                : Math.max(1, Math.round(bytes / 1024)) + " KB";
+        }
+
+        function validateBpFile(f) {
+            if (!f) return "Choose a PDF, JPG, or PNG BP round sheet.";
+            if (f.size < 1) return "The selected file is empty.";
+            if (f.size > MAX_UPLOAD_BYTES) return "File exceeds the 8 MB limit (" + formatBpSize(f.size) + ").";
+            const mimeOk = f.type ? ALLOWED_MIME.has(f.type) : false;
+            const extOk = ALLOWED_EXT.test(f.name || "");
+            if (!mimeOk && !extOk) return "Unsupported file type. Upload a PDF, JPG, or PNG BP sheet.";
+            return "";
+        }
+
+        function setBpError(message, showRetry = false) {
+            if (!errorBox || !errorMsg) return;
+            if (!message) {
+                errorBox.hidden = true;
+                errorMsg.textContent = "";
+                if (retryBar) retryBar.hidden = true;
+                return;
+            }
+            errorMsg.textContent = message;
+            errorBox.hidden = false;
+            if (retryBar) retryBar.hidden = !showRetry;
+        }
+
+        function clearBpPendingShot() {
+            if (bpPendingShot && bpPendingShot.url) {
+                URL.revokeObjectURL(bpPendingShot.url);
+            }
+            bpPendingShot = null;
+            if (camPreviewImg) camPreviewImg.removeAttribute("src");
+        }
+
+        function setBpCamStage(stage) {
+            if (camLiveStage) camLiveStage.hidden = stage !== "live";
+            if (camPreviewStage) camPreviewStage.hidden = stage !== "preview";
+        }
+
+        function setBpCamErr(title, copy) {
+            if (!camErrBox) return;
+            if (!title) {
+                camErrBox.hidden = true;
+                return;
+            }
+            if (camErrTitle) camErrTitle.textContent = title;
+            if (camErrCopy) camErrCopy.textContent = copy || "";
+            camErrBox.hidden = false;
+        }
+
+        function stopBpTracks() {
+            if (bpStream) {
+                bpStream.getTracks().forEach(t => {
+                    t.onended = null;
+                    t.stop();
+                });
+                bpStream = null;
+            }
+            if (camVideo) camVideo.srcObject = null;
+            if (camCaptureBtn) camCaptureBtn.disabled = true;
+        }
+
+        function closeBpCam() {
+            stopBpTracks();
+            clearBpPendingShot();
+            setBpCamErr("");
+            setBpCamStage("live");
+            if (camModal) camModal.hidden = true;
+            document.body.classList.remove("cam-open");
+        }
+
+        async function refreshBpCamList(activeId) {
+            if (!navigator.mediaDevices?.enumerateDevices || !camList) return;
+            const devs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === "videoinput");
+            camList.replaceChildren(...devs.map((d, i) => {
+                const lbl = (d.label || "").replace(/\s*\([^)]*\)/g, "").replace(/\bcamera\b/gi, "").trim();
+                return new Option(lbl ? lbl.slice(0, 18) : ("Camera " + (i + 1)), d.deviceId);
+            }));
+            if (activeId && devs.some(d => d.deviceId === activeId)) {
+                camList.value = activeId;
+            } else if (camList.options[0]) {
+                camList.value = camList.options[0].value;
+            }
+            if (camList.value) bpLastDeviceId = camList.value;
+            const wrap = camList.closest(".cam-lens-wrap");
+            if (wrap) wrap.hidden = devs.length <= 1;
+        }
+
+        async function openBpCam(deviceId = "") {
+            if (bpSubmitting || !camModal || !camVideo) return;
+            setBpError("");
+            clearBpPendingShot();
+            camModal.hidden = false;
+            document.body.classList.add("cam-open");
+            setBpCamStage("live");
+            setBpCamErr("");
+            if (!navigator.mediaDevices?.getUserMedia) {
+                setBpCamErr("Live camera unavailable here", "Use your phone’s built-in camera below or upload a BP sheet file.");
+                return;
+            }
+            stopBpTracks();
+            try {
+                const preferred = deviceId || bpLastDeviceId;
+                const videoConstraint = preferred
+                    ? { deviceId: { exact: preferred }, width: { ideal: 2048 }, height: { ideal: 1536 } }
+                    : { facingMode: { ideal: "environment" }, width: { ideal: 2048 }, height: { ideal: 1536 } };
+                try {
+                    bpStream = await navigator.mediaDevices.getUserMedia({ video: videoConstraint, audio: false });
+                } catch (err) {
+                    if (preferred) {
+                        bpStream = await navigator.mediaDevices.getUserMedia({
+                            video: { facingMode: { ideal: "environment" }, width: { ideal: 2048 }, height: { ideal: 1536 } },
+                            audio: false,
+                        });
+                    } else {
+                        throw err;
+                    }
+                }
+                const track = bpStream.getVideoTracks()[0];
+                if (track) {
+                    track.onended = () => {
+                        stopBpTracks();
+                        setBpCamErr("Camera disconnected", "Tap Phone cam or Files below.");
+                    };
+                }
+                camVideo.srcObject = bpStream;
+                await camVideo.play().catch(() => {});
+                await refreshBpCamList(track ? track.getSettings().deviceId : "");
+                if (camCaptureBtn) camCaptureBtn.disabled = !(camVideo.videoWidth > 0);
+            } catch {
+                stopBpTracks();
+                setBpCamErr("Camera permission needed", "Allow camera access in your browser, or use Phone cam / Files below.");
+            }
+        }
+
+        function openBpPreviewShot(blob, name, mime, dimsText, fromNative) {
+            clearBpPendingShot();
+            const url = URL.createObjectURL(blob);
+            bpPendingShot = { blob, name, mime, url, fromNative };
+            if (camPreviewImg) camPreviewImg.src = url;
+            if (camPreviewMeta) {
+                camPreviewMeta.textContent = (dimsText ? dimsText + " · " : "") + formatBpSize(blob.size) + " · Verify all rows are sharp";
+            }
+            if (camModal) camModal.hidden = false;
+            document.body.classList.add("cam-open");
+            setBpCamStage("preview");
+        }
+
+        function postBpXhr(body, contentType) {
+            return new Promise((resolve, reject) => {
+                const xhr = new XMLHttpRequest();
+                xhr.open("POST", bpEndpoint, true);
+                xhr.withCredentials = true;
+                xhr.timeout = 120000;
+                xhr.setRequestHeader("X-Requested-With", "fetch");
+                if (contentType) xhr.setRequestHeader("Content-Type", contentType);
+                if (xhr.upload) {
+                    xhr.upload.onprogress = evt => {
+                        if (evt.lengthComputable && evt.total > 0) {
+                            portalScanStage.setUploadFraction(evt.loaded / evt.total, 0, 1);
+                        }
+                    };
+                }
+                xhr.onload = () => {
+                    let data = null;
+                    try { data = JSON.parse(xhr.responseText); } catch { data = null; }
+                    resolve({ status: xhr.status, ok: xhr.status >= 200 && xhr.status < 300, data });
+                };
+                xhr.onerror = () => reject(new Error("network"));
+                xhr.ontimeout = () => reject(new Error("timeout"));
+                xhr.send(body);
+            });
+        }
+
+        async function submitBpFile(fileOrBlob, fileName, mimeHint) {
+            if (bpSubmitting) return;
+            const err = validateBpFile(fileOrBlob);
+            if (err) {
+                setBpError(err, false);
+                return;
+            }
+            setBpError("");
+            setBpReading(true);
+
+            const name = fileName || fileOrBlob.name || "bp-sheet.jpg";
+            const mime = mimeHint || fileOrBlob.type || (/\.pdf$/i.test(name) ? "application/pdf" : (/\.png$/i.test(name) ? "image/png" : "image/jpeg"));
+            portalScanStage.start({
+                mode: "bp",
+                pill: "Daily BP Rounds",
+                title: "Reading BP sheet…",
+                file: fileOrBlob,
+            });
+            let rawBytes = null;
+            try {
+                rawBytes = new Uint8Array(await fileOrBlob.arrayBuffer());
+            } catch {
+                rawBytes = null;
+            }
+
+            const idem = idemInput ? idemInput.value : freshIdemKey();
+            const defOffice = defaultOfficeSel ? defaultOfficeSel.value : "";
+            const defDate = defaultDateInp ? defaultDateInp.value : "";
+
+            const fd = new FormData();
+            fd.append("csrf_token", bpCsrf);
+            fd.append("action", "bp_scan_upload");
+            fd.append("response_mode", "json");
+            fd.append("idempotency_key", idem);
+            fd.append("default_office", defOffice);
+            fd.append("default_date", defDate);
+            fd.append("bp_sheet_file", rawBytes ? new Blob([rawBytes], { type: mime }) : fileOrBlob, name);
+
+            let res = null;
+            let transportFailed = false;
+            try {
+                res = await postBpXhr(fd, null);
+            } catch {
+                transportFailed = true;
+            }
+
+            const msgText = (res && res.data && res.data.message) ? String(res.data.message) : "";
+            const shouldFallbackB64 = transportFailed
+                || (res && !res.ok && (res.status === 400 || res.status === 502 || /upload could not be completed|interrupted|empty/i.test(msgText)));
+
+            if (shouldFallbackB64 && rawBytes && rawBytes.byteLength > 0 && rawBytes.byteLength <= MAX_UPLOAD_BYTES) {
+                const params = new URLSearchParams();
+                params.set("csrf_token", bpCsrf);
+                params.set("action", "bp_scan_upload");
+                params.set("response_mode", "json");
+                params.set("idempotency_key", idem);
+                params.set("default_office", defOffice);
+                params.set("default_date", defDate);
+                params.set("file_name", name);
+                params.set("file_b64", bpBytesToBase64(rawBytes));
+                try {
+                    res = await postBpXhr(params.toString(), "application/x-www-form-urlencoded; charset=UTF-8");
+                    transportFailed = false;
+                } catch {
+                    transportFailed = true;
+                }
+            }
+
+            if (res && res.ok && res.data && res.data.ok && res.data.redirect_url) {
+                const rowCnt = Number(res.data.row_count || 0);
+                portalScanStage.celebrate({
+                    pill: "BP Sheet Ready",
+                    title: rowCnt > 0
+                        ? `Extracted ${rowCnt} BP ${rowCnt === 1 ? "reading" : "readings"}!`
+                        : "BP round draft ready!",
+                    sub: "Opening split division review…",
+                    chips: Array.isArray(res.data.extracted_preview) ? res.data.extracted_preview : [],
+                    redirectUrl: res.data.redirect_url,
+                    ctaLabel: "Open division review →",
+                    delayMs: 1150,
+                });
+                return;
+            }
+
+            // Failed (blurry scan, unrelated document, or network error): unlock and rotate idempotency key for clean retry.
+            portalScanStage.close();
+            if (idemInput) idemInput.value = freshIdemKey();
+            setBpReading(false);
+            if (transportFailed) {
+                setBpError("Could not reach the portal server. Check your connection and try again.", true);
+            } else {
+                const serverMsg = (res && res.data && res.data.message)
+                    ? String(res.data.message)
+                    : "Could not read that BP sheet. Please try again or start a manual draft.";
+                const wantsRetry = Boolean(res && res.data && res.data.retry);
+                setBpError(serverMsg, wantsRetry);
+            }
+        }
+
+        if (bpForm) {
+            bpForm.addEventListener("submit", ev => {
+                ev.preventDefault();
+                if (fileInput && fileInput.files && fileInput.files[0]) {
+                    submitBpFile(fileInput.files[0]);
+                }
+            });
+        }
+
+        camOpenBtns.forEach(btn => btn.addEventListener("click", () => openBpCam()));
+        camCloseBtns.forEach(btn => btn.addEventListener("click", closeBpCam));
+        camList?.addEventListener("change", () => openBpCam(camList.value));
+        camVideo?.addEventListener("loadedmetadata", () => {
+            if (camCaptureBtn && camVideo.videoWidth > 0) camCaptureBtn.disabled = false;
+        });
+
+        fileTriggerBtns.forEach(btn => {
+            btn.addEventListener("click", () => {
+                if (bpSubmitting || !fileInput) return;
+                closeBpCam();
+                fileInput.click();
+            });
+        });
+
+        nativeTriggers.forEach(btn => {
+            btn.addEventListener("click", () => {
+                if (bpSubmitting || !nativeCamInput) return;
+                stopBpTracks();
+                nativeCamInput.click();
+            });
+        });
+
+        fileInput?.addEventListener("change", () => {
+            const f = fileInput.files && fileInput.files[0];
+            fileInput.value = "";
+            if (f) submitBpFile(f);
+        });
+
+        // Native phone camera still opens Full-Page Preview with Retake before extraction!
+        nativeCamInput?.addEventListener("change", () => {
+            const f = nativeCamInput.files && nativeCamInput.files[0];
+            nativeCamInput.value = "";
+            if (!f) return;
+            const err = validateBpFile(f);
+            if (err) {
+                closeBpCam();
+                setBpError(err, false);
+                return;
+            }
+            openBpPreviewShot(f, f.name || "bp-camera.jpg", f.type || "image/jpeg", "", true);
+        });
+
+        camCaptureBtn?.addEventListener("click", () => {
+            if (!camVideo || camVideo.videoWidth < 1) return;
+            if (camFlash) {
+                camFlash.classList.remove("is-flashing");
+                void camFlash.offsetWidth;
+                camFlash.classList.add("is-flashing");
+            }
+            const maxDim = 2200;
+            const scale = Math.min(1, maxDim / Math.max(camVideo.videoWidth, camVideo.videoHeight));
+            const w = Math.max(1, Math.round(camVideo.videoWidth * scale));
+            const h = Math.max(1, Math.round(camVideo.videoHeight * scale));
+            const canvas = document.createElement("canvas");
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext("2d");
+            if (!ctx) return;
+            ctx.drawImage(camVideo, 0, 0, w, h);
+            canvas.toBlob(blob => {
+                if (!blob) return;
+                stopBpTracks();
+                openBpPreviewShot(blob, "bp-round-camera.jpg", "image/jpeg", `${w}×${h}`, false);
+            }, "image/jpeg", 0.92);
+        });
+
+        camRetakeBtns.forEach(btn => {
+            btn.addEventListener("click", () => {
+                const wasNative = Boolean(bpPendingShot && bpPendingShot.fromNative);
+                clearBpPendingShot();
+                if (wasNative && !navigator.mediaDevices?.getUserMedia && nativeCamInput) {
+                    closeBpCam();
+                    nativeCamInput.click();
+                    return;
+                }
+                openBpCam();
+            });
+        });
+
+        camConfirmBtn?.addEventListener("click", () => {
+            if (!bpPendingShot) return;
+            const { blob, name, mime } = bpPendingShot;
+            closeBpCam();
+            submitBpFile(blob, name, mime);
+        });
+
+        if (dropzone) {
+            dropzone.addEventListener("click", () => {
+                if (!bpSubmitting && fileInput) fileInput.click();
+            });
+            ["dragenter", "dragover"].forEach(evt => {
+                dropzone.addEventListener(evt, e => {
+                    e.preventDefault();
+                    if (!bpSubmitting) dropzone.classList.add("is-dragover");
+                });
+            });
+            ["dragleave", "dragend"].forEach(evt => {
+                dropzone.addEventListener(evt, () => dropzone.classList.remove("is-dragover"));
+            });
+            dropzone.addEventListener("drop", e => {
+                e.preventDefault();
+                dropzone.classList.remove("is-dragover");
+                if (bpSubmitting) return;
+                const f = e.dataTransfer?.files?.[0];
+                if (f) submitBpFile(f);
+            });
+        }
+
+        document.addEventListener("keydown", ev => {
+            if (camModal && !camModal.hidden && ev.key === "Escape") {
+                ev.preventDefault();
+                closeBpCam();
+            }
+        });
+    }
+
+    // B. Split Division Review Screen Controller ([data-bp-review-root])
+    const bpReviewRoot = document.querySelector("[data-bp-review-root]");
+    if (bpReviewRoot) {
+        const reviewForm = bpReviewRoot.querySelector("[data-bp-review-form]");
+        const actionInput = bpReviewRoot.querySelector("[data-bp-action-input]");
+        const divIdInput = bpReviewRoot.querySelector("[data-bp-div-id-input]");
+        const markInput = bpReviewRoot.querySelector("[data-bp-mark-input]");
+        const commitBtn = bpReviewRoot.querySelector("[data-bp-commit-btn]");
+        const newRowTpl = document.querySelector("#bp-new-row-template");
+
+        let employeesList = [];
+        try {
+            employeesList = JSON.parse(reviewForm?.getAttribute("data-employees-json") || "[]");
+        } catch {
+            employeesList = [];
+        }
+
+        // B1. Inline Zoomable Original Sheet Canvas (Canvas 2D — zero element.style!)
+        const origStage = bpReviewRoot.querySelector("[data-bp-orig-stage]");
+        const origCanvas = bpReviewRoot.querySelector("[data-bp-orig-canvas]");
+        const origZoomLabel = bpReviewRoot.querySelector("[data-bp-zoom-label]");
+        const spotBadge = bpReviewRoot.querySelector("[data-bp-spot-badge]");
+        let renderOrigCanvas = () => {};
+        let setRowSpotlight = () => {};
+
+        if (origStage && origCanvas) {
+            const origCtx = origCanvas.getContext("2d");
+            const origSrc = origStage.getAttribute("data-bp-orig-src") || "";
+            let origImg = null;
+            let oZoom = 1;
+            let oPanX = 0;
+            let oPanY = 0;
+            let oDragging = false;
+            let oDragStart = null;
+            let spotYNorm = null;
+
+            const clampOz = z => Math.max(0.6, Math.min(4.0, Math.round(z * 100) / 100));
+            const syncOzLabel = () => {
+                if (origZoomLabel) origZoomLabel.textContent = `${Math.round(oZoom * 100)}%`;
+            };
+
+            setRowSpotlight = (yNormVal, labelText) => {
+                if (typeof yNormVal !== "number" || !Number.isFinite(yNormVal) || yNormVal <= 0 || yNormVal >= 1) {
+                    spotYNorm = null;
+                    if (spotBadge) {
+                        spotBadge.hidden = true;
+                        spotBadge.textContent = "";
+                    }
+                    renderOrigCanvas();
+                    return;
+                }
+                spotYNorm = yNormVal;
+                if (spotBadge) {
+                    spotBadge.textContent = labelText ? `Line: ${labelText}` : "Row spotlight";
+                    spotBadge.hidden = false;
+                }
+                // If zoomed in, gently center vertically on the focused paper line
+                if (origImg && origImg.naturalHeight > 0 && oZoom > 1.05) {
+                    const rect = origStage.getBoundingClientRect();
+                    if (rect.width > 20 && rect.height > 20) {
+                        const pad = 22;
+                        const fitScale = Math.min((rect.width - pad) / origImg.naturalWidth, (rect.height - pad) / origImg.naturalHeight);
+                        const scale = fitScale * oZoom;
+                        const imgYOffset = (yNormVal - 0.5) * origImg.naturalHeight;
+                        oPanY = Math.round(-imgYOffset * scale);
+                    }
+                }
+                renderOrigCanvas();
+            };
+
+            renderOrigCanvas = () => {
+                if (!origCtx) return;
+                const rect = origStage.getBoundingClientRect();
+                if (rect.width < 20 || rect.height < 20) return;
+                const cssW = Math.round(rect.width);
+                const cssH = Math.round(rect.height);
+                const dpr = Math.min(window.devicePixelRatio || 1, 2);
+                const tW = Math.round(cssW * dpr);
+                const tH = Math.round(cssH * dpr);
+                if (origCanvas.width !== tW || origCanvas.height !== tH) {
+                    origCanvas.width = tW;
+                    origCanvas.height = tH;
+                }
+                origCtx.save();
+                origCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+                origCtx.fillStyle = "#13171e";
+                origCtx.fillRect(0, 0, cssW, cssH);
+
+                if (origImg && origImg.naturalWidth > 0) {
+                    const pad = 22;
+                    const fitScale = Math.min((cssW - pad) / origImg.naturalWidth, (cssH - pad) / origImg.naturalHeight);
+                    const scale = fitScale * oZoom;
+                    origCtx.translate(cssW / 2 + oPanX, cssH / 2 + oPanY);
+                    origCtx.scale(scale, scale);
+                    origCtx.shadowColor = "rgba(0, 0, 0, 0.45)";
+                    origCtx.shadowBlur = 24;
+                    origCtx.shadowOffsetY = 8;
+                    origCtx.drawImage(origImg, -origImg.naturalWidth / 2, -origImg.naturalHeight / 2);
+
+                    // Draw translucent Coral-Vermilion row spotlight band directly over the focused paper row
+                    if (spotYNorm !== null) {
+                        origCtx.shadowColor = "transparent";
+                        origCtx.shadowBlur = 0;
+                        origCtx.shadowOffsetY = 0;
+                        const imgW = origImg.naturalWidth;
+                        const imgH = origImg.naturalHeight;
+                        const bandH = Math.max(36, Math.round(imgH * 0.046));
+                        const yCenter = (spotYNorm - 0.5) * imgH;
+                        const yTop = yCenter - bandH / 2;
+
+                        origCtx.fillStyle = "rgba(242, 68, 29, 0.14)";
+                        origCtx.fillRect(-imgW / 2, yTop, imgW, bandH);
+
+                        origCtx.fillStyle = "#f2441d";
+                        origCtx.fillRect(-imgW / 2, yTop, Math.max(8, imgW * 0.008), bandH);
+
+                        origCtx.strokeStyle = "rgba(242, 68, 29, 0.72)";
+                        origCtx.lineWidth = Math.max(2, 1.8 / Math.max(scale, 0.2));
+                        origCtx.beginPath();
+                        origCtx.moveTo(-imgW / 2, yTop);
+                        origCtx.lineTo(imgW / 2, yTop);
+                        origCtx.moveTo(-imgW / 2, yTop + bandH);
+                        origCtx.lineTo(imgW / 2, yTop + bandH);
+                        origCtx.stroke();
+                    }
+                } else {
+                    origCtx.fillStyle = "rgba(255, 255, 255, 0.72)";
+                    origCtx.font = "600 13px system-ui, -apple-system, sans-serif";
+                    origCtx.textAlign = "center";
+                    origCtx.fillText("Loading original BP sheet…", cssW / 2, cssH / 2);
+                }
+                origCtx.restore();
+            };
+
+            if (origSrc) {
+                const img = new Image();
+                img.onload = () => {
+                    origImg = img;
+                    renderOrigCanvas();
+                };
+                img.src = origSrc;
+            }
+
+            bpReviewRoot.querySelectorAll("[data-bp-zoom]").forEach(btn => {
+                btn.addEventListener("click", () => {
+                    const act = btn.getAttribute("data-bp-zoom");
+                    if (act === "in") {
+                        oZoom = clampOz(oZoom + 0.35);
+                    } else if (act === "out") {
+                        oZoom = clampOz(oZoom - 0.35);
+                        if (oZoom <= 1) { oPanX = 0; oPanY = 0; }
+                    } else {
+                        oZoom = 1;
+                        oPanX = 0;
+                        oPanY = 0;
+                        setRowSpotlight(null, "");
+                    }
+                    syncOzLabel();
+                    renderOrigCanvas();
+                });
+            });
+
+            origStage.addEventListener("wheel", ev => {
+                ev.preventDefault();
+                oZoom = clampOz(oZoom + (ev.deltaY < 0 ? 0.2 : -0.2));
+                if (oZoom <= 1) { oPanX = 0; oPanY = 0; }
+                syncOzLabel();
+                renderOrigCanvas();
+            }, { passive: false });
+
+            origStage.addEventListener("pointerdown", ev => {
+                origStage.setPointerCapture?.(ev.pointerId);
+                oDragging = true;
+                oDragStart = { x: ev.clientX - oPanX, y: ev.clientY - oPanY };
+            });
+            origStage.addEventListener("pointermove", ev => {
+                if (!oDragging || !oDragStart) return;
+                oPanX = ev.clientX - oDragStart.x;
+                oPanY = ev.clientY - oDragStart.y;
+                renderOrigCanvas();
+            });
+            const stopOrigDrag = () => { oDragging = false; oDragStart = null; };
+            origStage.addEventListener("pointerup", stopOrigDrag);
+            origStage.addEventListener("pointercancel", stopOrigDrag);
+            origStage.addEventListener("dblclick", () => {
+                oZoom = oZoom > 1.3 ? 1 : 2.1;
+                if (oZoom === 1) { oPanX = 0; oPanY = 0; }
+                syncOzLabel();
+                renderOrigCanvas();
+            });
+            window.addEventListener("resize", () => renderOrigCanvas());
+            window.requestAnimationFrame(renderOrigCanvas);
+        }
+
+        // B2. Mobile Original / Review Tab Switcher (preserves all edits in DOM)
+        const paneTabs = Array.from(bpReviewRoot.querySelectorAll("[data-bp-pane-tab]"));
+        const panes = Array.from(bpReviewRoot.querySelectorAll("[data-bp-pane]"));
+        paneTabs.forEach(tab => {
+            tab.addEventListener("click", () => {
+                const target = tab.getAttribute("data-bp-pane-tab") || "review";
+                paneTabs.forEach(t => {
+                    const on = t === tab;
+                    t.classList.toggle("is-active", on);
+                    t.setAttribute("aria-selected", on ? "true" : "false");
+                });
+                panes.forEach(p => {
+                    p.classList.toggle("is-pane-hidden", p.getAttribute("data-bp-pane") !== target);
+                });
+                if (target === "original") {
+                    window.requestAnimationFrame(renderOrigCanvas);
+                }
+            });
+        });
+
+        // B3. Live Readiness Counter Engine, All/Flagged Filter, Inline Undo & Reopen-on-Edit
+        const topReadyOut = bpReviewRoot.querySelector("[data-bp-top-ready]");
+        const topFlaggedOut = bpReviewRoot.querySelector("[data-bp-top-flagged]");
+        const topFlaggedChip = bpReviewRoot.querySelector("[data-bp-top-flagged-chip]");
+        const filterCountOut = bpReviewRoot.querySelector("[data-bp-filter-count]");
+        const filterBtns = Array.from(bpReviewRoot.querySelectorAll("[data-bp-filter]"));
+        const jumpBtn = bpReviewRoot.querySelector("[data-bp-jump-flagged]");
+        const undoToast = bpReviewRoot.querySelector("[data-bp-undo-toast]");
+        const undoText = bpReviewRoot.querySelector("[data-bp-undo-text]");
+        const undoBtn = bpReviewRoot.querySelector("[data-bp-undo-btn]");
+        let activeFilterMode = "all";
+        let undoTimer = 0;
+        let lastExcludedRow = null;
+
+        function computeRowClientIssues(row) {
+            if (!row || row.classList.contains("is-excluded") || row.classList.contains("is-saved")) {
+                return [];
+            }
+            const issues = [];
+            const empIdVal = (row.querySelector("[data-bp-emp-id]")?.value || "").trim();
+            if (!empIdVal || Number(empIdVal) < 1) {
+                issues.push("Match employee from roster");
+            }
+            const sRaw = (row.querySelector('[data-bp-num="sys"]')?.value || "").trim();
+            const dRaw = (row.querySelector('[data-bp-num="dia"]')?.value || "").trim();
+            const sv = sRaw !== "" ? Number(sRaw) : NaN;
+            const dv = dRaw !== "" ? Number(dRaw) : NaN;
+            if (!Number.isFinite(sv) || !Number.isFinite(dv) || sv < 60 || sv > 260 || dv < 35 || dv > 160) {
+                issues.push("Complete systolic & diastolic BP");
+            } else if (sv <= dv) {
+                issues.push("Systolic must be greater than diastolic");
+            }
+            const repeatBox = row.querySelector('.bpr-repeat-guard input[type="checkbox"]');
+            if (repeatBox && !repeatBox.checked) {
+                issues.push("Confirm Record repeat or exclude");
+            }
+            return issues;
+        }
+
+        function applyRowFilter() {
+            bpReviewRoot.querySelectorAll("[data-bp-div-card]").forEach(card => {
+                const rows = Array.from(card.querySelectorAll(".bpr-row"));
+                let shownCount = 0;
+                rows.forEach(r => {
+                    const hide = activeFilterMode === "flagged" && !r.classList.contains("is-flagged");
+                    r.classList.toggle("is-filter-hidden", hide);
+                    if (!hide) shownCount++;
+                });
+                const emptyNote = card.querySelector("[data-bp-div-filter-empty]");
+                if (emptyNote) {
+                    emptyNote.hidden = !(activeFilterMode === "flagged" && rows.length > 0 && shownCount === 0);
+                }
+            });
+        }
+
+        function syncRoundReadiness() {
+            let grandReady = 0;
+            let grandFlagged = 0;
+
+            bpReviewRoot.querySelectorAll("[data-bp-div-card]").forEach(card => {
+                const isSavedDiv = card.getAttribute("data-div-state") === "saved";
+                const offSel = card.querySelector("[data-bp-div-office]");
+                const dtInp = card.querySelector("[data-bp-div-date]");
+                const hasOff = offSel ? offSel.value.trim() !== "" : true;
+                const hasDt = dtInp ? /^\d{4}-\d{2}-\d{2}$/.test(dtInp.value.trim()) : true;
+                const divHdrFlags = (hasOff ? 0 : 1) + (hasDt ? 0 : 1);
+
+                let dReady = 0;
+                let dFlag = 0;
+                let dIncl = 0;
+                card.querySelectorAll(".bpr-row").forEach(row => {
+                    const isExcl = row.classList.contains("is-excluded");
+                    const isSavedRow = row.classList.contains("is-saved");
+                    if (isExcl) return;
+                    dIncl++;
+                    if (isSavedRow) {
+                        dReady++;
+                        return;
+                    }
+                    const issues = computeRowClientIssues(row);
+                    const wasFlagged = row.classList.contains("is-flagged");
+                    const isNowFlag = issues.length > 0;
+                    row.classList.toggle("is-flagged", isNowFlag);
+                    if (isNowFlag) {
+                        row.setAttribute("data-bp-flagged", "1");
+                    } else {
+                        row.removeAttribute("data-bp-flagged");
+                    }
+                    const flagPill = row.querySelector("[data-bp-row-flag-pill]");
+                    const resPill = row.querySelector("[data-bp-row-resolved-pill]");
+                    const issueP = row.querySelector("[data-bp-row-issue]");
+                    if (flagPill) flagPill.hidden = !isNowFlag;
+                    if (resPill) resPill.hidden = isNowFlag || (!wasFlagged && resPill.hidden);
+                    if (issueP) {
+                        if (isNowFlag) {
+                            if (!issueP.textContent.trim() || !wasFlagged) {
+                                issueP.textContent = issues.join(" · ");
+                            }
+                            issueP.hidden = false;
+                        } else {
+                            issueP.hidden = true;
+                        }
+                    }
+                    if (isNowFlag) dFlag++;
+                    else dReady++;
+                });
+
+                const outReady = card.querySelector("[data-bp-div-ready]");
+                const outFlag = card.querySelector("[data-bp-div-flagged]");
+                const outFlagLbl = card.querySelector("[data-bp-div-flagged-lbl]");
+                const warnSeg = card.querySelector("[data-bp-div-warn-seg]");
+                if (outReady) outReady.textContent = String(dReady);
+                if (outFlag) outFlag.textContent = String(dFlag);
+                if (outFlagLbl) outFlagLbl.textContent = dFlag === 1 ? "needs review" : "need review";
+                if (warnSeg) {
+                    warnSeg.classList.toggle("is-warn-txt", dFlag > 0);
+                    const dot = warnSeg.querySelector(".bpr-dot");
+                    if (dot) {
+                        dot.classList.toggle("is-coral", dFlag > 0);
+                        dot.classList.toggle("is-muted", dFlag === 0);
+                    }
+                }
+                if (!isSavedDiv) {
+                    const revBtn = card.querySelector('[data-bp-review-btn][data-mark="1"]');
+                    if (revBtn) {
+                        revBtn.classList.toggle("is-ready-to-confirm", dIncl > 0 && dFlag === 0 && divHdrFlags === 0);
+                    }
+                }
+
+                grandReady += dReady;
+                grandFlagged += dFlag + (isSavedDiv ? 0 : divHdrFlags);
+            });
+
+            if (topReadyOut) topReadyOut.textContent = String(grandReady);
+            if (topFlaggedOut) topFlaggedOut.textContent = String(grandFlagged);
+            if (filterCountOut) filterCountOut.textContent = String(grandFlagged);
+            if (topFlaggedChip) {
+                topFlaggedChip.classList.toggle("is-warn", grandFlagged > 0);
+                topFlaggedChip.classList.toggle("is-clear", grandFlagged === 0);
+                const dot = topFlaggedChip.querySelector(".bpr-dot");
+                if (dot) {
+                    dot.classList.toggle("is-coral", grandFlagged > 0);
+                    dot.classList.toggle("is-muted", grandFlagged === 0);
+                }
+            }
+            if (jumpBtn) jumpBtn.hidden = grandFlagged < 1;
+            applyRowFilter();
+        }
+
+        filterBtns.forEach(btn => {
+            btn.addEventListener("click", () => {
+                activeFilterMode = btn.getAttribute("data-bp-filter") || "all";
+                filterBtns.forEach(b => {
+                    const on = b === btn;
+                    b.classList.toggle("is-active", on);
+                    b.setAttribute("aria-pressed", on ? "true" : "false");
+                });
+                applyRowFilter();
+            });
+        });
+
+        function showExcludeUndo(row) {
+            if (!undoToast || !undoText) return;
+            lastExcludedRow = row;
+            const lbl = row.getAttribute("data-bp-paper-label") || "Row";
+            undoText.textContent = `Excluded “${lbl}”.`;
+            undoToast.hidden = false;
+            window.clearTimeout(undoTimer);
+            undoTimer = window.setTimeout(() => {
+                undoToast.hidden = true;
+                lastExcludedRow = null;
+            }, 6500);
+        }
+
+        undoBtn?.addEventListener("click", () => {
+            if (!lastExcludedRow) return;
+            const row = lastExcludedRow;
+            lastExcludedRow = null;
+            window.clearTimeout(undoTimer);
+            if (undoToast) undoToast.hidden = true;
+            const exclBtn = row.querySelector("[data-bp-toggle-excl]");
+            if (exclBtn && row.classList.contains("is-excluded")) {
+                exclBtn.click();
+            }
+        });
+
+        function focusRowSpotlight(row) {
+            bpReviewRoot.querySelectorAll(".bpr-row.is-active-focus").forEach(r => r.classList.remove("is-active-focus"));
+            if (!row) return;
+            row.classList.add("is-active-focus");
+            const pg = Number(row.getAttribute("data-bp-page") || "1");
+            const yAttr = row.getAttribute("data-bp-y");
+            const lbl = row.getAttribute("data-bp-paper-label") || "";
+            if (pg === 1 && yAttr) {
+                setRowSpotlight(Number(yAttr), lbl);
+            } else {
+                setRowSpotlight(null, "");
+            }
+        }
+
+        function syncCommitBtn() {
+            if (!commitBtn) return;
+            const revCount = bpReviewRoot.querySelectorAll('[data-bp-div-card][data-div-state="reviewed"]').length;
+            commitBtn.disabled = revCount < 1;
+            const span = commitBtn.querySelector("span") || commitBtn;
+            span.textContent = revCount > 0
+                ? `Save reviewed readings (${revCount} ${revCount === 1 ? "division" : "divisions"})`
+                : "Save reviewed readings";
+        }
+
+        function markDivisionDirty(card) {
+            if (!card || card.getAttribute("data-div-state") !== "reviewed") return;
+            card.setAttribute("data-div-state", "draft");
+            card.classList.remove("is-state-reviewed");
+            card.classList.add("is-state-draft");
+            const pill = card.querySelector("[data-bp-div-pill]");
+            if (pill) {
+                pill.classList.remove("is-reviewed");
+                pill.classList.add("is-draft");
+                pill.textContent = "Draft · edited (re-confirm)";
+            }
+            const revBtn = card.querySelector("[data-bp-review-btn]");
+            if (revBtn) {
+                revBtn.setAttribute("data-mark", "1");
+                revBtn.classList.remove("bpr-soft-btn");
+                revBtn.classList.add("bpr-confirm-btn");
+                revBtn.textContent = "Mark division reviewed";
+            }
+            syncCommitBtn();
+        }
+
+        // B4. Searchable Employee Picker ([data-bp-emp-picker])
+        function wireEmployeePicker(picker) {
+            if (!picker || picker.dataset.bpWired === "1") return;
+            picker.dataset.bpWired = "1";
+            const hiddenId = picker.querySelector("[data-bp-emp-id]");
+            const input = picker.querySelector("[data-bp-emp-input]");
+            const menu = picker.querySelector("[data-bp-emp-menu]");
+            if (!hiddenId || !input || !menu || input.disabled) return;
+
+            let matches = [];
+            let activeIdx = -1;
+
+            function currentCardOffice() {
+                const card = picker.closest("[data-bp-div-card]");
+                const sel = card ? card.querySelector("[data-bp-div-office]") : null;
+                return (sel ? sel.value : (picker.getAttribute("data-preferred-office") || "")).trim().toLowerCase();
+            }
+
+            function closeMenu() {
+                menu.hidden = true;
+                activeIdx = -1;
+            }
+
+            function selectEmp(emp) {
+                hiddenId.value = String(emp.id);
+                input.value = `${emp.name} (${emp.no})`;
+                input.classList.remove("is-needs-input");
+                closeMenu();
+                const row = picker.closest(".bpr-row");
+                const candBar = row ? row.querySelector("[data-bp-cand-bar]") : null;
+                if (candBar) candBar.hidden = true;
+                const matchNote = row ? row.querySelector("[data-bp-match-note]") : null;
+                if (matchNote) matchNote.hidden = true;
+                markDivisionDirty(picker.closest("[data-bp-div-card]"));
+                syncRoundReadiness();
+                const sysInp = row ? row.querySelector('[data-bp-num="sys"]') : null;
+                if (sysInp && sysInp.value.trim() === "") {
+                    sysInp.focus();
+                }
+            }
+
+            function renderMenu() {
+                const q = input.value.trim().toLowerCase();
+                const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
+                const prefOffice = currentCardOffice();
+
+                const scored = [];
+                for (const emp of employeesList) {
+                    const hay = `${emp.name} ${emp.no} ${emp.office}`.toLowerCase();
+                    if (tokens.length && !tokens.every(t => hay.includes(t))) continue;
+                    const sameOffice = prefOffice !== "" && emp.office.toLowerCase() === prefOffice;
+                    let score = sameOffice ? 100 : 0;
+                    if (q && emp.no.toLowerCase() === q) score += 200;
+                    if (q && emp.name.toLowerCase().startsWith(q)) score += 60;
+                    scored.push({ emp, score, sameOffice });
+                }
+                scored.sort((a, b) => (b.score - a.score) || a.emp.name.localeCompare(b.emp.name));
+                matches = scored.slice(0, 12);
+                activeIdx = matches.length ? 0 : -1;
+
+                menu.replaceChildren();
+                if (!matches.length) {
+                    const empty = document.createElement("div");
+                    empty.className = "bpr-emp-empty";
+                    empty.textContent = "No matching employee in roster.";
+                    menu.append(empty);
+                } else {
+                    matches.forEach((item, idx) => {
+                        const btn = document.createElement("button");
+                        btn.type = "button";
+                        btn.className = "bpr-emp-opt" + (idx === activeIdx ? " is-active" : "");
+                        const title = document.createElement("strong");
+                        title.textContent = item.emp.name;
+                        const meta = document.createElement("small");
+                        meta.textContent = `${item.emp.no} · ${item.emp.office}`;
+                        btn.append(title, meta);
+                        btn.addEventListener("mousedown", ev => {
+                            ev.preventDefault();
+                            selectEmp(item.emp);
+                        });
+                        menu.append(btn);
+                    });
+                }
+                menu.hidden = false;
+            }
+
+            function syncHighlight() {
+                const opts = Array.from(menu.querySelectorAll(".bpr-emp-opt"));
+                opts.forEach((el, idx) => el.classList.toggle("is-active", idx === activeIdx));
+                if (opts[activeIdx]) opts[activeIdx].scrollIntoView({ block: "nearest" });
+            }
+
+            input.addEventListener("focus", () => {
+                input.select();
+                renderMenu();
+            });
+            input.addEventListener("input", () => {
+                if (input.value.trim() === "") {
+                    hiddenId.value = "";
+                    input.classList.add("is-needs-input");
+                    markDivisionDirty(picker.closest("[data-bp-div-card]"));
+                    syncRoundReadiness();
+                }
+                renderMenu();
+            });
+            input.addEventListener("keydown", ev => {
+                if (menu.hidden) {
+                    if (ev.key === "ArrowDown") renderMenu();
+                    return;
+                }
+                if (ev.key === "ArrowDown") {
+                    ev.preventDefault();
+                    if (matches.length) {
+                        activeIdx = (activeIdx + 1) % matches.length;
+                        syncHighlight();
+                    }
+                } else if (ev.key === "ArrowUp") {
+                    ev.preventDefault();
+                    if (matches.length) {
+                        activeIdx = (activeIdx - 1 + matches.length) % matches.length;
+                        syncHighlight();
+                    }
+                } else if (ev.key === "Enter") {
+                    if (activeIdx >= 0 && matches[activeIdx]) {
+                        ev.preventDefault();
+                        selectEmp(matches[activeIdx].emp);
+                    }
+                } else if (ev.key === "Escape") {
+                    closeMenu();
+                }
+            });
+            input.addEventListener("blur", () => {
+                window.setTimeout(closeMenu, 140);
+            });
+        }
+
+        // B5. Numeric BP Input, Quick-Pick Candidate Chips, Row Spotlight & Fast Keyboard Nav
+        function wireBpRow(row) {
+            if (!row || row.dataset.bpRowWired === "1") return;
+            row.dataset.bpRowWired = "1";
+            const picker = row.querySelector("[data-bp-emp-picker]");
+            if (picker) wireEmployeePicker(picker);
+
+            // Row-to-Scan Spotlight on click or focus anywhere in this row
+            row.addEventListener("focusin", () => focusRowSpotlight(row));
+            row.addEventListener("click", () => focusRowSpotlight(row));
+
+            // 1-Tap Quick-Pick Candidate Chips for ambiguous / ID-conflict / near-match rows
+            row.querySelectorAll("[data-bp-quick-pick]").forEach(chip => {
+                chip.addEventListener("click", ev => {
+                    ev.stopPropagation();
+                    const empId = chip.getAttribute("data-emp-id") || "";
+                    const empLabel = chip.getAttribute("data-emp-label") || "";
+                    const hiddenId = row.querySelector("[data-bp-emp-id]");
+                    const empInput = row.querySelector("[data-bp-emp-input]");
+                    if (hiddenId && empId) hiddenId.value = empId;
+                    if (empInput && empLabel) {
+                        empInput.value = empLabel;
+                        empInput.classList.remove("is-needs-input");
+                    }
+                    const candBar = row.querySelector("[data-bp-cand-bar]");
+                    if (candBar) candBar.hidden = true;
+                    const matchNote = row.querySelector("[data-bp-match-note]");
+                    if (matchNote) matchNote.hidden = true;
+                    markDivisionDirty(row.closest("[data-bp-div-card]"));
+                    syncRoundReadiness();
+                    focusRowSpotlight(row);
+                    const sysInp = row.querySelector('[data-bp-num="sys"]');
+                    if (sysInp && !sysInp.disabled && sysInp.value.trim() === "") {
+                        sysInp.focus();
+                    }
+                });
+            });
+
+            const numInputs = Array.from(row.querySelectorAll("[data-bp-num]"));
+            const syncCapsuleTone = () => {
+                const cap = row.querySelector("[data-bp-capsule]");
+                if (!cap) return;
+                const sInp = row.querySelector('[data-bp-num="sys"]');
+                const dInp = row.querySelector('[data-bp-num="dia"]');
+                const sv = sInp && sInp.value.trim() !== "" ? Number(sInp.value) : NaN;
+                const dv = dInp && dInp.value.trim() !== "" ? Number(dInp.value) : NaN;
+                cap.classList.remove("is-norm", "is-elev", "is-high", "is-blank");
+                if (!Number.isFinite(sv) || !Number.isFinite(dv)) {
+                    cap.classList.add("is-blank");
+                } else if (sv >= 140 || dv >= 90) {
+                    cap.classList.add("is-high");
+                } else if (sv >= 120 || dv >= 80) {
+                    cap.classList.add("is-elev");
+                } else {
+                    cap.classList.add("is-norm");
+                }
+            };
+            numInputs.forEach(inp => {
+                inp.addEventListener("input", () => {
+                    const clean = inp.value.replace(/\D+/g, "").slice(0, 3);
+                    if (inp.value !== clean) inp.value = clean;
+                    const box = inp.closest(".bpr-bp-cell");
+                    if (box) box.classList.toggle("is-blank", clean === "");
+                    syncCapsuleTone();
+                    markDivisionDirty(row.closest("[data-bp-div-card]"));
+                    syncRoundReadiness();
+                });
+                inp.addEventListener("keydown", ev => {
+                    if (ev.key !== "Enter") return;
+                    ev.preventDefault();
+                    const role = inp.getAttribute("data-bp-num");
+                    if (role === "sys") {
+                        const dia = row.querySelector('[data-bp-num="dia"]');
+                        if (dia && !dia.disabled) {
+                            dia.focus();
+                            dia.select();
+                        }
+                    } else if (role === "dia") {
+                        const allRows = Array.from(bpReviewRoot.querySelectorAll(".bpr-row:not(.is-excluded):not(.is-saved)"));
+                        const idx = allRows.indexOf(row);
+                        const nextRow = idx >= 0 ? allRows[idx + 1] : null;
+                        if (nextRow) {
+                            const nextEmpId = nextRow.querySelector("[data-bp-emp-id]");
+                            const nextEmpInp = nextRow.querySelector("[data-bp-emp-input]");
+                            const nextSys = nextRow.querySelector('[data-bp-num="sys"]');
+                            if (nextEmpId && !nextEmpId.value && nextEmpInp && !nextEmpInp.disabled) {
+                                nextEmpInp.focus();
+                            } else if (nextSys && !nextSys.disabled) {
+                                nextSys.focus();
+                                nextSys.select();
+                            }
+                        }
+                    }
+                });
+            });
+
+            row.querySelectorAll('input[type="time"], input[type="checkbox"], input[placeholder="bpm"]').forEach(inp => {
+                inp.addEventListener("change", () => {
+                    markDivisionDirty(row.closest("[data-bp-div-card]"));
+                    syncRoundReadiness();
+                });
+                inp.addEventListener("input", () => {
+                    markDivisionDirty(row.closest("[data-bp-div-card]"));
+                    syncRoundReadiness();
+                });
+            });
+
+            const exclBtn = row.querySelector("[data-bp-toggle-excl]");
+            const exclInput = row.querySelector("[data-bp-excl-input]");
+            if (exclBtn && exclInput) {
+                exclBtn.addEventListener("click", () => {
+                    const nowExcl = exclInput.value !== "1";
+                    exclInput.value = nowExcl ? "1" : "0";
+                    row.classList.toggle("is-excluded", nowExcl);
+                    exclBtn.textContent = nowExcl ? "Restore row" : "Exclude";
+                    if (nowExcl) {
+                        row.removeAttribute("data-bp-flagged");
+                        showExcludeUndo(row);
+                    }
+                    markDivisionDirty(row.closest("[data-bp-div-card]"));
+                    syncRoundReadiness();
+                });
+            }
+
+            const remBtn = row.querySelector("[data-bp-remove-new]");
+            if (remBtn) {
+                remBtn.addEventListener("click", () => {
+                    const card = row.closest("[data-bp-div-card]");
+                    row.remove();
+                    markDivisionDirty(card);
+                    syncRoundReadiness();
+                });
+            }
+        }
+
+        bpReviewRoot.querySelectorAll(".bpr-row").forEach(wireBpRow);
+
+        // Division header edits also reopen a Reviewed division
+        bpReviewRoot.querySelectorAll("[data-bp-div-office], [data-bp-div-date]").forEach(ctrl => {
+            ctrl.addEventListener("change", () => {
+                const lbl = ctrl.closest(".bpr-inline-lbl");
+                if (lbl && ctrl.value.trim() !== "") {
+                    lbl.classList.remove("is-flagged-field");
+                    lbl.removeAttribute("data-bp-flagged");
+                }
+                markDivisionDirty(ctrl.closest("[data-bp-div-card]"));
+                syncRoundReadiness();
+            });
+        });
+
+        // B6. + Add Missed Row
+        let newRowSeq = 0;
+        bpReviewRoot.querySelectorAll("[data-bp-add-row]").forEach(btn => {
+            btn.addEventListener("click", () => {
+                if (!newRowTpl) return;
+                const did = btn.getAttribute("data-bp-add-row") || "";
+                const container = bpReviewRoot.querySelector(`[data-bp-div-rows="${CSS.escape(did)}"]`);
+                if (!container) return;
+                const frag = newRowTpl.content.cloneNode(true);
+                const idx = ++newRowSeq;
+                frag.querySelectorAll("[data-name-tpl]").forEach(el => {
+                    const tpl = el.getAttribute("data-name-tpl") || "";
+                    el.setAttribute("name", tpl.replace("__DIV__", did).replace("__IDX__", String(idx)));
+                    el.removeAttribute("data-name-tpl");
+                });
+                container.append(frag);
+                const addedRow = container.lastElementChild;
+                if (addedRow) {
+                    wireBpRow(addedRow);
+                    markDivisionDirty(btn.closest("[data-bp-div-card]"));
+                    if (activeFilterMode === "flagged") {
+                        const allBtn = bpReviewRoot.querySelector('[data-bp-filter="all"]');
+                        allBtn?.click();
+                    }
+                    syncRoundReadiness();
+                    addedRow.querySelector("[data-bp-emp-input]")?.focus();
+                }
+            });
+        });
+
+        // B7. Jump to Next Flagged Row / Field (also spotlights exact line on Original scan!)
+        let flaggedCursor = -1;
+        if (jumpBtn) {
+            jumpBtn.addEventListener("click", () => {
+                const flaggedEls = Array.from(bpReviewRoot.querySelectorAll('[data-bp-flagged="1"]'))
+                    .filter(el => !el.classList.contains("is-excluded"));
+                if (!flaggedEls.length) return;
+                // Ensure Review pane is visible on mobile
+                const revTab = bpReviewRoot.querySelector('[data-bp-pane-tab="review"]');
+                if (revTab && !revTab.classList.contains("is-active")) revTab.click();
+
+                flaggedCursor = (flaggedCursor + 1) % flaggedEls.length;
+                const target = flaggedEls[flaggedCursor];
+                if (target.classList.contains("bpr-row")) {
+                    focusRowSpotlight(target);
+                }
+                target.scrollIntoView({ behavior: "smooth", block: "center" });
+                target.classList.remove("is-jump-flash");
+                void target.offsetWidth;
+                target.classList.add("is-jump-flash");
+                const focusable = target.querySelector(".is-needs-input, .is-blank input, select, input:not([type=hidden])");
+                if (focusable && !focusable.disabled) {
+                    window.setTimeout(() => focusable.focus(), 220);
+                }
+            });
+        }
+
+        // B8. Form Action Triggers (single-submit locked)
+        let bpFormLocked = false;
+        function submitReviewAction(actionName, divId = "", markVal = "") {
+            if (!reviewForm || !actionInput || bpFormLocked) return;
+            bpFormLocked = true;
+            actionInput.value = actionName;
+            if (divIdInput) divIdInput.value = divId;
+            if (markInput) markInput.value = markVal;
+            reviewForm.querySelectorAll("button").forEach(b => { b.disabled = true; });
+            reviewForm.submit();
+        }
+
+        bpReviewRoot.querySelector("[data-bp-save-draft-btn]")?.addEventListener("click", () => {
+            submitReviewAction("bp_save_draft");
+        });
+        bpReviewRoot.querySelector("[data-bp-add-div-btn]")?.addEventListener("click", () => {
+            submitReviewAction("bp_add_division");
+        });
+        bpReviewRoot.querySelectorAll("[data-bp-review-btn]").forEach(btn => {
+            btn.addEventListener("click", () => {
+                submitReviewAction(
+                    "bp_toggle_review",
+                    btn.getAttribute("data-div-id") || "",
+                    btn.getAttribute("data-mark") || "1"
+                );
+            });
+        });
+        commitBtn?.addEventListener("click", () => {
+            if (!commitBtn.disabled) {
+                submitReviewAction("bp_save_reviewed");
+            }
+        });
+    }
+
+    // --- 20. Portal-Wide UX Pack: Dismissible Password Ribbon, Clinic Ctrl+K Quick-Jump, & Unsaved-Changes Guard ---
+    // 20A. Session-dismissible Temporary Password Ribbon (supports desktop & mobile pills)
+    const pwRibbons = Array.from(document.querySelectorAll("[data-pw-ribbon]"));
+    if (pwRibbons.length) {
+        const PW_DISMISS_KEY = "deped_pw_ribbon_dismissed";
+        try {
+            if (window.sessionStorage && window.sessionStorage.getItem(PW_DISMISS_KEY) === "1") {
+                pwRibbons.forEach(el => { el.hidden = true; });
+            }
+        } catch {}
+        pwRibbons.forEach(ribbon => {
+            ribbon.querySelector("[data-dismiss-pw-ribbon]")?.addEventListener("click", () => {
+                pwRibbons.forEach(el => { el.hidden = true; });
+                try {
+                    window.sessionStorage?.setItem(PW_DISMISS_KEY, "1");
+                } catch {}
+            });
+        });
+    }
+
+    // 20B. Clinic Quick-Jump Employee & Tool Command Palette (Ctrl+K / Cmd+K)
+    const qjModal = document.querySelector("[data-qj-modal]");
+    if (qjModal) {
+        const qjEndpoint = qjModal.getAttribute("data-qj-endpoint") || "?page=employee_quick_search";
+        const qjInput = qjModal.querySelector("[data-qj-input]");
+        const qjResults = qjModal.querySelector("[data-qj-results]");
+        const qjOpenBtns = Array.from(document.querySelectorAll("[data-qj-open]"));
+        const qjCloseBtns = Array.from(qjModal.querySelectorAll("[data-qj-close]"));
+        let qjTimer = 0;
+        let qjAbort = null;
+        let qjLastFocus = null;
+        let qjActiveIdx = -1;
+
+        function closeQj() {
+            if (qjModal.hidden) return;
+            qjModal.hidden = true;
+            document.body.classList.remove("qj-open");
+            qjLastFocus?.focus();
+        }
+
+        function syncQjHighlight() {
+            const rows = Array.from(qjResults?.querySelectorAll(".qj-emp-row") || []);
+            rows.forEach((row, i) => row.classList.toggle("is-active", i === qjActiveIdx));
+            if (rows[qjActiveIdx]) rows[qjActiveIdx].scrollIntoView({ block: "nearest" });
+        }
+
+        function renderQjItems(items) {
+            if (!qjResults) return;
+            qjResults.replaceChildren();
+            if (!items || !items.length) {
+                const empty = document.createElement("p");
+                empty.className = "qj-hint";
+                empty.textContent = "No active employees match that search.";
+                qjResults.append(empty);
+                qjActiveIdx = -1;
+                return;
+            }
+            qjActiveIdx = 0;
+            items.forEach((emp, idx) => {
+                const row = document.createElement("div");
+                row.className = "qj-emp-row" + (idx === 0 ? " is-active" : "");
+                row.setAttribute("data-qj-chart-url", emp.chart_url);
+
+                const mainLink = document.createElement("a");
+                mainLink.className = "qj-emp-main";
+                mainLink.href = emp.chart_url;
+                const nameEl = document.createElement("strong");
+                nameEl.textContent = emp.full_name;
+                const metaEl = document.createElement("small");
+                metaEl.textContent = `${emp.employee_no} · ${emp.office}`;
+                mainLink.append(nameEl, metaEl);
+
+                const acts = document.createElement("div");
+                acts.className = "qj-emp-acts";
+
+                const aChart = document.createElement("a");
+                aChart.className = "qj-act-chip is-primary";
+                aChart.href = emp.chart_url;
+                aChart.textContent = "Chart";
+
+                const aHist = document.createElement("a");
+                aHist.className = "qj-act-chip";
+                aHist.href = emp.history_url;
+                aHist.textContent = "History";
+
+                const aVisit = document.createElement("a");
+                aVisit.className = "qj-act-chip";
+                aVisit.href = emp.visit_url;
+                aVisit.textContent = "+ Visit";
+
+                acts.append(aChart, aHist, aVisit);
+                row.append(mainLink, acts);
+                qjResults.append(row);
+            });
+        }
+
+        async function fetchQj(term) {
+            if (qjAbort) qjAbort.abort();
+            qjAbort = typeof AbortController !== "undefined" ? new AbortController() : null;
+            const sep = qjEndpoint.includes("?") ? "&" : "?";
+            const url = qjEndpoint + sep + "q=" + encodeURIComponent(term);
+            try {
+                const resp = await fetch(url, {
+                    credentials: "same-origin",
+                    headers: { "X-Requested-With": "fetch" },
+                    signal: qjAbort ? qjAbort.signal : undefined,
+                });
+                if (!resp.ok) return;
+                const data = await resp.json();
+                if (data && data.ok) {
+                    renderQjItems(data.items || []);
+                }
+            } catch {
+                // Ignore aborted fetch
+            }
+        }
+
+        function openQj() {
+            qjLastFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+            qjModal.hidden = false;
+            document.body.classList.add("qj-open");
+            if (qjInput) {
+                qjInput.value = "";
+                qjInput.focus();
+            }
+            fetchQj("");
+        }
+
+        qjOpenBtns.forEach(btn => btn.addEventListener("click", openQj));
+        qjCloseBtns.forEach(btn => btn.addEventListener("click", closeQj));
+        qjModal.addEventListener("click", ev => {
+            if (ev.target === qjModal) closeQj();
+        });
+
+        qjInput?.addEventListener("input", () => {
+            window.clearTimeout(qjTimer);
+            qjTimer = window.setTimeout(() => fetchQj(qjInput.value.trim()), 140);
+        });
+
+        qjInput?.addEventListener("keydown", ev => {
+            const rows = Array.from(qjResults?.querySelectorAll(".qj-emp-row") || []);
+            if (ev.key === "ArrowDown" && rows.length) {
+                ev.preventDefault();
+                qjActiveIdx = (qjActiveIdx + 1) % rows.length;
+                syncQjHighlight();
+            } else if (ev.key === "ArrowUp" && rows.length) {
+                ev.preventDefault();
+                qjActiveIdx = (qjActiveIdx - 1 + rows.length) % rows.length;
+                syncQjHighlight();
+            } else if (ev.key === "Enter" && rows[qjActiveIdx]) {
+                ev.preventDefault();
+                const href = rows[qjActiveIdx].getAttribute("data-qj-chart-url");
+                if (href) window.location.assign(href);
+            }
+        });
+
+        document.addEventListener("keydown", ev => {
+            if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "k") {
+                ev.preventDefault();
+                if (qjModal.hidden) openQj();
+                else closeQj();
+            } else if (ev.key === "Escape" && !qjModal.hidden) {
+                ev.preventDefault();
+                closeQj();
+            }
+        });
+    }
+
+    // 20C. Unsaved-Changes Protection Across Clinical & Health Forms (beforeunload)
+    const GUARDED_ACTIONS = new Set([
+        "save_visit",
+        "save_profile",
+        "save_assessment",
+        "save_review",
+        "save_consultation_clinical",
+        "create_consultation",
+        "save_checkin",
+    ]);
+    const guardedForms = Array.from(document.querySelectorAll("form")).filter(form => {
+        if (form.matches("[data-bp-review-form], [data-checkin-form], [data-consult-request-form], [data-guard-unsaved]")) {
+            return true;
+        }
+        const act = form.querySelector('input[name="action"]')?.value || "";
+        return GUARDED_ACTIONS.has(act);
+    });
+    if (guardedForms.length) {
+        let hasUnsavedEdits = false;
+        let submittingCleanly = false;
+        const markDirty = () => { hasUnsavedEdits = true; };
+        const clearDirty = () => { submittingCleanly = true; hasUnsavedEdits = false; };
+
+        guardedForms.forEach(form => {
+            form.addEventListener("input", markDirty);
+            form.addEventListener("change", markDirty);
+            form.addEventListener("submit", clearDirty);
+        });
+        // Also clear guard when programmatic BP review action buttons trigger submission
+        document.querySelectorAll("[data-bp-save-draft-btn], [data-bp-add-div-btn], [data-bp-review-btn], [data-bp-commit-btn]").forEach(btn => {
+            btn.addEventListener("click", clearDirty);
+        });
+        window.addEventListener("beforeunload", ev => {
+            if (hasUnsavedEdits && !submittingCleanly) {
+                ev.preventDefault();
+                ev.returnValue = "";
+            }
         });
     }
 })();

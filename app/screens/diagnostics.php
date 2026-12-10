@@ -421,7 +421,9 @@ $panelLabelMap = [
                                             <?= h($lRow['report_no'] ?: 'Report #' . $lRow['report_id']) ?>
                                         </a>
                                         <?php if (!empty($lRow['storage_key'])): ?>
-                                            <a class="diag-orig-link" href="<?= h(url('source', ['id' => $lRow['report_id'], 'inline' => '1'])) ?>" target="_blank" rel="noopener">Original ↗</a>
+                                            <a class="diag-orig-link"
+                                               href="<?= h(url('source', ['id' => $lRow['report_id'], 'inline' => '1'])) ?>"
+                                               <?= scan_viewer_attrs((int)$lRow['report_id'], (string)($lRow['source_mime'] ?? 'image/jpeg'), $lRow['report_no'] ?: 'Report #' . $lRow['report_id'], trim(date_label($lRow['report_date']) . ($lRow['laboratory'] ? ' · ' . $lRow['laboratory'] : ''))) ?>>View scan</a>
                                         <?php endif; ?>
                                     </td>
                                 </tr>
@@ -482,7 +484,9 @@ $panelLabelMap = [
                                     <td>
                                         <div class="actions">
                                             <?php if ($canSeeSource($rep)): ?>
-                                                <a class="diag-orig-link" href="<?= h(url('source', ['id' => $rep['id'], 'inline' => '1'])) ?>" target="_blank" rel="noopener">Scan ↗</a>
+                                                <a class="diag-orig-link"
+                                                   href="<?= h(url('source', ['id' => $rep['id'], 'inline' => '1'])) ?>"
+                                                   <?= scan_viewer_attrs((int)$rep['id'], (string)($rep['source_mime'] ?? 'image/jpeg'), $repLabel, trim(date_label($rep['report_date']) . (!empty($rep['laboratory']) ? ' · ' . $rep['laboratory'] : ''))) ?>>View scan</a>
                                             <?php endif; ?>
                                             <a class="report-row-cta <?= $isPending && $clinic ? 'is-review' : 'is-open' ?>"
                                                href="<?= h(url($isPending && $clinic ? 'review' : 'report', ['id' => $rep['id']])) ?>">
@@ -528,69 +532,15 @@ $panelLabelMap = [
         <?php endif; ?>
     <?php elseif ($diagCat === 'xray' && $diagView === 'results'): ?>
         <?php if ($diagReports): ?>
-            <div class="diag-media-grid">
+            <div class="ecg-gallery-stack">
                 <?php foreach ($diagReports as $rep):
-                    $isPending = $rep['review_status'] === 'needs_review';
-                    $showSrc = $canSeeSource($rep);
-                    $hasThumb = $showSrc && ($rep['source_mime'] !== 'application/pdf' || is_file(scan_path($config, $rep['storage_key']) . '.preview.png'));
-                    $repLabel = $rep['report_no'] ?: ($rep['source_name'] ?: strtoupper($diagCat) . ' #' . $rep['id']);
-                    $interpSnippet = trim((string)($rep['interpretation'] ?? ''));
+                    $repForView = $rep;
+                    if (!$canSeeSource($rep)) {
+                        $repForView['storage_key'] = null;
+                    }
                 ?>
-                    <article class="card diag-media-card<?= $isPending ? ' is-pending' : '' ?>">
-                        <div class="diag-media-thumb">
-                            <?php if ($hasThumb): ?>
-                                <a href="<?= h(url('source', ['id' => $rep['id'], 'inline' => '1'])) ?>" target="_blank" rel="noopener" title="Open full-size original">
-                                    <img src="<?= h(url('source', ['id' => $rep['id'], 'preview' => '1'])) ?>" alt="<?= h($meta['short'] . ' scan: ' . $repLabel) ?>" loading="lazy">
-                                </a>
-                            <?php elseif ($showSrc): ?>
-                                <a class="diag-media-pdf" href="<?= h(url('source', ['id' => $rep['id'], 'inline' => '1'])) ?>" target="_blank" rel="noopener">
-                                    <?php ui_icon($meta['icon'], 'diag-media-pdf-icon'); ?>
-                                    <strong>PDF Document</strong>
-                                    <small>Click to open full report ↗</small>
-                                </a>
-                            <?php else: ?>
-                                <div class="diag-media-pdf is-locked">
-                                    <?php ui_icon($meta['icon'], 'diag-media-pdf-icon'); ?>
-                                    <strong>Uploaded <?= h($meta['short']) ?></strong>
-                                    <small>Pending clinic verification</small>
-                                </div>
-                            <?php endif; ?>
-                            <div class="diag-media-badge-row">
-                                <?php status_badge($rep['review_status']); ?>
-                            </div>
-                        </div>
-                        <div class="diag-media-body">
-                            <div class="diag-media-head">
-                                <div>
-                                    <h3><?= h($repLabel) ?></h3>
-                                    <p class="diag-media-sub">
-                                        <?php if ($clinic): ?><strong><?= h($rep['full_name']) ?></strong> · <?php endif; ?>
-                                        <?= h(date_label($rep['report_date'] ?: substr((string)$rep['created_at'], 0, 10))) ?>
-                                        <?php if (!empty($rep['laboratory'])): ?> · <?= h($rep['laboratory']) ?><?php endif; ?>
-                                    </p>
-                                </div>
-                            </div>
-
-                            <?php if ($interpSnippet !== ''): ?>
-                                <div class="diag-interp-preview">
-                                    <span class="diag-interp-tag">Clinician interpretation</span>
-                                    <p><?= nl2br(h(mb_strimwidth($interpSnippet, 0, 220, '…'))) ?></p>
-                                </div>
-                            <?php else: ?>
-                                <p class="diag-interp-empty">No clinician interpretation recorded yet.</p>
-                            <?php endif; ?>
-
-                            <div class="diag-media-actions">
-                                <?php if ($showSrc): ?>
-                                    <a class="button secondary" href="<?= h(url('source', ['id' => $rep['id'], 'inline' => '1'])) ?>" target="_blank" rel="noopener">Open scan ↗</a>
-                                <?php endif; ?>
-                                <a class="button <?= $isPending && $clinic ? 'primary' : 'secondary' ?>"
-                                   href="<?= h(url($isPending && $clinic ? 'review' : 'report', ['id' => $rep['id']])) ?>">
-                                    <?= $isPending && $clinic ? 'Review' : 'Details' ?>
-                                </a>
-                                <a class="quiet" href="<?= h($diagUrl(['view' => 'interpretation'])) ?>#interp-<?= (int)$rep['id'] ?>">Interpretation</a>
-                            </div>
-                        </div>
+                    <article class="card ecg-gallery-item">
+                        <?php render_digital_xray_dashboard($repForView, $clinic, true); ?>
                     </article>
                 <?php endforeach; ?>
             </div>
@@ -598,9 +548,9 @@ $panelLabelMap = [
             <section class="card consult-inbox-shell">
                 <div class="consult-empty-box">
                     <span class="consult-empty-orb" aria-hidden="true"><?php ui_icon($meta['icon']); ?></span>
-                    <h3>No <?= h($meta['short']) ?> results uploaded yet</h3>
-                    <p>Upload one or multiple scanned <?= h($meta['short']) ?> files (PDF, JPG, or PNG) to build a complete visual record.</p>
-                    <a class="consult-empty-cta" href="<?= h($uploadHref) ?>"><?= h($meta['upload_label']) ?> →</a>
+                    <h3>No X-Ray results uploaded yet</h3>
+                    <p>Upload one or multiple scanned Chest X-Ray films or radiology reports (PDF, JPG, or PNG) to build your visual radiology record.</p>
+                    <a class="consult-empty-cta" href="<?= h($uploadHref) ?>"><?= h($meta['upload_label']) ?></a>
                 </div>
             </section>
         <?php endif; ?>
@@ -758,7 +708,9 @@ $panelLabelMap = [
                             <div class="actions">
                                 <?php status_badge($rep['review_status']); ?>
                                 <?php if ($showSrc): ?>
-                                    <a class="button secondary" href="<?= h(url('source', ['id' => $rep['id'], 'inline' => '1'])) ?>" target="_blank" rel="noopener">Open scan ↗</a>
+                                    <a class="button secondary"
+                                       href="<?= h(url('source', ['id' => $rep['id'], 'inline' => '1'])) ?>"
+                                       <?= scan_viewer_attrs((int)$rep['id'], (string)($rep['source_mime'] ?? 'image/jpeg'), $repLabel, trim(date_label($rep['report_date'] ?: substr((string)$rep['created_at'], 0, 10)) . (!empty($rep['laboratory']) ? ' · ' . $rep['laboratory'] : ''))) ?>>View scan</a>
                                 <?php endif; ?>
                                 <a class="button secondary" href="<?= h(url($isPending && $clinic ? 'review' : 'report', ['id' => $rep['id']])) ?>">
                                     <?= $isPending && $clinic ? 'Review' : 'Open report' ?>
@@ -769,9 +721,26 @@ $panelLabelMap = [
                         <div class="diag-interp-split">
                             <div class="diag-interp-context">
                                 <?php if ($hasThumb): ?>
-                                    <a class="diag-interp-thumb" href="<?= h(url('source', ['id' => $rep['id'], 'inline' => '1'])) ?>" target="_blank" rel="noopener">
+                                    <button type="button"
+                                            class="diag-interp-thumb is-btn"
+                                            <?= scan_viewer_attrs((int)$rep['id'], (string)($rep['source_mime'] ?? 'image/jpeg'), $repLabel, date_label($rep['report_date'] ?: substr((string)$rep['created_at'], 0, 10)) . (!empty($rep['laboratory']) ? ' · ' . $rep['laboratory'] : '')) ?>>
                                         <img src="<?= h(url('source', ['id' => $rep['id'], 'preview' => '1'])) ?>" alt="Preview of <?= h($repLabel) ?>" loading="lazy">
-                                    </a>
+                                    </button>
+                                <?php endif; ?>
+                                <?php if ($diagCat === 'xray' && $interpText !== '' && ($clinic || !$isPending)):
+                                    $xParsed = xray_parse_report($interpText);
+                                    $xAnat = array_filter(xray_anatomy_checks($xParsed['findings'], $xParsed['impression']), static fn(array $c): bool => $c['state'] !== 'empty');
+                                ?>
+                                    <?php if ($xParsed['exam'] !== '' || $xAnat): ?>
+                                        <div class="diag-interp-chips">
+                                            <?php if ($xParsed['exam'] !== ''): ?>
+                                                <span class="diag-mini-reading"><strong>Exam:</strong> <span><?= h($xParsed['exam']) ?></span></span>
+                                            <?php endif; ?>
+                                            <?php foreach ($xAnat as $xa): ?>
+                                                <span class="diag-mini-reading"><strong><?= h($xa['title']) ?>:</strong> <span><?= h($xa['badge']) ?></span></span>
+                                            <?php endforeach; ?>
+                                        </div>
+                                    <?php endif; ?>
                                 <?php endif; ?>
                                 <?php if (($diagCat === 'laboratory' || $diagCat === 'ecg') && $repResults && ($clinic || !$isPending)): ?>
                                     <div class="diag-interp-chips">
@@ -827,7 +796,7 @@ $panelLabelMap = [
                                             <?php if ($diagCat === 'ecg' || $diagCat === 'xray'): ?>
                                                 <div class="interp-chip-bar" role="group" aria-label="Standard clinical impression quick picks">
                                                     <span class="interp-chip-label">Quick insert:</span>
-                                                    <?php foreach ($diagCat === 'ecg' ? ECG_QUICK_IMPRESSIONS : XRAY_QUICK_IMPRESSIONS as $preset): ?>
+                                                    <?php foreach ($diagCat === 'ecg' ? ECG_QUICK_IMPRESSIONS : XRAY_ENHANCED_IMPRESSIONS as $preset): ?>
                                                         <button type="button" class="interp-chip" data-interp-chip="<?= h($preset) ?>"><?= h($preset) ?></button>
                                                     <?php endforeach; ?>
                                                 </div>

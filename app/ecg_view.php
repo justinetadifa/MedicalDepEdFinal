@@ -511,7 +511,9 @@ function render_digital_ecg_dashboard(array $report, bool $clinic, array $employ
             </div>
             <div class="ecg-dash-actions">
                 <?php if ($hasSource): ?>
-                    <a class="button secondary" href="<?= h(url('source', ['id' => $repId, 'inline' => '1'])) ?>" target="_blank" rel="noopener">Inspect original 12-lead ECG</a>
+                    <a class="button secondary"
+                       href="<?= h(url('source', ['id' => $repId, 'inline' => '1'])) ?>"
+                       <?= scan_viewer_attrs($repId, (string)($report['source_mime'] ?? 'image/jpeg'), '12-Lead ECG #' . $repId, trim($repDate . ($facility !== '' ? ' · ' . $facility : ''))) ?>>Inspect original 12-lead ECG</a>
                 <?php endif; ?>
                 <?php if ($compact): ?>
                     <a class="button <?= !$approved && $clinic ? 'primary' : 'secondary' ?>" href="<?= h(url(!$approved && $clinic ? 'review' : 'report', ['id' => $repId])) ?>">

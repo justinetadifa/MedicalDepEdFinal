@@ -28,7 +28,7 @@ session_start([
 ]);
 
 $app = dirname(__DIR__) . '/app';
-foreach (['Database', 'security', 'records', 'clinical', 'clinical_policy', 'clinical_flags', 'consultations', 'auth', 'scans', 'ecg_view', 'ui'] as $module) {
+foreach (['Database', 'security', 'records', 'clinical', 'clinical_policy', 'clinical_flags', 'consultations', 'auth', 'scans', 'bp_rounds', 'ecg_view', 'xray_view', 'swiss_widgets', 'ui'] as $module) {
     require $app . '/' . $module . '.php';
 }
 $config = require $app . '/config.php';
@@ -92,6 +92,7 @@ if ($workspaceMode === 'employee') {
 } else {
     $available = ['welcome', 'clinic', 'ape', 'history', 'diagnostics', 'profile', 'chart', 'reports', 'report', 'review', 'intake', 'source', 'avatar', 'employees',
         'visits', 'visit', 'visit_new', 'summary', 'print_result', 'print_visit', 'print_register', 'consults', 'consult', 'security',
+        'bp_rounds', 'bp_round', 'bp_round_source', 'employee_quick_search',
         'export_ape', 'export_summary', 'export_consults'];
 }
 if (!in_array($page, $available, true)) {
@@ -128,7 +129,7 @@ if (in_array($page, ['report', 'review', 'source', 'print_result'], true)) {
         $report['storage_key'] = null;
     }
     if ($page === 'source') {
-        deliver_scan($config, $report, query('preview') === '1', query('inline') === '1');
+        deliver_scan($config, $report, query('preview') === '1', query('inline') === '1', query('download') === '1');
     }
     if ($page === 'review' && $report['review_status'] !== 'needs_review') {
         redirect('report', ['id' => $id]);
@@ -158,6 +159,7 @@ if ($page === 'chart') {
     } else {
         $visits = rows($db, 'SELECT id, visit_date, reason, treatment, followup_date, disposition
             FROM visits WHERE employee_id = ? ORDER BY visit_date DESC, id DESC', [$id]);
+        $chartVitals = employee_vital_readings($db, $id, 50);
     }
 }
 if ($page === 'history') {
@@ -270,8 +272,7 @@ if (in_array($page, ['health', 'profile'], true)) {
         $visitHistory = rows($db, 'SELECT id, visit_date, reason, share_guidance, followup_date, systolic, diastolic, pulse, respiration, temperature, spo2, bmi
             FROM visits WHERE employee_id = ?
             ORDER BY visit_date DESC, id DESC LIMIT 120', [$employee['id']]);
-        $bp = rows($db, 'SELECT visit_date, systolic, diastolic FROM visits WHERE employee_id = ?
-            AND systolic IS NOT NULL AND diastolic IS NOT NULL ORDER BY visit_date DESC, id DESC LIMIT 15', [$employee['id']]);
+        $bp = employee_unified_bp_history($db, (int)$employee['id'], 20);
         $priorBp = null;
         foreach ($bp as $reading) {
             if ($reading['visit_date'] < $bp[0]['visit_date']) {
@@ -295,6 +296,9 @@ if (in_array($page, ['health', 'profile'], true)) {
         $latestFindings = employee_latest_findings($db, $employee);
         $openConsultByFinding = employee_open_consultations_by_finding($db, (int)$employee['id']);
         $myConsultations = employee_consultations($db, (int)$employee['id']);
+        $clinicCareTeam = rows($db, "SELECT id, display_name, role, email FROM accounts
+            WHERE role IN ('doctor','nurse') AND enabled = 1
+            ORDER BY (role = 'doctor') DESC, display_name ASC LIMIT 4");
     }
 }
 if ($page === 'report' && $report) {
@@ -567,6 +571,53 @@ if ($page === 'accounts') {
     foreach (rows($db, 'SELECT id, employee_id FROM accounts WHERE employee_id IS NOT NULL') as $lk) {
         $allLinkedMap[(int)$lk['employee_id']] = (int)$lk['id'];
     }
+}
+if ($page === 'employee_quick_search' && $clinic) {
+    $qTerm = trim(substr(query('q'), 0, 80));
+    if ($qTerm !== '') {
+        $like = '%' . $qTerm . '%';
+        $hits = rows($db, 'SELECT id, employee_no, full_name, office
+            FROM employees
+            WHERE active = 1 AND (full_name LIKE ? OR employee_no LIKE ? OR office LIKE ?)
+            ORDER BY full_name ASC LIMIT 8', [$like, $like, $like]);
+    } else {
+        $hits = rows($db, 'SELECT id, employee_no, full_name, office
+            FROM employees
+            WHERE active = 1
+            ORDER BY full_name ASC LIMIT 8');
+    }
+    $items = array_map(static fn(array $e): array => [
+        'id' => (int)$e['id'],
+        'full_name' => (string)$e['full_name'],
+        'employee_no' => (string)$e['employee_no'],
+        'office' => (string)$e['office'],
+        'chart_url' => url('chart', ['id' => (int)$e['id']]),
+        'history_url' => url('history', ['id' => (int)$e['id']]),
+        'visit_url' => url('visit_new', ['employee' => (int)$e['id']]),
+    ], $hits);
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode(['ok' => true, 'items' => $items], JSON_UNESCAPED_UNICODE);
+    exit;
+}
+if ($page === 'bp_round_source' && $clinic) {
+    $bpSrc = row($db, 'SELECT id, storage_key, source_mime FROM bp_rounds WHERE id = ?', [$id]);
+    if (!$bpSrc || empty($bpSrc['storage_key'])) {
+        problem(404, 'No source scan is attached to this BP round.');
+    }
+    deliver_scan($config, $bpSrc, query('preview') === '1', query('inline') === '1', query('download') === '1');
+}
+if ($page === 'bp_rounds' && $clinic) {
+    $bpRoundsList = bp_rounds_list($db, 30);
+    $bpOffices = bp_office_catalog($db);
+    $bpIdemKey = 'bpr_' . bin2hex(random_bytes(12));
+}
+if ($page === 'bp_round' && $clinic) {
+    $bpRound = bp_round_full($db, $id);
+    if (!$bpRound) {
+        problem(404, 'That Daily BP Round could not be found.');
+    }
+    $bpOffices = bp_office_catalog($db);
+    $bpEmployees = employee_choices($db);
 }
 if (($page === 'intake' && $clinic) || $page === 'visit_new') {
     $employees = employee_choices($db);

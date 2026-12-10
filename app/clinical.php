@@ -412,7 +412,8 @@ function employee_medical_history(PDO $db, array $employee, bool $clinic, int $y
         }
     }
 
-    // Build chronological heart-rate & blood-pressure series across visits + APE profiles (oldest -> newest).
+    // Build chronological heart-rate & blood-pressure series across visits + Daily BP Rounds + APE profiles (oldest -> newest).
+    $vitalReadings = function_exists('employee_vital_readings') ? employee_vital_readings($db, $empId, 100) : [];
     $vitalSeries = [];
     foreach ($visits as $v) {
         if ($v['pulse'] !== null || ($v['systolic'] !== null && $v['diastolic'] !== null)) {
@@ -425,6 +426,16 @@ function employee_medical_history(PDO $db, array $employee, bool $clinic, int $y
                 'source' => 'Visit',
             ];
         }
+    }
+    foreach ($vitalReadings as $vr) {
+        $vitalSeries[] = [
+            'date' => (string)$vr['measured_date'],
+            'label' => display_date((string)$vr['measured_date']),
+            'pulse' => $vr['pulse'] !== null ? (int)$vr['pulse'] : null,
+            'systolic' => (int)$vr['systolic'],
+            'diastolic' => (int)$vr['diastolic'],
+            'source' => 'Daily BP Round',
+        ];
     }
     foreach ($profiles as $p) {
         if ($p['pulse'] !== null || ($p['systolic'] !== null && $p['diastolic'] !== null)) {
@@ -531,6 +542,40 @@ function employee_medical_history(PDO $db, array $employee, bool $clinic, int $y
             'href' => $clinic ? url('visit', ['id' => $v['id']]) : '',
         ];
     }
+    foreach ($vitalReadings as $vr) {
+        $subParts = [];
+        if (!empty($vr['measured_time'])) {
+            $subParts[] = 'Time ' . $vr['measured_time'];
+        }
+        if ($vr['pulse'] !== null) {
+            $subParts[] = 'Pulse ' . (int)$vr['pulse'] . ' bpm';
+        }
+        if (!empty($vr['is_repeat'])) {
+            $subParts[] = 'Repeat measurement';
+        }
+        if (!$subParts) {
+            $subParts[] = 'Confirmed clinic blood pressure check';
+        }
+        $metaParts = [];
+        if (!empty($vr['recorded_by_name'])) {
+            $metaParts[] = 'Recorded by ' . $vr['recorded_by_name'];
+        }
+        if (!empty($vr['office_at_reading'])) {
+            $metaParts[] = (string)$vr['office_at_reading'];
+        }
+        // Employees see ONLY their own confirmed BP entry (never linked to the clinic-only multi-employee round sheet).
+        $timeline[] = [
+            'type' => 'vital',
+            'tag' => 'Daily BP Round',
+            'date' => (string)$vr['measured_date'],
+            'date_label' => display_date((string)$vr['measured_date']),
+            'title' => 'Blood Pressure ' . (int)$vr['systolic'] . '/' . (int)$vr['diastolic'] . ' mmHg',
+            'subtitle' => implode(' · ', $subParts),
+            'meta' => implode(' · ', $metaParts),
+            'badge' => 'Confirmed',
+            'href' => ($clinic && !empty($vr['source_round_id'])) ? url('bp_round', ['id' => (int)$vr['source_round_id']]) : '',
+        ];
+    }
     foreach ($reports as $r) {
         $rDate = (string)($r['report_date'] ?: substr((string)$r['created_at'], 0, 10));
         $docName = DOCUMENT_TYPES[$r['document_type']] ?? 'Clinical report';
@@ -612,6 +657,7 @@ function employee_medical_history(PDO $db, array $employee, bool $clinic, int $y
         'screenings' => $screeningList,
         'profiles' => $profiles,
         'visits_count' => count($visits),
+        'vitals_count' => count($vitalReadings),
         'reports_count' => count($reports),
         'pending_labs' => $pendingLabs,
         'consults_count' => count($consults),

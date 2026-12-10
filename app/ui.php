@@ -11,6 +11,7 @@ const PAGE_TITLES = [
     'reports' => 'Clinical reports', 'report' => 'Report details',
     'review' => 'Review report', 'intake' => 'Upload report', 'employees' => 'Employees', 'chart' => 'Employee chart',
     'visits' => 'Clinic visits', 'visit_new' => 'Record clinic visit', 'visit' => 'Clinic visit', 'summary' => 'Clinic reports',
+    'bp_rounds' => 'Daily BP Rounds', 'bp_round' => 'Review BP Round',
     'consults' => 'Consultations', 'consult' => 'Consultation details', 'consult_new' => 'Request consultation', 'checkin' => 'Request consultation',
     'accounts' => 'User directory', 'security' => 'Account & security', 'avatar' => 'Profile photo',
 ];
@@ -84,6 +85,77 @@ function portal_mascot(string $class = ''): void
         <img class="mascot-layer mascot-body" src="<?= h(asset_url('assets/portal-mascot-body.png')) ?>" alt="" width="420" height="576">
         <img class="mascot-layer mascot-arm" src="<?= h(asset_url('assets/portal-mascot-arm.png')) ?>" alt="" width="420" height="576">
     </span><?php
+}
+
+/**
+ * Render the interactive full-screen Mascot Scanning Stage overlay used during document/BP OCR uploads.
+ * 100% CSP-compliant (zero inline style= or script); controlled by public/assets/app.js.
+ */
+function portal_scan_stage(): void
+{
+    ?>
+    <div class="mscan-overlay" data-scan-stage role="dialog" aria-modal="true" aria-labelledby="mscan-title" aria-live="polite" hidden>
+        <div class="mscan-card" data-scan-card>
+            <div class="mscan-ambient" aria-hidden="true">
+                <span class="mscan-orb is-blue"></span>
+                <span class="mscan-orb is-gold"></span>
+            </div>
+
+            <div class="mscan-top">
+                <span class="mscan-live-pill" data-scan-pill>
+                    <i class="mscan-live-dot" aria-hidden="true"></i>
+                    <span data-scan-pill-text>Scanning document</span>
+                </span>
+                <span class="mscan-pct numeric" data-scan-pct>0%</span>
+            </div>
+
+            <div class="mscan-arena">
+                <div class="mscan-halo" aria-hidden="true"></div>
+                <div class="mscan-sparkles" aria-hidden="true">
+                    <span class="mscan-spark s1">✦</span>
+                    <span class="mscan-spark s2">✦</span>
+                    <span class="mscan-spark s3">•</span>
+                    <span class="mscan-spark s4">✦</span>
+                </div>
+
+                <div class="mscan-doc-card" data-scan-doc-wrap hidden aria-hidden="true">
+                    <img class="mscan-doc-img" data-scan-doc-img alt="">
+                    <span class="mscan-doc-beam"></span>
+                    <span class="mscan-doc-check">✓</span>
+                </div>
+
+                <div class="mscan-mascot-wrap">
+                    <?php portal_mascot('mscan-mascot'); ?>
+                    <span class="mscan-ground-shadow" aria-hidden="true"></span>
+                </div>
+
+                <span class="mscan-victory-seal" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7"/></svg>
+                </span>
+            </div>
+
+            <div class="mscan-copy">
+                <h2 id="mscan-title" class="mscan-title" data-scan-title>Reading your scan…</h2>
+                <p class="mscan-sub" data-scan-sub>Spotting text, headings, and values for you.</p>
+            </div>
+
+            <div class="mscan-tokens" data-scan-tokens hidden aria-label="Extracted results preview"></div>
+
+            <div class="mscan-progress-wrap">
+                <progress class="mscan-meter" max="100" value="0" data-scan-meter></progress>
+                <ol class="mscan-steps" data-scan-steps aria-label="Scan progress steps">
+                    <li class="mscan-step is-active" data-scan-step="0"><span>1</span> Upload</li>
+                    <li class="mscan-step" data-scan-step="1"><span>2</span> Read text</li>
+                    <li class="mscan-step" data-scan-step="2"><span>3</span> Open results</li>
+                </ol>
+            </div>
+
+            <div class="mscan-foot" data-scan-foot hidden>
+                <a class="mscan-go-btn" data-scan-go href="#">Open results now →</a>
+            </div>
+        </div>
+    </div>
+    <?php
 }
 
 function button(string $page, string $text, array $params = [], bool $primary = false): void
@@ -187,6 +259,185 @@ function document_type_field(string $selected): void
     </select></label><?php
 }
 
+function lab_human_test_name(string $raw): string
+{
+    $name = trim(preg_replace('/\s+/', ' ', $raw));
+    if ($name === '') {
+        return '';
+    }
+    // Preserve already mixed-case names (e.g. "Fasting Blood Sugar", "Blood Uric Acid")
+    if (preg_match('/[a-z]/', $name)) {
+        return $name;
+    }
+    $keepUpper = [
+        'HDL', 'LDL', 'VLDL', 'SGPT', 'SGOT', 'ALT', 'AST', 'BUN', 'FBS', 'RBS',
+        'CBC', 'RBC', 'WBC', 'MCV', 'MCH', 'MCHC', 'RDW', 'MPV', 'TSH', 'FT3',
+        'FT4', 'T3', 'T4', 'ECG', 'EKG', 'ALP', 'GGT', 'PSA', 'ESR', 'CRP',
+        'IGG', 'IGM', 'HIV', 'HBSAG', 'VDRL', 'RPR', 'LDH', 'CPK', 'CK', 'BP', 'BMI',
+    ];
+    $special = ['HBA1C' => 'HbA1c', 'EGFR' => 'eGFR', 'PH' => 'pH'];
+
+    return preg_replace_callback('/[A-Z0-9]+/', static function (array $m) use ($keepUpper, $special): string {
+        $tok = $m[0];
+        if (isset($special[$tok])) {
+            return $special[$tok];
+        }
+        if (in_array($tok, $keepUpper, true) || strlen($tok) <= 2) {
+            return $tok;
+        }
+        return ucfirst(strtolower($tok));
+    }, $name) ?? $name;
+}
+
+function lab_is_si_unit(string $unit): bool
+{
+    $u = strtolower(trim($unit));
+    return str_contains($u, 'mmol') || str_contains($u, 'umol') || str_contains($u, 'µmol');
+}
+
+function lab_group_mobile_results(array $tests, array $findings = []): array
+{
+    $panels = [];
+    foreach ($tests as $row) {
+        $panel = lab_panel($row);
+        $rawName = trim((string)($row['test_name'] ?? ''));
+        $normKey = strtolower(preg_replace('/\s+/', ' ', $rawName));
+        $rowOrder = (int)($row['row_order'] ?? 0);
+        $ev = ($rowOrder > 0 && isset($findings[$rowOrder])) ? $findings[$rowOrder] : null;
+        $val = trim((string)($row['result_value'] ?? ''));
+        $unit = trim((string)($row['unit'] ?? ''));
+        $ref = trim((string)($row['reference_range'] ?? ''));
+        $rem = trim((string)($row['remark'] ?? ''));
+
+        if (!isset($panels[$panel])) {
+            $panels[$panel] = [];
+        }
+
+        if ($normKey !== '' && isset($panels[$panel][$normKey])) {
+            $item = &$panels[$panel][$normKey];
+            $existingSi = lab_is_si_unit($item['unit']);
+            $newSi = lab_is_si_unit($unit);
+
+            // Deduplicate identical numeric enzymatic units (e.g., 28.2 IU/L vs 28.20 U/L)
+            $sameNum = is_numeric($item['value']) && is_numeric($val) && abs((float)$item['value'] - (float)$val) < 0.001;
+            $bothEnzyme = in_array(strtolower($item['unit']), ['u/l', 'iu/l'], true) && in_array(strtolower($unit), ['u/l', 'iu/l'], true);
+
+            if ($existingSi && !$newSi) {
+                // Promote conventional reading (mg/dL, U/L) to primary and tuck SI below
+                $prevSecondary = trim($item['value'] . ' ' . $item['unit']);
+                if ($prevSecondary !== '' && !in_array($prevSecondary, $item['secondary'], true)) {
+                    $item['secondary'][] = $prevSecondary;
+                }
+                $item['value'] = $val;
+                $item['unit'] = $unit;
+                if ($ref !== '') {
+                    $item['ref'] = $ref;
+                }
+                if ($rowOrder > 0) {
+                    $item['row_order'] = $rowOrder;
+                }
+            } elseif (!($sameNum && ($bothEnzyme || strtolower($item['unit']) === strtolower($unit)))) {
+                $alt = trim($val . ' ' . $unit);
+                if ($alt !== '' && !in_array($alt, $item['secondary'], true)) {
+                    $item['secondary'][] = $alt;
+                }
+            }
+            if ($rem !== '' && $item['remark'] === '') {
+                $item['remark'] = $rem;
+            }
+            if ($ev !== null) {
+                $prio = static fn (?array $e): int => match ($e['comparison'] ?? '') {
+                    'above_range', 'below_range' => 3,
+                    'needs_clinician_review' => 2,
+                    'within_range' => 1,
+                    default => 0,
+                };
+                if ($prio($ev) > $prio($item['ev'])) {
+                    $item['ev'] = $ev;
+                    if ($rowOrder > 0) {
+                        $item['row_order'] = $rowOrder;
+                    }
+                }
+            }
+            unset($item);
+        } else {
+            $key = $normKey !== '' ? $normKey : ('row_' . count($panels[$panel]));
+            $panels[$panel][$key] = [
+                'name' => lab_human_test_name($rawName),
+                'value' => $val,
+                'unit' => $unit,
+                'ref' => $ref,
+                'remark' => $rem,
+                'secondary' => [],
+                'ev' => $ev,
+                'row_order' => $rowOrder,
+            ];
+        }
+    }
+    return $panels;
+}
+
+function lab_mobile_cards(array $tests, array $findings = [], array $openConsultByFinding = [], int $reportId = 0, bool $clinic = false): void
+{
+    $grouped = lab_group_mobile_results($tests, $findings);
+    if (!$grouped) {
+        return;
+    }
+    ?>
+    <div class="lab-mob-panels" role="region" aria-label="Laboratory results summary">
+        <?php foreach ($grouped as $panelName => $items):
+            $count = count($items);
+        ?>
+            <section class="lab-mob-group">
+                <header class="lab-mob-group-head">
+                    <h3><?= h($panelName) ?></h3>
+                    <span class="lab-mob-count"><?= $count ?> <?= $count === 1 ? 'test' : 'tests' ?></span>
+                </header>
+                <ul class="lab-mob-list">
+                    <?php foreach ($items as $it):
+                        $ev = $it['ev'];
+                        $fKey = $ev ? ($ev['finding_key'] ?? '') : '';
+                        $openC = $fKey !== '' ? ($openConsultByFinding[$fKey] ?? null) : null;
+                        $isFlagged = $ev && in_array($ev['comparison'] ?? '', ['above_range', 'below_range'], true);
+                    ?>
+                        <li class="lab-mob-row<?= $isFlagged ? ' is-flagged' : '' ?>">
+                            <div class="lab-mob-left">
+                                <strong class="lab-mob-name"><?= h($it['name']) ?></strong>
+                                <?php if ($it['ref'] !== ''): ?>
+                                    <span class="lab-mob-ref">Ref <?= h($it['ref']) ?></span>
+                                <?php endif; ?>
+                                <?php if ($it['remark'] !== ''): ?>
+                                    <span class="lab-mob-remark"><?= h($it['remark']) ?></span>
+                                <?php endif; ?>
+                                <?php if ($ev): ?>
+                                    <div class="lab-mob-eval">
+                                        <?php finding_badge($ev); ?>
+                                        <?php if (!$clinic && $openC): ?>
+                                            <a class="lab-mob-act" href="<?= h(url('consult', ['id' => $openC['id']])) ?>">Open consult</a>
+                                        <?php elseif (!$clinic && !empty($ev['check_in_eligible']) && $reportId > 0): ?>
+                                            <a class="lab-mob-act" href="<?= h(url('checkin', ['kind' => 'lab_result', 'source_id' => $reportId, 'item' => $it['row_order']])) ?>">Ask clinic</a>
+                                        <?php endif; ?>
+                                    </div>
+                                <?php endif; ?>
+                            </div>
+                            <div class="lab-mob-right">
+                                <div class="lab-mob-val numeric">
+                                    <strong><?= h($it['value'] !== '' ? $it['value'] : '—') ?></strong>
+                                    <?php if ($it['unit'] !== ''): ?><span class="lab-mob-unit"><?= h($it['unit']) ?></span><?php endif; ?>
+                                </div>
+                                <?php if (!empty($it['secondary'])): ?>
+                                    <span class="lab-mob-alt numeric"><?= h(implode(' · ', $it['secondary'])) ?></span>
+                                <?php endif; ?>
+                            </div>
+                        </li>
+                    <?php endforeach; ?>
+                </ul>
+            </section>
+        <?php endforeach; ?>
+    </div>
+    <?php
+}
+
 function result_table(array $tests): void
 {
     if (!$tests) {
@@ -194,12 +445,13 @@ function result_table(array $tests): void
         return;
     }
     ?>
-    <div class="table-scroll" tabindex="0" role="region" aria-label="Laboratory measurements"><table class="measurements-table"><thead><tr><th>Panel</th><th>Test</th><th>Result</th><th>Unit</th><th>Reference</th><th>Remarks</th></tr></thead><tbody>
+    <div class="table-scroll lab-desk-table" tabindex="0" role="region" aria-label="Laboratory measurements"><table class="measurements-table"><thead><tr><th>Panel</th><th>Test</th><th>Result</th><th>Unit</th><th>Reference</th><th>Remarks</th></tr></thead><tbody>
     <?php foreach ($tests as $test): ?>
         <tr><td><?= h(lab_panel($test)) ?></td><td><?= h($test['test_name']) ?></td><td class="numeric"><?= h($test['result_value']) ?></td><td><?= h($test['unit']) ?></td>
             <td><?= h($test['reference_range'] ?? '') ?></td><td><?= h($test['remark'] ?? '') ?></td></tr>
     <?php endforeach; ?>
     </tbody></table></div>
+    <?php lab_mobile_cards($tests); ?>
     <?php
 }
 

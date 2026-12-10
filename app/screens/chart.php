@@ -61,4 +61,27 @@
             </tbody></table></div>
         <?php endif; ?>
     </section>
+
+    <section class="card section-top">
+        <div class="panel-title"><h2>Daily BP Round readings</h2><?php button('bp_rounds', 'Scan BP sheet', [], false); ?></div>
+        <?php if (empty($chartVitals)): ?><p class="empty">No confirmed Daily BP Round readings recorded for this employee.</p><?php else: ?>
+            <div class="table-scroll"><table><thead><tr><th>Date &amp; time</th><th>Blood pressure</th><th>Pulse</th><th>Recorded by</th><th>Source</th></tr></thead><tbody>
+                <?php foreach ($chartVitals as $vr): ?>
+                    <tr>
+                        <td class="numeric"><?= h(date_label($vr['measured_date'])) ?><?= !empty($vr['measured_time']) ? ' · ' . h($vr['measured_time']) : '' ?></td>
+                        <td class="numeric"><strong><?= (int)$vr['systolic'] ?>/<?= (int)$vr['diastolic'] ?> mmHg</strong><?= !empty($vr['is_repeat']) ? ' <small>(repeat)</small>' : '' ?></td>
+                        <td class="numeric"><?= $vr['pulse'] !== null ? (int)$vr['pulse'] . ' bpm' : '—' ?></td>
+                        <td><?= h($vr['recorded_by_name']) ?></td>
+                        <td>
+                            <?php if (!empty($vr['source_round_id'])): ?>
+                                <a class="table-link" href="<?= h(url('bp_round', ['id' => (int)$vr['source_round_id']])) ?>">BP Round #<?= (int)$vr['source_round_id'] ?></a>
+                            <?php else: ?>
+                                Daily BP Round
+                            <?php endif; ?>
+                        </td>
+                    </tr>
+                <?php endforeach; ?>
+            </tbody></table></div>
+        <?php endif; ?>
+    </section>
 <?php endif; ?>

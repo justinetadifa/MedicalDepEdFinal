@@ -235,3 +235,98 @@ CREATE TABLE IF NOT EXISTS record_events (
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY (account_id) REFERENCES accounts (id)
 ) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS bp_rounds (
+  id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  idempotency_key VARCHAR(64) NOT NULL,
+  source_hash CHAR(64) NOT NULL DEFAULT '',
+  storage_key VARCHAR(64) NULL,
+  source_mime VARCHAR(40) NOT NULL DEFAULT '',
+  source_name VARCHAR(160) NOT NULL DEFAULT '',
+  ocr_engine VARCHAR(32) NOT NULL DEFAULT 'manual',
+  ocr_status ENUM('parsed', 'manual_draft', 'partial') NOT NULL DEFAULT 'parsed',
+  ocr_warnings_json TEXT NULL,
+  default_date DATE NULL,
+  status ENUM('draft', 'partial_saved', 'saved') NOT NULL DEFAULT 'draft',
+  created_by INT UNSIGNED NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_bp_rounds_idem (idempotency_key),
+  KEY idx_bp_rounds_hash (source_hash),
+  KEY idx_bp_rounds_status (status, created_at),
+  CONSTRAINT fk_bp_rounds_creator FOREIGN KEY (created_by) REFERENCES accounts(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS bp_round_divisions (
+  id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  round_id INT UNSIGNED NOT NULL,
+  div_order SMALLINT UNSIGNED NOT NULL DEFAULT 1,
+  raw_heading VARCHAR(160) NOT NULL DEFAULT '',
+  matched_office VARCHAR(120) NOT NULL DEFAULT '',
+  office_confident TINYINT(1) NOT NULL DEFAULT 0,
+  measurement_date DATE NULL,
+  review_state ENUM('draft', 'reviewed', 'saved') NOT NULL DEFAULT 'draft',
+  reviewed_by INT UNSIGNED NULL,
+  reviewed_at DATETIME NULL,
+  saved_by INT UNSIGNED NULL,
+  saved_at DATETIME NULL,
+  save_token VARCHAR(64) NULL,
+  KEY idx_bp_div_round (round_id, div_order),
+  CONSTRAINT fk_bp_div_round FOREIGN KEY (round_id) REFERENCES bp_rounds(id) ON DELETE CASCADE,
+  CONSTRAINT fk_bp_div_reviewer FOREIGN KEY (reviewed_by) REFERENCES accounts(id) ON DELETE SET NULL,
+  CONSTRAINT fk_bp_div_saver FOREIGN KEY (saved_by) REFERENCES accounts(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS vital_readings (
+  id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  employee_id INT UNSIGNED NOT NULL,
+  measured_date DATE NOT NULL,
+  measured_time VARCHAR(16) NOT NULL DEFAULT '',
+  systolic SMALLINT UNSIGNED NOT NULL,
+  diastolic SMALLINT UNSIGNED NOT NULL,
+  pulse SMALLINT UNSIGNED NULL,
+  source_kind ENUM('bp_round', 'manual') NOT NULL DEFAULT 'bp_round',
+  source_round_id INT UNSIGNED NULL,
+  source_row_id INT UNSIGNED NULL,
+  office_at_reading VARCHAR(120) NOT NULL DEFAULT '',
+  recorded_by INT UNSIGNED NOT NULL,
+  recorded_by_name VARCHAR(120) NOT NULL,
+  recorded_by_role VARCHAR(20) NOT NULL,
+  is_repeat TINYINT(1) NOT NULL DEFAULT 0,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_vital_source_row (source_row_id),
+  KEY idx_vital_emp_date (employee_id, measured_date DESC, id DESC),
+  KEY idx_vital_round (source_round_id),
+  CONSTRAINT fk_vital_employee FOREIGN KEY (employee_id) REFERENCES employees(id),
+  CONSTRAINT fk_vital_round FOREIGN KEY (source_round_id) REFERENCES bp_rounds(id) ON DELETE SET NULL,
+  CONSTRAINT fk_vital_recorder FOREIGN KEY (recorded_by) REFERENCES accounts(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS bp_round_rows (
+  id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  division_id INT UNSIGNED NOT NULL,
+  round_id INT UNSIGNED NOT NULL,
+  row_order SMALLINT UNSIGNED NOT NULL DEFAULT 1,
+  page_num TINYINT UNSIGNED NOT NULL DEFAULT 1,
+  y_pos DECIMAL(6,4) NULL,
+  raw_name VARCHAR(160) NOT NULL DEFAULT '',
+  raw_employee_no VARCHAR(40) NOT NULL DEFAULT '',
+  raw_bp_text VARCHAR(80) NOT NULL DEFAULT '',
+  employee_id INT UNSIGNED NULL,
+  match_status ENUM('exact_id', 'exact_name', 'fuzzy_name', 'ambiguous', 'id_name_conflict', 'unmatched', 'manual') NOT NULL DEFAULT 'unmatched',
+  match_note VARCHAR(255) NOT NULL DEFAULT '',
+  systolic SMALLINT UNSIGNED NULL,
+  diastolic SMALLINT UNSIGNED NULL,
+  pulse SMALLINT UNSIGNED NULL,
+  measured_time VARCHAR(16) NOT NULL DEFAULT '',
+  unclear_digits TINYINT(1) NOT NULL DEFAULT 0,
+  excluded TINYINT(1) NOT NULL DEFAULT 0,
+  allow_repeat TINYINT(1) NOT NULL DEFAULT 0,
+  saved_vital_id INT UNSIGNED NULL,
+  KEY idx_bp_row_div (division_id, row_order),
+  KEY idx_bp_row_round (round_id, page_num, row_order),
+  CONSTRAINT fk_bp_row_div FOREIGN KEY (division_id) REFERENCES bp_round_divisions(id) ON DELETE CASCADE,
+  CONSTRAINT fk_bp_row_round FOREIGN KEY (round_id) REFERENCES bp_rounds(id) ON DELETE CASCADE,
+  CONSTRAINT fk_bp_row_emp FOREIGN KEY (employee_id) REFERENCES employees(id) ON DELETE SET NULL,
+  CONSTRAINT fk_bp_row_vital FOREIGN KEY (saved_vital_id) REFERENCES vital_readings(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

@@ -551,6 +551,36 @@ function employee_latest_findings(PDO $db, array $employee, ?array $policies = n
         }
     }
 
+    // 3. Confirmed Daily BP Round readings (vital_readings): supersede blood_pressure only when newer than visit BP.
+    try {
+        $latestVital = row($db, 'SELECT * FROM vital_readings WHERE employee_id = ?
+            ORDER BY measured_date DESC, measured_time DESC, id DESC LIMIT 1', [$empId]);
+    } catch (PDOException) {
+        $latestVital = null;
+    }
+    if ($latestVital) {
+        $visitBpDate = (string)($latestByMetric['blood_pressure']['measured_at'] ?? '');
+        $vitalBpDate = (string)($latestVital['measured_date'] ?? '');
+        if (!isset($latestByMetric['blood_pressure']) || ($vitalBpDate !== '' && $vitalBpDate > $visitBpDate)) {
+            $pseudoVisit = [
+                'id' => (int)$latestVital['id'],
+                'employee_id' => $empId,
+                'visit_date' => $vitalBpDate,
+                'systolic' => (int)$latestVital['systolic'],
+                'diastolic' => (int)$latestVital['diastolic'],
+            ];
+            foreach (evaluate_visit_vitals($pseudoVisit, $employee, $policies) as $vf) {
+                if ($vf['metric_key'] === 'blood_pressure') {
+                    $vf['finding_key'] = 'vital_bp:' . (int)$latestVital['id'];
+                    $vf['source_kind'] = 'vital_bp';
+                    $vf['source_record_id'] = (int)$latestVital['id'];
+                    $vf['panel'] = 'Daily BP Round';
+                    $latestByMetric['blood_pressure'] = $vf;
+                }
+            }
+        }
+    }
+
     return array_values($latestByMetric);
 }
 
@@ -584,6 +614,31 @@ function find_traceable_finding(PDO $db, array $employee, string $sourceKind, in
         }
         foreach (evaluate_visit_vitals($visit, $employee, $policies) as $vf) {
             if ($vf['source_kind'] === $sourceKind) {
+                return $vf;
+            }
+        }
+    }
+    if ($sourceKind === 'vital_bp') {
+        if ($sourceRecordId < 1) {
+            return null;
+        }
+        $vr = row($db, 'SELECT * FROM vital_readings WHERE id = ? AND employee_id = ?', [$sourceRecordId, $empId]);
+        if (!$vr) {
+            return null;
+        }
+        $pseudoVisit = [
+            'id' => (int)$vr['id'],
+            'employee_id' => $empId,
+            'visit_date' => (string)$vr['measured_date'],
+            'systolic' => (int)$vr['systolic'],
+            'diastolic' => (int)$vr['diastolic'],
+        ];
+        foreach (evaluate_visit_vitals($pseudoVisit, $employee, $policies) as $vf) {
+            if ($vf['metric_key'] === 'blood_pressure') {
+                $vf['finding_key'] = 'vital_bp:' . (int)$vr['id'];
+                $vf['source_kind'] = 'vital_bp';
+                $vf['source_record_id'] = (int)$vr['id'];
+                $vf['panel'] = 'Daily BP Round';
                 return $vf;
             }
         }

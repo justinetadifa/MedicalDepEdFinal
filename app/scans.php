@@ -243,6 +243,7 @@ function read_scan(array $config, array $scan, string $type): array
         CURLOPT_CONNECTTIMEOUT => 2,
         CURLOPT_TIMEOUT => 60,
         CURLOPT_FOLLOWLOCATION => false,
+        CURLOPT_NOPROXY => '127.0.0.1,localhost,::1',
     ]);
     $result = curl_exec($handle);
     $status = curl_getinfo($handle, CURLINFO_HTTP_CODE);
@@ -297,7 +298,7 @@ function sample_draft(): array
  * has verified session role and record ownership.
  * When $inline is true for a PDF, frame-ancestors 'self' allows the review screen's fallback iframe.
  */
-function deliver_scan(array $config, array $report, bool $preview, bool $inline = false): never
+function deliver_scan(array $config, array $report, bool $preview, bool $inline = false, bool $download = false): never
 {
     if (!$report['storage_key'] || !isset(SCAN_TYPES[$report['source_mime']])) {
         problem(404, 'No source file is attached to this report.');
@@ -311,11 +312,11 @@ function deliver_scan(array $config, array $report, bool $preview, bool $inline 
     if (!is_file($path)) {
         problem(404, 'The original or preview could not be found.');
     }
-    if ($mime === 'application/pdf' && $inline) {
+    if ($mime === 'application/pdf' && $inline && !$download) {
         header("Content-Security-Policy: default-src 'self'; frame-ancestors 'self'; base-uri 'none'");
     }
     header('Content-Type: ' . $mime);
-    $disposition = ($mime === 'application/pdf' && !$inline) ? 'attachment' : 'inline';
+    $disposition = ($download || ($mime === 'application/pdf' && !$inline)) ? 'attachment' : 'inline';
     header('Content-Disposition: ' . $disposition . '; filename="clinical-source.' . SCAN_TYPES[$mime] . '"');
     header('Content-Length: ' . filesize($path));
     readfile($path);

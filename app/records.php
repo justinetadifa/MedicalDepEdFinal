@@ -172,7 +172,7 @@ function lab_panel(array $test): string
 function chart_readings(PDO $db, int $employee, string $search, string $from, string $to): array
 {
     $groups = [];
-    $results = rows($db, "SELECT r.id, r.report_no, r.report_date, r.storage_key, t.*
+    $results = rows($db, "SELECT r.id, r.report_no, r.report_date, r.storage_key, r.source_mime, r.laboratory, t.*
         FROM reports r JOIN report_results t ON t.report_id = r.id
         WHERE r.employee_id = ? AND r.review_status = 'reviewed' AND r.document_type = 'laboratory'"
         . (valid_date($from) ? ' AND r.report_date >= ?' : '')

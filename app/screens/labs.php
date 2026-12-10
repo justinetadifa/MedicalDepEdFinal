@@ -547,7 +547,7 @@ if ($page === 'reports'): ?>
     ?>
     <a class="text-link" href="<?= h(url('reports')) ?>">← Reports</a>
     <div class="page-heading">
-        <div><h1><?= $isEcg ? 'Review ECG report' : ($attachment ? 'Attachment review' : 'Review laboratory report') ?></h1><p><?= h($report['full_name']) ?> · <?= h($report['employee_no']) ?> · <?= h($report['office']) ?></p></div>
+        <div><h1><?= $isEcg ? 'Review ECG report' : ($isXray ? 'Review X-Ray report' : ($attachment ? 'Attachment review' : 'Review laboratory report')) ?></h1><p><?= h($report['full_name']) ?> · <?= h($report['employee_no']) ?> · <?= h($report['office']) ?></p></div>
         <div class="actions"><?php status_badge($report['review_status']);
             button('chart', 'Employee chart', ['id' => $report['employee_id']]);
             button('report', 'Open details', ['id' => $report['id']]); ?></div>
@@ -556,14 +556,30 @@ if ($page === 'reports'): ?>
         <section class="card original review-original-sticky">
             <div class="panel-title">
                 <h2>Original report</h2>
-                <?php if ($report['storage_key']): ?><a class="text-link" href="<?= h(url('source', ['id' => $report['id'], 'inline' => '1'])) ?>" target="_blank" rel="noopener">Open original</a><?php endif; ?>
+                <?php if ($report['storage_key']): ?><a class="text-link" href="<?= h(url('source', ['id' => $report['id'], 'inline' => '1'])) ?>" <?= scan_viewer_attrs((int)$report['id'], (string)($report['source_mime'] ?? 'image/jpeg'), ($report['report_no'] ?: 'Report #' . $report['id']) . ' · ' . $report['full_name'], DOCUMENT_TYPES[$report['document_type']] . ($report['laboratory'] ? ' · ' . $report['laboratory'] : '')) ?>>Open original</a><?php endif; ?>
             </div>
             <?php
             $hasPreview = $report['storage_key'] && ($report['source_mime'] !== 'application/pdf'
                 || is_file(scan_path($config, $report['storage_key']) . '.preview.png'));
             ?>
             <?php if ($hasPreview): ?>
-                <div class="image-preview"><img src="<?= h(url('source', ['id' => $report['id'], 'preview' => '1'])) ?>" alt="Scan of the laboratory report"></div>
+                <div class="review-preview-wrap" data-xray-inline-stage>
+                    <div class="image-preview<?= $isXray ? ' is-xray-frame' : '' ?>">
+                        <img data-xray-inline-img src="<?= h(url('source', ['id' => $report['id'], 'preview' => '1'])) ?>" alt="Scan of the clinical report">
+                    </div>
+                    <?php if ($report['source_mime'] !== 'application/pdf'): ?>
+                        <div class="review-scan-tools" role="toolbar" aria-label="Scan viewing tools">
+                            <button type="button" class="review-scan-btn" data-xray-inline-toggle="invert" aria-pressed="false">Invert</button>
+                            <button type="button" class="review-scan-btn" data-xray-inline-toggle="contrast" aria-pressed="false">Contrast</button>
+                            <button type="button"
+                                    class="review-scan-btn is-accent"
+                                    data-xray-open
+                                    data-xray-src="<?= h(url('source', ['id' => $report['id'], 'inline' => '1'])) ?>"
+                                    data-xray-title="<?= h(($report['report_no'] ?: 'Report #' . $report['id']) . ' · ' . $report['full_name']) ?>"
+                                    data-xray-meta="<?= h(DOCUMENT_TYPES[$report['document_type']] . ($report['laboratory'] ? ' · ' . $report['laboratory'] : '')) ?>">Full screen</button>
+                        </div>
+                    <?php endif; ?>
+                </div>
                 <?php if ($report['source_mime'] === 'application/pdf'): ?>
                     <p class="card-foot">Page 1 preview shown. Use <strong>Open original</strong> to inspect multi-page PDFs.</p>
                 <?php endif; ?>
@@ -761,7 +777,7 @@ if ($page === 'reports'): ?>
                         <?php if ($isEcg || $isXray): ?>
                             <div class="interp-chip-bar" role="group" aria-label="Standard clinical impression quick picks">
                                 <span class="interp-chip-label">Quick insert:</span>
-                                <?php foreach ($isEcg ? ECG_QUICK_IMPRESSIONS : XRAY_QUICK_IMPRESSIONS as $preset): ?>
+                                <?php foreach ($isEcg ? ECG_QUICK_IMPRESSIONS : XRAY_ENHANCED_IMPRESSIONS as $preset): ?>
                                     <button type="button" class="interp-chip" data-interp-chip="<?= h($preset) ?>"><?= h($preset) ?></button>
                                 <?php endforeach; ?>
                             </div>
@@ -791,29 +807,68 @@ if ($page === 'reports'): ?>
     $attachment = $report['document_type'] !== 'laboratory';
     $isEcg = $report['document_type'] === 'ecg';
     $isXray = $report['document_type'] === 'xray';
+    $backHref = (!$clinic && ($isEcg || $isXray))
+        ? url('diagnostics', ['cat' => $report['document_type'], 'view' => 'results'])
+        : url('reports');
+    $backLabel = (!$clinic && $isXray) ? '← X-Ray' : ((!$clinic && $isEcg) ? '← ECG' : '← Reports');
+    $xrayMetaHead = $isXray ? xray_parse_report((string)($report['interpretation'] ?? '')) : null;
+    $pageHeadingTitle = ($isXray && $xrayMetaHead && $xrayMetaHead['exam'] !== '' && ($clinic || $approved))
+        ? $xrayMetaHead['exam']
+        : (($clinic || $approved) && $report['report_no']
+            ? $report['report_no']
+            : ($isEcg ? 'ECG #' . $report['id'] : ($isXray ? 'X-Ray #' . $report['id'] : 'Report #' . $report['id'])));
+    $subBits = [];
+    if ($clinic) {
+        $subBits[] = $report['full_name'];
+    }
+    if ($isXray && $xrayMetaHead && $xrayMetaHead['xray_no'] !== '' && ($clinic || $approved)) {
+        $subBits[] = $xrayMetaHead['xray_no'];
+    } elseif ($isXray || $isEcg) {
+        if (!empty($report['laboratory'])) {
+            $subBits[] = $report['laboratory'];
+        }
+    } else {
+        $subBits[] = DOCUMENT_TYPES[$report['document_type']];
+    }
+    if (!empty($report['report_date'])) {
+        $subBits[] = date_label($report['report_date']);
+    } elseif (!$subBits) {
+        $subBits[] = DOCUMENT_TYPES[$report['document_type']];
+    }
+    $isLab = !$attachment;
+    $useCompactMob = $isEcg || $isXray || $isLab;
     ?>
-    <a class="text-link" href="<?= h(url('reports')) ?>">← Reports</a>
-    <div class="page-heading">
-        <div><h1><?= h(($clinic || $approved) && $report['report_no'] ? $report['report_no'] : ($isEcg ? 'ECG #' . $report['id'] : 'Report #' . $report['id'])) ?></h1>
-            <p><?= h($report['full_name']) ?> · <?= h(DOCUMENT_TYPES[$report['document_type']]) ?><?php if ($clinic || $approved): ?> · <?= h(date_label($report['report_date'])) ?><?php endif; ?></p></div>
+    <div class="report-top-nav<?= $useCompactMob ? ' is-media-nav' : '' ?>">
+        <a class="text-link" href="<?= h($backHref) ?>"><?= h($backLabel) ?></a>
+        <?php if ($useCompactMob): ?>
+            <span class="report-top-status-mob"><?php status_badge($report['review_status']); ?></span>
+        <?php endif; ?>
+    </div>
+    <div class="page-heading report-detail-head<?= $useCompactMob ? ' is-media-report' : '' ?><?= $isLab ? ' is-lab-report' : '' ?>">
+        <div>
+            <h1><?= h($pageHeadingTitle) ?></h1>
+            <p><?= h(implode(' · ', $subBits)) ?></p>
+        </div>
         <div class="actions"><?php status_badge($report['review_status']); ?>
             <?php if ($clinic) {
                 button('chart', 'Employee chart', ['id' => $report['employee_id']]);
                 retry_ocr_button($report);
             } ?>
             <?php if ($approved && !$attachment) button('print_result', 'Print / Save PDF', ['id' => $report['id']], true);
-            elseif ($clinic && !$approved) button('review', $isEcg ? 'Review ECG' : ($attachment ? 'Review attachment' : 'Review report'), ['id' => $report['id']], true); ?>
+            elseif ($clinic && !$approved) button('review', $isEcg ? 'Review ECG' : ($isXray ? 'Review X-Ray' : ($attachment ? 'Review attachment' : 'Review report')), ['id' => $report['id']], true); ?>
         </div>
     </div>
-    <div class="intake-layout">
-        <section class="card<?= $isEcg ? ' ecg-report-card' : '' ?>">
-            <div class="panel-title"><h2><?= $isEcg ? 'Digital ECG summary' : ($attachment ? 'Clinical attachment' : ($clinic || $approved ? 'Laboratory results' : 'Digital submission')) ?></h2></div>
+    <div class="intake-layout<?= $useCompactMob ? ' is-media-layout' : '' ?><?= $isLab ? ' is-lab-layout' : '' ?>">
+        <section class="card<?= ($isEcg || $isXray) ? ' ecg-report-card' : ($isLab ? ' lab-report-card' : '') ?>">
+            <div class="panel-title<?= $useCompactMob ? ' report-inner-title' : '' ?>"><h2><?= $isEcg ? 'Digital ECG summary' : ($isXray ? 'Chest X-Ray & findings' : ($attachment ? 'Clinical attachment' : ($clinic || $approved ? 'Laboratory results' : 'Digital submission'))) ?></h2></div>
             <?php if ($isEcg): ?>
                 <?php render_digital_ecg_dashboard($report, $clinic, $reportEmployee ?? [], false); ?>
+            <?php elseif ($isXray): ?>
+                <?php render_digital_xray_dashboard($report, $clinic, false); ?>
             <?php elseif ($clinic || $approved): ?>
                 <?php if (!$attachment): ?>
                     <?php if ($approved && !empty($reportFindings)): ?>
-                        <div class="table-scroll" tabindex="0" role="region" aria-label="Approved laboratory measurements with reference comparison">
+                        <div class="table-scroll lab-desk-table" tabindex="0" role="region" aria-label="Approved laboratory measurements with reference comparison">
                             <table class="measurements-table">
                                 <thead>
                                     <tr>
@@ -856,6 +911,7 @@ if ($page === 'reports'): ?>
                                 </tbody>
                             </table>
                         </div>
+                        <?php lab_mobile_cards($report['results'], $reportFindings, $openConsultByFinding, (int)$report['id'], $clinic); ?>
                     <?php else: ?>
                         <?php result_table($report['results']); ?>
                     <?php endif; ?>
@@ -916,7 +972,7 @@ if ($page === 'reports'): ?>
                                 <?php if ($isEcg || $isXray): ?>
                                     <div class="interp-chip-bar" role="group" aria-label="Standard clinical impression quick picks">
                                         <span class="interp-chip-label">Quick insert:</span>
-                                        <?php foreach ($isEcg ? ECG_QUICK_IMPRESSIONS : XRAY_QUICK_IMPRESSIONS as $preset): ?>
+                                        <?php foreach ($isEcg ? ECG_QUICK_IMPRESSIONS : XRAY_ENHANCED_IMPRESSIONS as $preset): ?>
                                             <button type="button" class="interp-chip" data-interp-chip="<?= h($preset) ?>"><?= h($preset) ?></button>
                                         <?php endforeach; ?>
                                     </div>
@@ -931,7 +987,7 @@ if ($page === 'reports'): ?>
                 </div>
             <?php endif; ?>
         </section>
-        <aside class="card panel">
+        <aside class="card panel<?= $useCompactMob ? ' report-paper-card' : '' ?>">
             <h2>Paper original</h2>
             <?php if ($report['storage_key']): ?>
                 <p>
@@ -942,7 +998,9 @@ if ($page === 'reports'): ?>
                     <?php endif; ?>
                 </p>
                 <div class="actions section-top">
-                    <a class="button secondary" href="<?= h(url('source', ['id' => $report['id'], 'inline' => '1'])) ?>" target="_blank" rel="noopener">Open original</a>
+                    <a class="button secondary"
+                       href="<?= h(url('source', ['id' => $report['id'], 'inline' => '1'])) ?>"
+                       <?= scan_viewer_attrs((int)$report['id'], (string)($report['source_mime'] ?? 'image/jpeg'), $pageHeadingTitle, implode(' · ', $subBits)) ?>>View original</a>
                     <?php if ($clinic && !$report['paper_received_at']): ?>
                         <form method="post" data-once-form><?= form_action('receive_paper', ['report_id' => $report['id']]) ?>
                             <button type="submit" class="button primary">Mark original received</button>

@@ -55,17 +55,121 @@ $vitalsSummary = $vitalsBits ? implode(' · ', $vitalsBits) : 'No vitals recorde
 <?php if ($clinic): ?>
     <?php require __DIR__ . '/chart-heading.php'; ?>
 <?php else: ?>
-    <a class="text-link" href="<?= h(url('health')) ?>">← Back to My health</a>
-    <div class="page-heading">
-        <div>
-            <h1>Past medical history</h1>
-            <p><?= h($employee['full_name']) ?> · <?= h(implode(' · ', $subIdentity)) ?></p>
+    <?php
+    $firstName = trim((string)(preg_split('/\s+/', trim((string)$employee['full_name']))[0] ?? 'there'));
+    $firstNameNice = ucfirst(strtolower($firstName));
+    $apePct = (int)$hData['ape_score_pct'];
+    $covPct = (int)$hData['coverage_pct'];
+    $apeSteps = (int)$hData['ape_steps_done'];
+    $covCount = (int)$hData['covered_count'];
+    $covTotal = max(1, (int)$hData['coverage_total']);
+    $headlineStatus = $apePct >= 100 && $covPct >= 75
+        ? 'up to date'
+        : (($apePct >= 60 || $covPct >= 50) ? 'on track' : 'getting started');
+    $apeStatusCopy = $apePct >= 100
+        ? 'All caught up'
+        : ($apePct >= 60 ? 'You are doing well' : 'In progress');
+    $covStatusCopy = $covPct >= 85
+        ? 'Strong record coverage'
+        : ($covPct >= 50 ? 'You are doing well' : 'Keep building record');
+    $initials = strtoupper(substr($firstNameNice, 0, 1));
+    $lastVisitLabel = $hData['last_checkup_date'] !== ''
+        ? 'Last checkup ' . display_date($hData['last_checkup_date'])
+        : ((int)$hData['reports_count'] . ' approved ' . ((int)$hData['reports_count'] === 1 ? 'report' : 'reports'));
+    ?>
+    <!-- Editorial Medical History Stack (100% real clinical metrics from $historyData) -->
+    <section class="pmh-ed-shell" aria-label="Medical history overview">
+        <div class="pmh-ed-stack">
+            <!-- Card 1: Warm Off-White Editorial Greeting & Metric Pills -->
+            <div class="pmh-ed-card pmh-ed-hero">
+                <div class="pmh-ed-hero-top">
+                    <span class="pmh-ed-kicker">Medical history</span>
+                    <div class="pmh-ed-top-acts">
+                        <a class="pmh-ed-icon-btn" href="<?= h(url('profile', ['year' => $year])) ?>" aria-label="Update APE profile" title="Update <?= $year ?> APE profile">
+                            <?php ui_icon('calendar', 'pmh-ed-svg'); ?>
+                        </a>
+                        <button type="button" class="pmh-ed-icon-btn pmh-print-btn" data-print-page aria-label="Print medical history" title="Print medical history">
+                            <?php ui_icon('print', 'pmh-ed-svg'); ?>
+                        </button>
+                    </div>
+                </div>
+
+                <h1 class="pmh-ed-headline">
+                    Hello
+                    <span class="pmh-ed-avatar" aria-hidden="true">
+                        <?php if (!empty($employeeAvatarUrl)): ?>
+                            <img src="<?= h($employeeAvatarUrl) ?>" alt="">
+                        <?php else: ?>
+                            <?= h($initials) ?>
+                        <?php endif; ?>
+                    </span>
+                    <?= h($firstNameNice) ?>, your <?= (int)$year ?> health record is <strong><?= h($headlineStatus) ?></strong>
+                </h1>
+
+                <div class="pmh-ed-pill-row">
+                    <span class="pmh-ed-chip">
+                        <span class="pmh-ed-chip-ic is-blue" aria-hidden="true"><?php ui_icon('health', 'pmh-ed-chip-svg'); ?></span>
+                        <span class="pmh-ed-chip-lbl"><?= $hData['latest_bp'] !== null ? 'BP:' : 'APE:' ?></span>
+                        <strong class="numeric"><?= $hData['latest_bp'] !== null ? h($hData['latest_bp']) : ($apeSteps . '/3') ?></strong>
+                    </span>
+                    <span class="pmh-ed-chip">
+                        <span class="pmh-ed-chip-ic is-gold" aria-hidden="true"><?php ui_icon('check', 'pmh-ed-chip-svg'); ?></span>
+                        <span class="pmh-ed-chip-lbl">Domains:</span>
+                        <strong class="numeric"><?= $covCount ?>/<?= $covTotal ?></strong>
+                    </span>
+                    <a class="pmh-ed-go" href="<?= h(url('profile', ['year' => $year])) ?>" aria-label="Update <?= (int)$year ?> APE profile" title="Update <?= (int)$year ?> APE profile">
+                        <?php ui_icon('arrow-up-right', 'pmh-ed-go-svg'); ?>
+                    </a>
+                </div>
+            </div>
+
+            <!-- Right / Stacked Lower Column: Soft DepEd Gold Clinic Strip + Crisp Ice-Blue Progress Card -->
+            <div class="pmh-ed-subcol">
+                <a class="pmh-ed-card pmh-ed-gold-strip" href="<?= h(url('consults')) ?>">
+                    <div class="pmh-ed-strip-copy">
+                        <strong>Shared with <span>DepEd RO I Clinic</span></strong>
+                        <small><?= h($lastVisitLabel) ?> · <?= (int)$hData['visits_count'] ?> <?= (int)$hData['visits_count'] === 1 ? 'visit' : 'visits' ?></small>
+                    </div>
+                    <div class="pmh-ed-strip-right" aria-hidden="true">
+                        <span class="pmh-ed-strip-ic"><?php ui_icon('message', 'pmh-ed-svg'); ?></span>
+                        <span class="pmh-ed-clinic-seal">RO I</span>
+                    </div>
+                </a>
+
+                <div class="pmh-ed-card pmh-ed-ice-card" data-pmh-progress-card>
+                    <div class="pmh-ed-ice-top">
+                        <span class="pmh-ed-ice-orb" aria-hidden="true"><?php ui_icon('ecg', 'pmh-ed-svg'); ?></span>
+                        <div class="pmh-ed-seg" role="tablist" aria-label="Progress view">
+                            <button type="button"
+                                    class="pmh-ed-seg-btn is-active"
+                                    role="tab"
+                                    aria-selected="true"
+                                    data-pmh-mode="coverage"
+                                    data-pmh-pct="<?= $covPct ?>%"
+                                    data-pmh-kicker="History coverage · <?= $covCount ?>/<?= $covTotal ?> domains"
+                                    data-pmh-status="<?= h($covStatusCopy) ?>">Coverage</button>
+                            <button type="button"
+                                    class="pmh-ed-seg-btn"
+                                    role="tab"
+                                    aria-selected="false"
+                                    data-pmh-mode="ape"
+                                    data-pmh-pct="<?= $apePct ?>%"
+                                    data-pmh-kicker="<?= (int)$year ?> APE · <?= $apeSteps ?>/3 steps done"
+                                    data-pmh-status="<?= h($apeStatusCopy) ?>"><?= (int)$year ?> APE</button>
+                        </div>
+                    </div>
+
+                    <div class="pmh-ed-ice-body">
+                        <div class="pmh-ed-ice-copy">
+                            <span class="pmh-ed-ice-kicker" data-pmh-kicker-out>History coverage · <?= $covCount ?>/<?= $covTotal ?> domains</span>
+                            <strong class="pmh-ed-ice-status" data-pmh-status-out><?= h($covStatusCopy) ?></strong>
+                        </div>
+                        <span class="pmh-ed-ice-pct numeric" data-pmh-pct-out><?= $covPct ?>%</span>
+                    </div>
+                </div>
+            </div>
         </div>
-        <div class="actions">
-            <a class="button secondary" href="<?= h(url('profile', ['year' => $year])) ?>">Update APE profile</a>
-            <button type="button" class="button secondary pmh-print-btn" data-print-page>Print</button>
-        </div>
-    </div>
+    </section>
 <?php endif; ?>
 
 <div class="emp-home">
@@ -92,12 +196,25 @@ $vitalsSummary = $vitalsBits ? implode(' · ', $vitalsBits) : 'No vitals recorde
         </div>
     </section>
 
+    <!-- Swiss-Medical Dual-Line Blood Pressure Trend Chart (Combined BP Rounds, Visits & APE) -->
+    <?php if (!empty($hData['vital_series'])): ?>
+        <?php swiss_bp_trend_chart(
+            $hData['vital_series'],
+            'Blood pressure trend',
+            'Combined history across Daily BP Rounds, clinic visits & APE',
+            '',
+            '',
+            true
+        ); ?>
+    <?php endif; ?>
+
     <!-- Chronological Medical Timeline -->
     <section class="card emp-card" data-pmh-timeline-scope aria-label="Medical record timeline">
         <div class="emp-card-head is-wrap">
             <h2>Timeline</h2>
             <div class="pmh-filter-pills" role="group" aria-label="Filter timeline by record type">
                 <button type="button" class="pmh-fpill is-active" data-pmh-filter="all">All <span><?= count($hData['timeline']) ?></span></button>
+                <button type="button" class="pmh-fpill" data-pmh-filter="vital">BP Rounds</button>
                 <button type="button" class="pmh-fpill" data-pmh-filter="visit">Visits</button>
                 <button type="button" class="pmh-fpill" data-pmh-filter="lab">Labs</button>
                 <button type="button" class="pmh-fpill" data-pmh-filter="ape">APE</button>
