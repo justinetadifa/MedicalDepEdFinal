@@ -134,7 +134,7 @@ if ($shell) {
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-    <meta name="theme-color" content="<?= ($shell && $workspaceMode === 'employee' && $page === 'health') ? '#f3f5f8' : '#e6e3db' ?>">
+    <meta name="theme-color" content="<?= !$shell ? '#1238a8' : (($workspaceMode === 'employee' && $page === 'health') ? '#f3f5f8' : '#e6e3db') ?>">
     <title><?= h($title) ?> · Employee Health</title>
     <!-- Browser tab favicon (zoomed & sharpened from browserLogo.png); UI/print headers use assets/medical-logo.png -->
     <link rel="icon" type="image/png" sizes="256x256" href="<?= h(asset_url('assets/browser-icon.png')) ?>">

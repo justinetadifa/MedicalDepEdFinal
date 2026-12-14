@@ -2002,19 +2002,32 @@ if (otpForm) {
         if (code.length < digits.length) {
             event.preventDefault();
             showOtpError("Enter all 6 digits from your verification code.");
+            const otpGrid = otpForm.querySelector(".otp-grid");
+            if (otpGrid) {
+                otpGrid.classList.remove("is-shaking");
+                void otpGrid.offsetWidth;
+                otpGrid.classList.add("is-shaking");
+            }
             const firstEmpty = digits.find(input => input.value === "") || digits[0];
             firstEmpty?.focus();
             return;
         }
         otpForm.dataset.submitting = "1";
-        const submitBtn = otpForm.querySelector('button[type="submit"]:not([form])');
+        const submitBtn = event.submitter || otpForm.querySelector('button[type="submit"]:not([form])');
         if (submitBtn) {
-            submitBtn.disabled = true;
+            const labelEl = submitBtn.querySelector("[data-btn-label]");
+            const loadingText = submitBtn.getAttribute("data-loading-label");
+            if (labelEl && loadingText) {
+                if (!labelEl.dataset.origLabel) labelEl.dataset.origLabel = labelEl.textContent || "";
+                labelEl.textContent = loadingText;
+            }
+            submitBtn.classList.add("is-submitting");
         }
     });
 }
 
-// Guard Sign-In form against mobile double-tap while preserving clicked signin_mode value.
+// Guard Sign-In form against mobile double-tap while preserving clicked signin_mode value,
+// and display crisp inline spinner feedback on the active submit button.
 const signinForm = document.querySelector(".signin-mascot-form");
 if (signinForm) {
     signinForm.addEventListener("submit", event => {
@@ -2022,7 +2035,64 @@ if (signinForm) {
             event.preventDefault();
             return;
         }
+        const emailField = signinForm.querySelector("#signin-email-input");
+        if (emailField && emailField.value.trim() === "") {
+            event.preventDefault();
+            const box = emailField.closest(".ios-input-box");
+            if (box) {
+                box.classList.remove("is-shaking");
+                void box.offsetWidth;
+                box.classList.add("is-shaking");
+                window.setTimeout(() => box.classList.remove("is-shaking"), 420);
+            }
+            emailField.focus();
+            return;
+        }
         signinForm.dataset.submitting = "1";
+        const submitBtn = event.submitter || signinForm.querySelector('button[type="submit"][value="password"]');
+        if (submitBtn) {
+            const labelEl = submitBtn.querySelector("[data-btn-label]");
+            const loadingText = submitBtn.getAttribute("data-loading-label");
+            if (labelEl && loadingText) {
+                if (!labelEl.dataset.origLabel) labelEl.dataset.origLabel = labelEl.textContent || "";
+                labelEl.textContent = loadingText;
+            }
+            submitBtn.classList.add("is-submitting");
+        }
+    });
+
+    // Reset loading states cleanly if the user navigates back via browser bfcache.
+    window.addEventListener("pageshow", () => {
+        delete signinForm.dataset.submitting;
+        signinForm.querySelectorAll(".is-submitting").forEach(btn => {
+            btn.classList.remove("is-submitting");
+            const labelEl = btn.querySelector("[data-btn-label]");
+            if (labelEl && labelEl.dataset.origLabel) {
+                labelEl.textContent = labelEl.dataset.origLabel;
+            }
+        });
+    });
+}
+
+// Smooth fallback page transition on auth links when Cross-Document View Transitions aren't supported.
+const authStageEl = document.querySelector("body.auth-page .hero-stage");
+if (authStageEl) {
+    const supportsNativeVt = typeof CSS !== "undefined" && typeof CSS.supports === "function" && CSS.supports("view-transition-name: auth-sheet");
+    const reducedMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (!supportsNativeVt && !reducedMotion) {
+        authStageEl.querySelectorAll("a.is-hero-cta, a.ios-back-btn").forEach(link => {
+            link.addEventListener("click", event => {
+                if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+                const href = link.getAttribute("href");
+                if (!href) return;
+                event.preventDefault();
+                authStageEl.classList.add(link.classList.contains("ios-back-btn") ? "is-nav-out-back" : "is-nav-out-forward");
+                window.setTimeout(() => { window.location.href = href; }, 135);
+            });
+        });
+    }
+    window.addEventListener("pageshow", () => {
+        authStageEl.classList.remove("is-nav-out-forward", "is-nav-out-back");
     });
 }
 
@@ -2153,8 +2223,8 @@ if (passwordForm) {
 }
 
 // --- 8. Interactive dual-arm mascot controller ([data-mascot-rig]) ---
-// Triggers cheerful greeting waves on click/tap, strong-password completion, and subtle
-// reactive perk-ups while the user types in the email, OTP, or password inputs.
+// Triggers cheerful greeting waves on page load, click/tap, strong-password completion,
+// polite tilt during password entry, and subtle perk-ups while typing email or OTP codes.
 const mascotRigs = Array.from(document.querySelectorAll("[data-mascot-rig]"));
 if (mascotRigs.length) {
     let waveTimer = 0;
@@ -2175,7 +2245,7 @@ if (mascotRigs.length) {
 
     function triggerMascotReact() {
         const now = Date.now();
-        if (now - lastReactAt < 1400) return;
+        if (now - lastReactAt < 1100) return;
         lastReactAt = now;
         mascotRigs.forEach(rig => {
             if (rig.classList.contains("is-waving")) return;
@@ -2186,19 +2256,84 @@ if (mascotRigs.length) {
         window.clearTimeout(reactTimer);
         reactTimer = window.setTimeout(() => {
             mascotRigs.forEach(rig => rig.classList.remove("is-reacting"));
-        }, 600);
+        }, 620);
     }
 
+    const mascotBubble = document.querySelector("[data-mascot-bubble]");
+    const bubbleLines = mascotBubble
+        ? [mascotBubble.textContent?.trim() || "Hello!", "Hi there!", "Stay healthy!", "Ready to sign in!"]
+        : [];
+    let bubbleIdx = 0;
+
     mascotRigs.forEach(rig => {
-        rig.addEventListener("click", triggerMascotWave);
+        rig.addEventListener("click", () => {
+            triggerMascotWave();
+            if (mascotBubble && bubbleLines.length > 1) {
+                bubbleIdx = (bubbleIdx + 1) % bubbleLines.length;
+                mascotBubble.textContent = bubbleLines[bubbleIdx];
+                mascotBubble.classList.remove("is-pop");
+                void mascotBubble.offsetWidth;
+                mascotBubble.classList.add("is-pop");
+            }
+        });
     });
 
     window.addEventListener("mascot:wave", triggerMascotWave);
 
-    // Subtle encouraging wave when typing into onboarding form inputs.
-    document.querySelectorAll("#deped-email-local, [data-otp-digit], #reg-password, #reg-confirm-password").forEach(input => {
+    // Friendly greeting hop & wave right after the screen opens so motion is immediately noticeable.
+    window.setTimeout(triggerMascotWave, 140);
+
+    // Encouraging perk-up when focusing or typing into email, OTP, or onboarding inputs.
+    document.querySelectorAll("#signin-email-input, #deped-email-local, [data-otp-digit], #reg-password, #reg-confirm-password").forEach(input => {
         input.addEventListener("input", triggerMascotReact);
     });
+
+    // Polite attentive tilt, auto-reveal Clear button, and Caps Lock hint on sign-in password.
+    const signinPw = document.getElementById("signin-password");
+    if (signinPw) {
+        const pwField = signinPw.closest(".ios-field");
+        const pwClearBtn = pwField ? pwField.querySelector("[data-pw-clear]") : null;
+        const capsHint = pwField ? pwField.querySelector("[data-caps-hint]") : null;
+
+        const syncPwClear = () => {
+            if (!pwField) return;
+            const hasVal = signinPw.value.length > 0;
+            pwField.classList.toggle("has-pw-value", hasVal);
+            if (pwClearBtn) pwClearBtn.tabIndex = hasVal ? 0 : -1;
+        };
+
+        const syncCapsLock = event => {
+            if (!capsHint || typeof event.getModifierState !== "function") return;
+            capsHint.hidden = !event.getModifierState("CapsLock");
+        };
+
+        signinPw.addEventListener("focus", () => {
+            mascotRigs.forEach(rig => rig.classList.add("is-pw-focus"));
+            syncPwClear();
+        });
+        signinPw.addEventListener("blur", () => {
+            mascotRigs.forEach(rig => rig.classList.remove("is-pw-focus"));
+            if (capsHint) capsHint.hidden = true;
+            syncPwClear();
+        });
+        signinPw.addEventListener("input", () => {
+            syncPwClear();
+            triggerMascotReact();
+        });
+        signinPw.addEventListener("change", syncPwClear);
+        signinPw.addEventListener("keydown", syncCapsLock);
+        signinPw.addEventListener("keyup", syncCapsLock);
+        signinPw.addEventListener("animationstart", event => {
+            if (event.animationName === "iosAutofillDetect") syncPwClear();
+        });
+        syncPwClear();
+        window.setTimeout(syncPwClear, 260);
+    }
+
+    // Celebrate briefly when submitting the sign-in form.
+    if (signinForm) {
+        signinForm.addEventListener("submit", triggerMascotWave);
+    }
 }
 
 // --- 9. Interactive pill-tab chart switcher ([data-chart-tabs]) ---
@@ -2263,7 +2398,19 @@ if (checkinForm && redFlagBanner) {
     redFlagBoxes.forEach(box => box.addEventListener("change", syncRedFlagBanner));
 }
 
-// --- 11. Shared Password Visibility Toggle (Sign In modal & Create Account Step 4) ---
+// --- 11. Shared Password Visibility Toggle & Clear Button (Sign In & Create Account) ---
+document.querySelectorAll("[data-pw-clear]").forEach(btn => {
+    if (btn.closest("[data-password-form]")) return;
+    btn.addEventListener("click", () => {
+        const targetId = btn.getAttribute("data-pw-clear");
+        const input = targetId ? document.getElementById(targetId) : null;
+        if (!input) return;
+        input.value = "";
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        input.focus();
+    });
+});
+
 document.querySelectorAll("[data-pw-toggle]").forEach(btn => {
     btn.addEventListener("click", () => {
         const targetId = btn.getAttribute("data-pw-toggle");
@@ -2277,7 +2424,11 @@ document.querySelectorAll("[data-pw-toggle]").forEach(btn => {
         const hideIcon = btn.querySelector(".pw-eye-hide");
         if (showIcon) showIcon.hidden = reveal;
         if (hideIcon) hideIcon.hidden = !reveal;
+        btn.classList.remove("is-toggled");
+        void btn.offsetWidth;
+        btn.classList.add("is-toggled");
         input.focus();
+        window.dispatchEvent(new CustomEvent("mascot:wave"));
     });
 });
 
@@ -2461,11 +2612,21 @@ document.querySelectorAll("[data-force-uppercase]").forEach(input => {
 
 // --- 19. Auto-Strip Redundant @deped.gov.ph Suffix on Split Email Input ([data-email-local-input]) ---
 // If a user types or pastes "justinetadifa@deped.gov.ph" beside the "@deped.gov.ph" badge,
-// strip the redundant domain suffix immediately so it never doubles.
+// strip the redundant domain suffix immediately so it never doubles. When an alternate full email
+// (such as a local demo test address) is entered or autofilled, smoothly collapse the suffix badge.
 document.querySelectorAll("[data-email-local-input]").forEach(input => {
     const domain = (input.getAttribute("data-email-domain") || "deped.gov.ph").trim();
     const escaped = domain.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const suffixRe = new RegExp("(?:\\s*@" + escaped + ")+$", "i");
+    const box = input.closest(".ios-input-box");
+
+    const syncDomainBadge = () => {
+        if (!box) return;
+        const val = input.value.trim();
+        const atIdx = val.indexOf("@");
+        const hasOtherDomain = atIdx > 0 && atIdx < val.length - 1;
+        box.classList.toggle("has-full-email", hasOtherDomain);
+    };
 
     const stripSuffix = (trimTrailingAt = false) => {
         const before = input.value;
@@ -2476,15 +2637,22 @@ document.querySelectorAll("[data-email-local-input]").forEach(input => {
         if (next !== before) {
             input.value = next;
         }
+        syncDomainBadge();
     };
 
     input.addEventListener("input", () => stripSuffix(false));
     input.addEventListener("change", () => stripSuffix(true));
     input.addEventListener("blur", () => stripSuffix(true));
+    input.addEventListener("animationstart", event => {
+        if (event.animationName === "iosAutofillDetect") {
+            stripSuffix(false);
+        }
+    });
     if (input.form) {
         input.form.addEventListener("submit", () => stripSuffix(true));
     }
-    if (input.value) stripSuffix(true);
+    stripSuffix(true);
+    window.setTimeout(syncDomainBadge, 260);
 });
 
 // --- 20. Account Created Success Celebration -> Cinematic Welcome Rack-Focus Reveal ---

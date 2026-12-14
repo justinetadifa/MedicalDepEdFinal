@@ -6,10 +6,53 @@
  * capsule bar charts, BP trend charts, APE checklists, and clinic calendar.
  * ========================================================================== */
 
-/* ---------- Root Dashboard Stack ---------- */
+/* ---------- Root Dashboard Stack + Staggered Blur-to-Focus Homepage Load ---------- */
 .hrd-dashboard {
   display: grid;
   gap: 20px;
+}
+
+.hrd-header {
+  animation: homeCinemaIn 0.48s cubic-bezier(0.16, 1, 0.3, 1) 0ms backwards;
+}
+
+.hrd-dashboard .hrd-card {
+  animation: homeCinemaIn 0.56s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+.hrd-dashboard > :nth-child(2) .hrd-card:nth-child(1) { animation-delay: 65ms; }
+.hrd-dashboard > :nth-child(2) .hrd-card:nth-child(2) { animation-delay: 125ms; }
+.hrd-dashboard > :nth-child(2) .hrd-card:nth-child(3) { animation-delay: 185ms; }
+.hrd-dashboard > :nth-child(3) .hrd-card:nth-child(1) { animation-delay: 235ms; }
+.hrd-dashboard > :nth-child(3) .hrd-card:nth-child(2) { animation-delay: 295ms; }
+.hrd-dashboard .hrd-table-wrap { animation-delay: 340ms; }
+
+.hrd-cap-bar {
+  transform-box: fill-box;
+  transform-origin: bottom center;
+  animation: hrdCapGrow 0.62s cubic-bezier(0.22, 1, 0.36, 1) 240ms backwards;
+}
+
+@keyframes hrdCapGrow {
+  from {
+    opacity: 0.35;
+    transform: scaleY(0.15);
+  }
+  to {
+    opacity: 1;
+    transform: scaleY(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hrd-header,
+  .hrd-dashboard .hrd-card {
+    animation-name: homeGentleFocus !important;
+    animation-duration: 0.44s !important;
+  }
+  .hrd-cap-bar {
+    animation: none !important;
+  }
 }
 
 /* ---------- Editorial Split Dashboard Header ---------- */

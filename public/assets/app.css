@@ -40,6 +40,192 @@
   font: 15px/1.5 "DM Sans", "Segoe UI", Arial, sans-serif;
 }
 
+/* Native Cross-Document View Transitions for 60fps Portal Navigation (Chrome/Edge/Safari 18.2+) */
+@view-transition {
+  navigation: auto;
+}
+
+::view-transition-old(root) {
+  animation: portalVtOut 0.16s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+::view-transition-new(root) {
+  animation: portalVtIn 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes portalVtOut {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+@keyframes portalVtIn {
+  from { opacity: 0; filter: blur(6px); transform: translateY(6px); }
+  to { opacity: 1; filter: blur(0); transform: translateY(0); }
+}
+
+/* Silky Blur-to-Focus + Staggered Spring Entrance as the Homepage & Workspace Load */
+@keyframes homeCinemaIn {
+  0% {
+    opacity: 0;
+    filter: blur(10px);
+    transform: translateY(14px) scale(0.985);
+  }
+  68% {
+    opacity: 1;
+    filter: blur(0.6px);
+  }
+  100% {
+    opacity: 1;
+    filter: blur(0px);
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes homeGentleFocus {
+  from {
+    opacity: 0;
+    filter: blur(7px);
+  }
+  to {
+    opacity: 1;
+    filter: blur(0px);
+  }
+}
+
+@keyframes homeSegFill {
+  from {
+    transform: scaleX(0);
+    opacity: 0.4;
+  }
+  to {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+}
+
+/* Employee Mobile Homepage Staggered Blur-to-Focus Reveal */
+.emob-nav {
+  animation: homeCinemaIn 0.46s cubic-bezier(0.16, 1, 0.3, 1) 0ms backwards;
+}
+
+.emob-meta-bar {
+  animation: homeCinemaIn 0.48s cubic-bezier(0.16, 1, 0.3, 1) 55ms backwards;
+}
+
+.emob-pw-pill {
+  animation: homeCinemaIn 0.48s cubic-bezier(0.16, 1, 0.3, 1) 85ms backwards;
+}
+
+.emob-monolith {
+  animation: homeCinemaIn 0.58s cubic-bezier(0.16, 1, 0.3, 1) 115ms backwards;
+}
+
+.emob-mono-seg.is-filled {
+  transform-origin: left center;
+  animation: homeSegFill 0.55s cubic-bezier(0.22, 1, 0.36, 1) 280ms backwards;
+}
+
+.emob-qcard:nth-child(1) {
+  animation: homeCinemaIn 0.52s cubic-bezier(0.16, 1, 0.3, 1) 190ms backwards;
+}
+
+.emob-qcard:nth-child(2) {
+  animation: homeCinemaIn 0.52s cubic-bezier(0.16, 1, 0.3, 1) 245ms backwards;
+}
+
+.emob-cat-rail {
+  animation: homeCinemaIn 0.52s cubic-bezier(0.16, 1, 0.3, 1) 295ms backwards;
+}
+
+.emob-sheet {
+  animation: homeCinemaIn 0.56s cubic-bezier(0.16, 1, 0.3, 1) 330ms backwards;
+}
+
+/* Employee Desktop Homepage Staggered Blur-to-Focus Reveal */
+.emp-home-head,
+.workspace .page-heading {
+  animation: homeCinemaIn 0.46s cubic-bezier(0.16, 1, 0.3, 1) 0ms backwards;
+}
+
+.emp-metric {
+  animation: homeCinemaIn 0.5s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+.emp-metric:nth-child(1) { animation-delay: 55ms; }
+.emp-metric:nth-child(2) { animation-delay: 105ms; }
+.emp-metric:nth-child(3) { animation-delay: 155ms; }
+.emp-metric:nth-child(4) { animation-delay: 205ms; }
+
+.emp-next-step {
+  animation: homeCinemaIn 0.56s cubic-bezier(0.16, 1, 0.3, 1) 245ms backwards;
+}
+
+/* Tactile Press & Hover Micro-Feedback on Homepage Cards */
+.emob-qcard,
+.emob-cat-chip,
+.emob-mono-cta,
+.emp-metric,
+.emp-next-cta {
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.18s ease, border-color 0.16s ease, background-color 0.16s ease;
+}
+
+.emob-qcard:active,
+.emob-cat-chip:active,
+.emob-mono-cta:active,
+.emp-metric:active {
+  transform: scale(0.975);
+}
+
+.topbar {
+  view-transition-name: portal-topbar;
+}
+
+.mobile-dock {
+  view-transition-name: portal-dock;
+}
+
+.mdock-item,
+.topbar-pill,
+.button {
+  transition: transform 0.12s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.mdock-item:active {
+  transform: scale(0.92);
+}
+
+.topbar-pill:active,
+.button:active {
+  transform: scale(0.975);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* Keep gentle zero-shift cross-blur and staggered homepage focus reveal alive without dizzying slides */
+  ::view-transition-old(root) {
+    animation: portalVtOut 0.18s ease both;
+  }
+  ::view-transition-new(root) {
+    animation: homeGentleFocus 0.28s ease both;
+  }
+  .emob-nav,
+  .emob-meta-bar,
+  .emob-pw-pill,
+  .emob-monolith,
+  .emob-qcard,
+  .emob-cat-rail,
+  .emob-sheet,
+  .emp-home-head,
+  .workspace .page-heading,
+  .emp-metric,
+  .emp-next-step {
+    animation-name: homeGentleFocus !important;
+    animation-duration: 0.52s !important;
+  }
+  .emob-mono-seg.is-filled {
+    animation-duration: 0.45s !important;
+  }
+}
+
 *, *::before, *::after { box-sizing: border-box; }
 body { margin: 0; min-height: 100vh; }
 button, input, select, textarea { font: inherit; }
@@ -15343,14 +15529,11 @@ body.mscan-open {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  /* Keep ambient blurs static for reduced-motion while keeping the waving OCR scanning mascot alive. */
   .mscan-halo,
   .mscan-spark,
   .mscan-doc-beam,
-  .mscan-live-dot,
-  .mscan-card.is-scanning .mscan-mascot,
-  .mscan-card.is-scanning .mscan-mascot .mascot-arm,
-  .mscan-card.is-scanning .mscan-mascot .mascot-arm-left,
-  .mscan-ground-shadow {
+  .mscan-live-dot {
     animation: none !important;
   }
 }

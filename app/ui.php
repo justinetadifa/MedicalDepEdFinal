@@ -72,6 +72,7 @@ function ui_icon(string $name, string $class = 'icon'): void
         'upload' => '<path d="M12 16V4m0 0-4 4m4-4 4 4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>',
         'notes' => '<path d="M6 4h12a1 1 0 0 1 1 1v14l-4-2.5L11 19l-5-2.5V5a1 1 0 0 1 1-1Z"/><path d="M9 9h6m-6 3.5h4.5"/>',
         'chevron-down' => '<path d="m6 9 6 6 6-6"/>',
+        'mail' => '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',
     };
     ?><svg class="<?= h($class) ?>" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor"
         stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><?= $shape ?></svg><?php
