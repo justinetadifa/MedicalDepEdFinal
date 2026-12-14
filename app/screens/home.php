@@ -1673,12 +1673,52 @@ if (!function_exists('hrd_render_lollipop')) {
                     <?php endif; ?>
                 </section>
 
-                <!-- Compact Reading Changes (only when multiple dated readings exist) -->
-                <?php if ($changeRows): ?>
+                <!-- Longitudinal Biomarker Sparklines (when multi-date approved labs exist) -->
+                <?php $homeBioSeries = array_slice($bioTrends['series'] ?? [], 0, 4); ?>
+                <?php if ($homeBioSeries): ?>
+                    <section class="card emp-card emp-bio-card" aria-label="Longitudinal laboratory trends">
+                        <div class="emp-card-head">
+                            <div>
+                                <h2>Lab biomarker trends</h2>
+                                <small class="emp-card-sub">Clinic-approved readings across APE dates</small>
+                            </div>
+                            <a class="text-link" href="<?= h(url('diagnostics', ['cat' => 'laboratory', 'view' => 'trends'])) ?>">Explore trends →</a>
+                        </div>
+                        <ul class="emp-list emp-bio-list">
+                            <?php foreach ($homeBioSeries as $hIdx => $hs):
+                                $hLatest = $hs['latest'];
+                                $hDirArrow = $hs['direction'] === 'up' ? '↑' : ($hs['direction'] === 'down' ? '↓' : '→');
+                                $hPct = $hs['pct_change'] !== null
+                                    ? (' · ' . ($hs['pct_change'] > 0 ? '+' : '') . format_trend_number((float)$hs['pct_change']) . '%')
+                                    : '';
+                                $hFocusHref = url('diagnostics', ['cat' => 'laboratory', 'view' => 'trends', 'focus' => $hs['test_key']]);
+                            ?>
+                                <li class="emp-bio-item">
+                                    <a class="emp-bio-link" href="<?= h($hFocusHref) ?>">
+                                        <span class="emp-bio-copy">
+                                            <strong><?= h($hs['name']) ?></strong>
+                                            <small class="numeric"><?= h($hDirArrow . ' ' . $hs['delta_display'] . $hPct) ?></small>
+                                        </span>
+                                        <span class="emp-bio-spark" aria-hidden="true">
+                                            <?php swiss_lab_sparkline_mini($hs, 'empHomeBio_' . $hIdx . '_' . $hs['series_id'], true); ?>
+                                        </span>
+                                        <span class="emp-bio-right">
+                                            <span class="emp-bio-val numeric">
+                                                <strong><?= h($hLatest['val_display']) ?></strong>
+                                                <?php if ($hs['unit'] !== ''): ?><small><?= h($hs['unit']) ?></small><?php endif; ?>
+                                            </span>
+                                            <span class="emp-chev" aria-hidden="true">›</span>
+                                        </span>
+                                    </a>
+                                </li>
+                            <?php endforeach; ?>
+                        </ul>
+                    </section>
+                <?php elseif ($changeRows): ?>
                     <section class="card emp-card" aria-label="Recent reading changes">
                         <div class="emp-card-head">
                             <h2>Recent changes</h2>
-                            <a class="text-link" href="<?= h(url('diagnostics', ['cat' => 'laboratory', 'view' => 'results'])) ?>">Compare all</a>
+                            <a class="text-link" href="<?= h(url('diagnostics', ['cat' => 'laboratory', 'view' => 'trends'])) ?>">Compare all</a>
                         </div>
                         <ul class="emp-list">
                             <?php foreach ($changeRows as $cr):

@@ -2528,20 +2528,45 @@ document.querySelectorAll(".reports-office-select").forEach(sel => {
     });
 });
 
-// --- 16. Profile Picture Instant Client Preview ([data-avatar-scope]) ---
+// --- 16. Profile Picture Instant Client Preview & Inline Confirm Bar ([data-avatar-scope]) ---
 document.querySelectorAll("[data-avatar-scope]").forEach(scope => {
     const input = scope.querySelector("[data-avatar-input]");
     const nameEl = scope.querySelector("[data-avatar-filename]");
-    const card = scope.closest(".sec-profile-card");
-    const previewBox = card ? card.querySelector("[data-avatar-preview-box]") : null;
-    const previewImg = card ? card.querySelector("[data-avatar-preview-img]") : null;
-    const fallback = card ? card.querySelector("[data-avatar-fallback]") : null;
+    const previewBox = scope.querySelector("[data-avatar-preview-box]");
+    const previewImg = scope.querySelector("[data-avatar-preview-img]");
+    const fallback = scope.querySelector("[data-avatar-fallback]");
+    const idleBar = scope.querySelector("[data-avatar-idle-bar]");
+    const confirmBar = scope.querySelector("[data-avatar-confirm-bar]");
+    const cancelBtn = scope.querySelector("[data-avatar-cancel]");
     if (!input) return;
 
+    const initialSrc = previewImg ? (previewImg.getAttribute("src") || "") : "";
+    const initiallyHidden = previewImg ? previewImg.hidden : true;
+    const initiallyHasPhoto = previewBox ? previewBox.classList.contains("has-photo") : false;
     let blobUrl = "";
+
+    const resetPreview = () => {
+        input.value = "";
+        if (blobUrl) {
+            URL.revokeObjectURL(blobUrl);
+            blobUrl = "";
+        }
+        if (previewImg) {
+            previewImg.src = initialSrc;
+            previewImg.hidden = initiallyHidden;
+        }
+        if (fallback) fallback.hidden = !initiallyHidden;
+        if (previewBox) previewBox.classList.toggle("has-photo", initiallyHasPhoto);
+        if (idleBar) idleBar.hidden = false;
+        if (confirmBar) confirmBar.hidden = true;
+    };
+
     input.addEventListener("change", () => {
         const file = input.files && input.files[0];
-        if (!file) return;
+        if (!file) {
+            resetPreview();
+            return;
+        }
         if (nameEl) {
             nameEl.textContent = file.name;
         }
@@ -2553,7 +2578,73 @@ document.querySelectorAll("[data-avatar-scope]").forEach(scope => {
             if (fallback) fallback.hidden = true;
             if (previewBox) previewBox.classList.add("has-photo");
         }
+        if (idleBar) idleBar.hidden = true;
+        if (confirmBar) confirmBar.hidden = false;
     });
+
+    if (cancelBtn) {
+        cancelBtn.addEventListener("click", resetPreview);
+    }
+});
+
+// --- 16B. Account & Security Live Password Strength, Rules & Match Indicator ([data-sec-pw-form]) ---
+document.querySelectorAll("[data-sec-pw-form]").forEach(form => {
+    const newInput = form.querySelector("[data-sec-new-pw]");
+    const confirmInput = form.querySelector("[data-sec-confirm-pw]");
+    const meter = form.querySelector("[data-sec-strength]");
+    const strengthLabel = form.querySelector("[data-sec-strength-label]");
+    const matchHint = form.querySelector("[data-sec-match-hint]");
+    const ruleLen = form.querySelector('[data-sec-rule="len"]');
+    const ruleUpper = form.querySelector('[data-sec-rule="upper"]');
+    const ruleNum = form.querySelector('[data-sec-rule="num"]');
+    if (!newInput) return;
+
+    const labels = ["", "Weak", "Fair", "Good", "Strong"];
+
+    const updateStrength = () => {
+        const val = newInput.value || "";
+        const hasLen = val.length >= 8;
+        const hasUpper = /[A-Z]/.test(val);
+        const hasNum = /[0-9]/.test(val);
+        const hasBonus = val.length >= 12 || /[^A-Za-z0-9]/.test(val);
+
+        if (ruleLen) ruleLen.classList.toggle("is-met", hasLen);
+        if (ruleUpper) ruleUpper.classList.toggle("is-met", hasUpper);
+        if (ruleNum) ruleNum.classList.toggle("is-met", hasNum);
+
+        let score = 0;
+        if (val.length > 0) {
+            const met = (hasLen ? 1 : 0) + (hasUpper ? 1 : 0) + (hasNum ? 1 : 0);
+            score = met === 3 ? (hasBonus ? 4 : 3) : Math.max(1, met);
+        }
+        if (meter) meter.setAttribute("data-sec-strength", String(score));
+        if (strengthLabel) {
+            strengthLabel.textContent = labels[score] || "";
+            strengthLabel.className = "sec-strength-label" + (score > 0 ? (" is-s" + score) : "");
+        }
+        updateMatch();
+    };
+
+    const updateMatch = () => {
+        if (!confirmInput || !matchHint) return;
+        const v1 = newInput.value || "";
+        const v2 = confirmInput.value || "";
+        if (!v2) {
+            matchHint.hidden = true;
+            matchHint.textContent = "";
+            matchHint.className = "sec-match-hint";
+            return;
+        }
+        const same = v1 === v2;
+        matchHint.hidden = false;
+        matchHint.textContent = same ? "Passwords match" : "Passwords do not match";
+        matchHint.className = "sec-match-hint " + (same ? "is-match" : "is-mismatch");
+    };
+
+    newInput.addEventListener("input", updateStrength);
+    if (confirmInput) {
+        confirmInput.addEventListener("input", updateMatch);
+    }
 });
 
 // --- 17. Past Medical History Timeline Filter & Print Trigger ([data-pmh-timeline-scope]) ---
@@ -5298,4 +5389,239 @@ if (mobileSheets.length && mobileSheetTriggers.length) {
             }
         });
     }
+
+    // 20D. Interactive Longitudinal Biomarker Trend Suite ([data-lbt-suite])
+    // Powers Spotlight chart switching, full per-point hover/tap/keyboard inspection, Prev/Next stepping,
+    // dynamic consultation & scan links, and unified trend + baseline filtering (100% CSP-safe).
+    document.querySelectorAll("[data-lbt-suite]").forEach(suite => {
+        const panels = Array.from(suite.querySelectorAll("[data-lbt-panel]"));
+        const cards = Array.from(suite.querySelectorAll("[data-lbt-card]"));
+        const baseCards = Array.from(suite.querySelectorAll("[data-lbt-base-card]"));
+        const baseSection = suite.querySelector("[data-lbt-baselines-sec]");
+        const gridEmptyNote = suite.querySelector("[data-lbt-grid-empty]");
+        const filterBtns = Array.from(suite.querySelectorAll("[data-lbt-filter]"));
+        const spotlight = suite.querySelector("[data-lbt-spotlight]");
+
+        function syncInspectorFromNode(panelEl, nodeEl) {
+            if (!panelEl || !nodeEl) return;
+            const inspector = panelEl.querySelector("[data-lbt-inspector]");
+            if (!inspector) return;
+            const nodes = Array.from(panelEl.querySelectorAll("[data-lbt-point]"));
+            const idx = nodes.indexOf(nodeEl);
+            nodes.forEach(n => {
+                const active = n === nodeEl;
+                n.classList.toggle("is-selected", active);
+                n.setAttribute("aria-pressed", active ? "true" : "false");
+            });
+
+            const setText = (sel, val) => {
+                const el = inspector.querySelector(sel);
+                if (el) el.textContent = val;
+            };
+            setText("[data-insp-val]", nodeEl.getAttribute("data-val") || "");
+            setText("[data-insp-date]", nodeEl.getAttribute("data-date") || "");
+            setText("[data-insp-delta]", nodeEl.getAttribute("data-delta") || "");
+            setText("[data-insp-lab]", nodeEl.getAttribute("data-lab") || "");
+            setText("[data-insp-ref]", nodeEl.getAttribute("data-ref") || "");
+            setText("[data-insp-report-no]", nodeEl.getAttribute("data-report-no") || "");
+
+            // Live clinical status pill
+            const statusEl = inspector.querySelector("[data-insp-status]");
+            if (statusEl) {
+                statusEl.textContent = nodeEl.getAttribute("data-status") || "";
+                statusEl.className = "lbt-insp-status " + (nodeEl.getAttribute("data-status-cls") || "is-review");
+            }
+
+            // Optional printed lab remark
+            const remarkEl = inspector.querySelector("[data-insp-remark]");
+            if (remarkEl) {
+                const rm = (nodeEl.getAttribute("data-remark") || "").trim();
+                remarkEl.hidden = rm === "";
+                remarkEl.textContent = rm !== "" ? (" · Note: " + rm) : "";
+            }
+
+            // Stepper counter & disabled boundaries
+            const posEl = inspector.querySelector("[data-insp-pos]");
+            if (posEl && idx >= 0) {
+                posEl.textContent = (idx + 1) + " / " + nodes.length;
+            }
+            const prevBtn = inspector.querySelector('[data-lbt-step="-1"]');
+            const nextBtn = inspector.querySelector('[data-lbt-step="1"]');
+            if (prevBtn) prevBtn.disabled = idx <= 0;
+            if (nextBtn) nextBtn.disabled = idx < 0 || idx >= nodes.length - 1;
+
+            // Source report link
+            const repLink = inspector.querySelector("[data-insp-report-link]");
+            const repHref = nodeEl.getAttribute("data-report-href");
+            if (repLink && repHref) {
+                repLink.setAttribute("href", repHref);
+            }
+
+            // Dynamic per-point Consultation CTA (Employee view)
+            const consultLink = inspector.querySelector("[data-insp-consult-link]");
+            if (consultLink) {
+                const cHref = nodeEl.getAttribute("data-consult-href") || "";
+                const cLbl = nodeEl.getAttribute("data-consult-label") || "Discuss with clinic";
+                const cFlagged = nodeEl.getAttribute("data-consult-flagged") === "1";
+                if (cHref) {
+                    consultLink.setAttribute("href", cHref);
+                    consultLink.hidden = false;
+                    consultLink.classList.toggle("primary", cFlagged);
+                    consultLink.classList.toggle("secondary", !cFlagged);
+                    const lblSpan = consultLink.querySelector("[data-insp-consult-label]");
+                    if (lblSpan) lblSpan.textContent = cLbl;
+                } else {
+                    consultLink.hidden = true;
+                }
+            }
+
+            // Dynamic per-point Original Scan lightbox link (Clinic view)
+            const scanLink = inspector.querySelector("[data-insp-scan-link]");
+            if (scanLink) {
+                const sHref = nodeEl.getAttribute("data-scan-href") || "";
+                if (sHref) {
+                    scanLink.hidden = false;
+                    scanLink.setAttribute("href", sHref);
+                    scanLink.setAttribute("data-scan-viewer", sHref);
+                    scanLink.setAttribute("data-scan-mime", nodeEl.getAttribute("data-scan-mime") || "image/jpeg");
+                    scanLink.setAttribute("data-scan-title", nodeEl.getAttribute("data-scan-title") || "Laboratory report");
+                    scanLink.setAttribute("data-scan-sub", nodeEl.getAttribute("data-scan-sub") || "");
+                } else {
+                    scanLink.hidden = true;
+                }
+            }
+        }
+
+        function selectSeries(seriesId, scrollToSpot = false) {
+            let matchedPanel = null;
+            panels.forEach(p => {
+                const match = p.getAttribute("data-lbt-panel") === seriesId;
+                p.hidden = !match;
+                p.classList.toggle("is-active", match);
+                if (match) matchedPanel = p;
+            });
+            cards.forEach(card => {
+                const match = card.getAttribute("data-lbt-target") === seriesId;
+                card.classList.toggle("is-selected", match);
+                const btn = card.querySelector("[data-lbt-select]");
+                if (btn) btn.setAttribute("aria-pressed", match ? "true" : "false");
+            });
+            if (matchedPanel) {
+                const nodes = Array.from(matchedPanel.querySelectorAll("[data-lbt-point]"));
+                if (nodes.length) {
+                    syncInspectorFromNode(matchedPanel, nodes[nodes.length - 1]);
+                }
+                if (scrollToSpot && spotlight && window.innerWidth <= 900) {
+                    spotlight.scrollIntoView({ behavior: "smooth", block: "nearest" });
+                }
+            }
+        }
+
+        // Bind hover, focus, tap, keyboard scrubbing (ArrowLeft/Right/Home/End), and Prev/Next steppers
+        panels.forEach(panelEl => {
+            const nodes = Array.from(panelEl.querySelectorAll("[data-lbt-point]"));
+            nodes.forEach((node, idx) => {
+                const inspect = () => syncInspectorFromNode(panelEl, node);
+                node.addEventListener("mouseenter", inspect);
+                node.addEventListener("focus", inspect);
+                node.addEventListener("click", inspect);
+                node.addEventListener("keydown", ev => {
+                    if (ev.key === "Enter" || ev.key === " ") {
+                        ev.preventDefault();
+                        inspect();
+                    } else if (ev.key === "ArrowLeft" && idx > 0) {
+                        ev.preventDefault();
+                        nodes[idx - 1].focus();
+                        syncInspectorFromNode(panelEl, nodes[idx - 1]);
+                    } else if (ev.key === "ArrowRight" && idx < nodes.length - 1) {
+                        ev.preventDefault();
+                        nodes[idx + 1].focus();
+                        syncInspectorFromNode(panelEl, nodes[idx + 1]);
+                    } else if (ev.key === "Home" && nodes.length) {
+                        ev.preventDefault();
+                        nodes[0].focus();
+                        syncInspectorFromNode(panelEl, nodes[0]);
+                    } else if (ev.key === "End" && nodes.length) {
+                        ev.preventDefault();
+                        nodes[nodes.length - 1].focus();
+                        syncInspectorFromNode(panelEl, nodes[nodes.length - 1]);
+                    }
+                });
+            });
+
+            panelEl.querySelectorAll("[data-lbt-step]").forEach(btn => {
+                btn.addEventListener("click", () => {
+                    if (!nodes.length) return;
+                    const delta = parseInt(btn.getAttribute("data-lbt-step") || "0", 10);
+                    const curIdx = Math.max(0, nodes.findIndex(n => n.classList.contains("is-selected")));
+                    const nextIdx = Math.min(nodes.length - 1, Math.max(0, curIdx + delta));
+                    syncInspectorFromNode(panelEl, nodes[nextIdx]);
+                });
+            });
+
+            // Initialize boundary disabled state on the initially active panel
+            if (!panelEl.hidden && nodes.length) {
+                syncInspectorFromNode(panelEl, nodes[nodes.length - 1]);
+            }
+        });
+
+        // Bind selectable sparkline cards to Spotlight stage
+        suite.querySelectorAll("[data-lbt-select]").forEach(btn => {
+            btn.addEventListener("click", () => {
+                const targetId = btn.getAttribute("data-lbt-select");
+                if (targetId) selectSeries(targetId, true);
+            });
+        });
+
+        // Bind instant zero-reload panel & flagged filter chips across BOTH sparkline cards & baselines
+        filterBtns.forEach(btn => {
+            btn.addEventListener("click", () => {
+                const mode = btn.getAttribute("data-lbt-filter") || "all";
+                filterBtns.forEach(b => {
+                    const active = b === btn;
+                    b.classList.toggle("is-active", active);
+                    b.setAttribute("aria-pressed", active ? "true" : "false");
+                });
+                const matchesMode = el => {
+                    if (mode === "flagged") {
+                        return el.getAttribute("data-lbt-flagged") === "1";
+                    }
+                    if (mode.startsWith("panel:")) {
+                        return el.getAttribute("data-lbt-panel-name") === mode.slice(6);
+                    }
+                    return true;
+                };
+
+                let firstVisibleId = null;
+                let currentStillVisible = false;
+                let visibleTrends = 0;
+                cards.forEach(card => {
+                    const show = matchesMode(card);
+                    card.hidden = !show;
+                    if (show) {
+                        visibleTrends++;
+                        const tid = card.getAttribute("data-lbt-target");
+                        if (!firstVisibleId) firstVisibleId = tid;
+                        if (card.classList.contains("is-selected")) currentStillVisible = true;
+                    }
+                });
+                if (gridEmptyNote) {
+                    gridEmptyNote.hidden = visibleTrends > 0;
+                }
+                if (!currentStillVisible && firstVisibleId) {
+                    selectSeries(firstVisibleId, false);
+                }
+
+                let visibleBases = 0;
+                baseCards.forEach(bCard => {
+                    const show = matchesMode(bCard);
+                    bCard.hidden = !show;
+                    if (show) visibleBases++;
+                });
+                if (baseSection) {
+                    baseSection.hidden = baseCards.length > 0 && visibleBases === 0;
+                }
+            });
+        });
+    });
 })();

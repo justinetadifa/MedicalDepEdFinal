@@ -606,15 +606,45 @@ function diagnostic_treatments(PDO $db, ?int $employeeId, string $search = '', s
 function lab_test_key(string $label): string
 {
     $label = strtolower(trim(preg_replace('/\s+/', ' ', $label) ?? ''));
-    $label = preg_replace('/\s*\((?:fbs|fbg|rbs|tc|tg|hgb|hct)\)$/', '', $label);
+    $label = preg_replace('/\s*\((?:fbs|fbg|rbs|tc|tg|hgb|hct|bua|bun|alt|ast|crea|plt|wbc|rbc)\)$/', '', $label) ?? $label;
     return match ($label) {
-        'fbs', 'fbg', 'fasting glucose', 'fasting blood sugar' => 'fasting blood glucose',
-        'tc' => 'total cholesterol',
-        'tg' => 'triglycerides',
-        'hgb' => 'hemoglobin',
-        'hct' => 'hematocrit',
+        'fbs', 'fbg', 'fasting glucose', 'fasting blood sugar', 'glucose (fasting)', 'glucose, fasting' => 'fasting blood glucose',
+        'rbs', 'random blood sugar', 'random glucose' => 'random blood glucose',
+        'hba1c', 'hb a1c', 'glycosylated hemoglobin', 'glycated hemoglobin' => 'hba1c',
+        'tc', 'cholesterol', 'cholesterol, total' => 'total cholesterol',
+        'tg', 'triglyceride' => 'triglycerides',
+        'hdl', 'hdl-c', 'hdl cholesterol', 'cholesterol, hdl' => 'hdl cholesterol',
+        'ldl', 'ldl-c', 'ldl cholesterol', 'cholesterol, ldl' => 'ldl cholesterol',
+        'vldl', 'vldl-c', 'vldl cholesterol' => 'vldl cholesterol',
+        'crea', 'creatinine', 'serum creatinine' => 'creatinine',
+        'bua', 'uric acid', 'blood uric acid', 'serum uric acid' => 'uric acid',
+        'bun', 'urea nitrogen', 'blood urea nitrogen' => 'blood urea nitrogen',
+        'sgpt', 'alt', 'sgpt/alt', 'alt/sgpt', 'sgpt (alt)', 'alt (sgpt)' => 'sgpt (alt)',
+        'sgot', 'ast', 'sgot/ast', 'ast/sgot', 'sgot (ast)', 'ast (sgot)' => 'sgot (ast)',
+        'hgb', 'hb', 'hemoglobin' => 'hemoglobin',
+        'hct', 'hematocrit' => 'hematocrit',
+        'wbc', 'wbc count', 'white blood cell', 'white blood cells' => 'wbc count',
+        'rbc', 'rbc count', 'red blood cell', 'red blood cells' => 'rbc count',
+        'plt', 'platelet', 'platelets', 'platelet count' => 'platelet count',
+        'tsh', 'thyroid stimulating hormone' => 'tsh',
         default => $label,
     };
+}
+
+/** Format a numeric trend value or delta cleanly without floating-point noise. */
+function format_trend_number(float $value, ?string $rawSample = null): string
+{
+    if (abs($value) < 0.00001) {
+        return '0';
+    }
+    $decimals = 0;
+    if ($rawSample !== null && preg_match('/\.(\d+)/', $rawSample, $m)) {
+        $decimals = min(2, strlen(rtrim($m[1], '0')));
+    }
+    $rounded = round($value, max($decimals, 2));
+    $formatted = number_format($rounded, 2, '.', '');
+    $trimmed = rtrim(rtrim($formatted, '0'), '.');
+    return $trimmed === '-0' ? '0' : $trimmed;
 }
 
 /** Return a float when a laboratory value is strictly numeric, or null for qualitative/censored text. */
@@ -651,6 +681,7 @@ function lab_trends(PDO $db, int $employee): array
         } elseif (!isset($trends[$key]) && $result['report_date'] < $latest[$key]['report_date']) {
             $trends[$key] = [
                 'name' => $latest[$key]['test_name'], 'unit' => $latest[$key]['unit'],
+                'test_key' => lab_test_key($latest[$key]['test_name']),
                 'current' => $latest[$key], 'prior' => $result,
                 'delta' => numeric_result($latest[$key]['result_value']) - $number,
             ];
@@ -662,4 +693,306 @@ function lab_trends(PDO $db, int $employee): array
     }
     unset($trend);
     return array_values(array_slice($trends, 0, 8));
+}
+
+/**
+ * Build clinically safe longitudinal biomarker trend series & baselines for one employee.
+ *
+ * Strict clinical invariants:
+ * - Only approved laboratory reports (review_status = 'reviewed', document_type = 'laboratory') are evaluated.
+ * - Never converts or mixes incompatible units; series are strictly keyed by (canonical test key, canonical unit key).
+ * - Never fabricates normal ranges; shaded reference bands are populated solely from valid printed ranges matching the unit.
+ * - Qualitative or censored values are excluded from numeric trend polylines so curves stay mathematically truthful.
+ */
+function employee_biomarker_trends(PDO $db, array $employee, string $panelFilter = '', string $search = '', string $from = '', string $to = ''): array
+{
+    $empId = (int)($employee['id'] ?? 0);
+    $empSex = (string)($employee['sex'] ?? '');
+    $empty = [
+        'series' => [],
+        'baselines' => [],
+        'summary' => [
+            'tracked' => 0,
+            'multi_date' => 0,
+            'flagged' => 0,
+            'within_range' => 0,
+            'first_date' => '',
+            'latest_date' => '',
+            'panel_counts' => array_fill_keys(LAB_PANELS, 0),
+        ],
+    ];
+    if ($empId < 1) {
+        return $empty;
+    }
+
+    $where = [
+        'r.employee_id = ?',
+        "r.review_status = 'reviewed'",
+        "r.document_type = 'laboratory'",
+        'r.report_date IS NOT NULL',
+    ];
+    $params = [$empId];
+    if (valid_date($from)) {
+        $where[] = 'r.report_date >= ?';
+        $params[] = $from;
+    }
+    if (valid_date($to)) {
+        $where[] = 'r.report_date <= ?';
+        $params[] = $to;
+    }
+
+    $rawRows = rows($db, "SELECT r.id AS report_id, r.employee_id, r.report_no, r.report_date, r.laboratory,
+            r.storage_key, r.source_mime, t.row_order, t.test_name, t.result_value, t.unit, t.panel,
+            t.reference_range, t.remark
+        FROM reports r
+        JOIN report_results t ON t.report_id = r.id
+        WHERE " . implode(' AND ', $where) . "
+        ORDER BY r.report_date DESC, r.id DESC, t.row_order ASC
+        LIMIT 800", $params);
+
+    if (!$rawRows) {
+        return $empty;
+    }
+
+    $policies = clinical_policies();
+    $buckets = [];
+    $siUnits = ['mmol/l', 'umol/l'];
+
+    foreach ($rawRows as $r) {
+        $valRaw = trim((string)($r['result_value'] ?? ''));
+        $parsed = parse_measured_value($valRaw);
+        if ($parsed['kind'] !== 'exact') {
+            continue;
+        }
+        $testName = trim((string)($r['test_name'] ?? ''));
+        if ($testName === '') {
+            continue;
+        }
+        $unitRaw = trim((string)($r['unit'] ?? ''));
+        $cleanBase = strtolower(trim((string)preg_replace('/\s*\([^)]*\)$/', '', $testName)));
+        $isUnitless = in_array($cleanBase, UNITLESS_EVAL_TESTS, true);
+        if ($unitRaw === '' && !$isUnitless) {
+            continue;
+        }
+
+        $panel = lab_panel($r);
+        $testKey = lab_test_key($testName);
+        if ($panelFilter !== '' && $panel !== $panelFilter) {
+            continue;
+        }
+        if ($search !== '') {
+            $q = strtolower(trim($search));
+            $haystack = strtolower($testName . ' ' . $testKey . ' ' . $panel . ' ' . ($r['laboratory'] ?? '') . ' ' . ($r['remark'] ?? ''));
+            if (!str_contains($haystack, $q)) {
+                continue;
+            }
+        }
+
+        $unitKey = $unitRaw !== '' ? canonical_unit_key($unitRaw) : 'unitless';
+        $bucketKey = $testKey . '|' . $unitKey;
+        $date = substr((string)$r['report_date'], 0, 10);
+
+        if (!isset($buckets[$bucketKey])) {
+            $buckets[$bucketKey] = [
+                'test_key' => $testKey,
+                'name' => lab_human_test_name($testName),
+                'panel' => $panel,
+                'unit' => $unitRaw,
+                'unit_key' => $unitKey,
+                'is_si' => in_array($unitKey, $siUnits, true),
+                'by_date' => [],
+                'alt_unit_note' => '',
+            ];
+        }
+
+        // Deduplicate same-date entries by keeping the latest approved report_id for each calendar date.
+        if (!isset($buckets[$bucketKey]['by_date'][$date]) && count($buckets[$bucketKey]['by_date']) < 12) {
+            $reportStub = [
+                'id' => (int)$r['report_id'],
+                'employee_id' => $empId,
+                'report_date' => $date,
+                'review_status' => 'reviewed',
+                'document_type' => 'laboratory',
+            ];
+            $eval = evaluate_lab_result_row($r, $reportStub, $employee, $policies);
+            $buckets[$bucketKey]['by_date'][$date] = [
+                'date' => $date,
+                'val' => (float)$parsed['value'],
+                'val_raw' => $valRaw,
+                'val_display' => format_trend_number((float)$parsed['value'], $valRaw),
+                'report_id' => (int)$r['report_id'],
+                'row_order' => (int)$r['row_order'],
+                'report_no' => (string)($r['report_no'] ?: ('Report #' . $r['report_id'])),
+                'laboratory' => trim((string)($r['laboratory'] ?? '')),
+                'reference_range' => trim((string)($r['reference_range'] ?? '')),
+                'remark' => trim((string)($r['remark'] ?? '')),
+                'storage_key' => (string)($r['storage_key'] ?? ''),
+                'source_mime' => (string)($r['source_mime'] ?? 'image/jpeg'),
+                'eval' => $eval,
+            ];
+        }
+    }
+
+    // When a Philippine lab prints both conventional (mg/dL) and SI (mmol/L) rows for the exact same dates,
+    // keep conventional as the primary plotted series and tuck the SI counterpart into alt_unit_note to avoid duplicate cards.
+    $byTestKey = [];
+    foreach ($buckets as $bKey => $b) {
+        $byTestKey[$b['test_key']][] = $bKey;
+    }
+    foreach ($byTestKey as $keys) {
+        if (count($keys) < 2) {
+            continue;
+        }
+        $convKeys = array_values(array_filter($keys, static fn(string $k): bool => !$buckets[$k]['is_si']));
+        $siKeys = array_values(array_filter($keys, static fn(string $k): bool => $buckets[$k]['is_si']));
+        if (!$convKeys || !$siKeys) {
+            continue;
+        }
+        $primaryKey = $convKeys[0];
+        $primaryDates = array_keys($buckets[$primaryKey]['by_date']);
+        foreach ($siKeys as $sKey) {
+            $siDates = array_keys($buckets[$sKey]['by_date']);
+            // Only fold SI series when all of its dates are already represented in the conventional series.
+            if (!array_diff($siDates, $primaryDates)) {
+                $siLatest = reset($buckets[$sKey]['by_date']);
+                if ($siLatest) {
+                    $buckets[$primaryKey]['alt_unit_note'] = trim($siLatest['val_display'] . ' ' . $buckets[$sKey]['unit']);
+                }
+                unset($buckets[$sKey]);
+            }
+        }
+    }
+
+    $series = [];
+    $baselines = [];
+    $summary = $empty['summary'];
+
+    foreach ($buckets as $bKey => $b) {
+        $points = array_reverse(array_values($b['by_date'])); // Oldest -> newest.
+        $count = count($points);
+        if ($count === 0) {
+            continue;
+        }
+        $latest = $points[$count - 1];
+        $prior = $count >= 2 ? $points[$count - 2] : null;
+        $first = $points[0];
+
+        $vals = array_column($points, 'val');
+        $minVal = min($vals);
+        $maxVal = max($vals);
+
+        // Parse printed reference range from the latest point (or most recent point that carried one in the same unit).
+        $refBand = null;
+        for ($i = $count - 1; $i >= 0; $i--) {
+            $rawRef = $points[$i]['reference_range'];
+            if ($rawRef === '') {
+                continue;
+            }
+            $parsedRef = parse_printed_reference_range($rawRef, $empSex);
+            if (!$parsedRef['ok']) {
+                continue;
+            }
+            if ($parsedRef['unit'] !== '' && $b['unit'] !== '' && canonical_unit_key($parsedRef['unit']) !== $b['unit_key']) {
+                continue;
+            }
+            $refBand = $parsedRef;
+            break;
+        }
+
+        $delta = null;
+        $deltaDisplay = '';
+        $pctChange = null;
+        $direction = 'flat';
+        $spanDelta = null;
+        $spanDeltaDisplay = '';
+        if ($prior !== null) {
+            $delta = $latest['val'] - $prior['val'];
+            $direction = abs($delta) < 1e-6 ? 'flat' : ($delta > 0 ? 'up' : 'down');
+            $sign = $delta > 1e-6 ? '+' : ($delta < -1e-6 ? '-' : '');
+            $deltaDisplay = $direction === 'flat'
+                ? 'No change'
+                : ($sign . format_trend_number(abs($delta), $latest['val_raw']) . ($b['unit'] !== '' ? ' ' . $b['unit'] : ''));
+            if (abs($prior['val']) > 1e-9) {
+                $pctChange = round(($delta / abs($prior['val'])) * 100, 1);
+            }
+            $spanDelta = $latest['val'] - $first['val'];
+            $spanSign = $spanDelta > 1e-6 ? '+' : ($spanDelta < -1e-6 ? '-' : '');
+            $spanDeltaDisplay = abs($spanDelta) < 1e-6
+                ? 'Unchanged overall'
+                : ($spanSign . format_trend_number(abs($spanDelta), $latest['val_raw']) . ($b['unit'] !== '' ? ' ' . $b['unit'] : ''));
+        }
+
+        $latestEval = $latest['eval'];
+        $comp = (string)($latestEval['comparison'] ?? 'needs_clinician_review');
+        $isFlagged = in_array($comp, ['above_range', 'below_range'], true)
+            || !empty($latestEval['printed_flag']);
+
+        $slug = trim((string)preg_replace('/[^a-z0-9]+/', '-', strtolower($b['test_key'] . '--' . $b['unit_key'])), '-');
+        $item = [
+            'series_id' => $slug !== '' ? $slug : ('series-' . count($series) . '-' . count($baselines)),
+            'test_key' => $b['test_key'],
+            'name' => $b['name'],
+            'panel' => $b['panel'],
+            'unit' => $b['unit'],
+            'unit_key' => $b['unit_key'],
+            'alt_unit_note' => $b['alt_unit_note'],
+            'points' => $points,
+            'count' => $count,
+            'latest' => $latest,
+            'prior' => $prior,
+            'first' => $first,
+            'delta' => $delta,
+            'delta_display' => $deltaDisplay,
+            'pct_change' => $pctChange,
+            'direction' => $direction,
+            'span_delta' => $spanDelta,
+            'span_delta_display' => $spanDeltaDisplay,
+            'min_val' => $minVal,
+            'max_val' => $maxVal,
+            'ref_band' => $refBand,
+            'eval' => $latestEval,
+            'comparison' => $comp,
+            'is_flagged' => $isFlagged,
+            'finding_key' => (string)($latestEval['finding_key'] ?? ('lab_result:' . $latest['report_id'] . ':' . $latest['row_order'])),
+            'source_kind' => 'lab_result',
+            'source_record_id' => $latest['report_id'],
+            'source_item_key' => (string)$latest['row_order'],
+        ];
+
+        $summary['tracked']++;
+        $summary['panel_counts'][$b['panel']] = ($summary['panel_counts'][$b['panel']] ?? 0) + 1;
+        if ($isFlagged) {
+            $summary['flagged']++;
+        } elseif ($comp === 'within_range') {
+            $summary['within_range']++;
+        }
+        if ($summary['first_date'] === '' || $first['date'] < $summary['first_date']) {
+            $summary['first_date'] = $first['date'];
+        }
+        if ($summary['latest_date'] === '' || $latest['date'] > $summary['latest_date']) {
+            $summary['latest_date'] = $latest['date'];
+        }
+
+        if ($count >= 2) {
+            $summary['multi_date']++;
+            $series[] = $item;
+        } else {
+            $baselines[] = $item;
+        }
+    }
+
+    $sorter = static function (array $a, array $b): int {
+        return ($b['is_flagged'] <=> $a['is_flagged'])
+            ?: ($b['count'] <=> $a['count'])
+            ?: strcmp($b['latest']['date'], $a['latest']['date'])
+            ?: strcasecmp($a['name'], $b['name']);
+    };
+    usort($series, $sorter);
+    usort($baselines, $sorter);
+
+    return [
+        'series' => $series,
+        'baselines' => $baselines,
+        'summary' => $summary,
+    ];
 }

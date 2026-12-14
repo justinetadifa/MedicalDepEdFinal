@@ -179,9 +179,11 @@ if ($page === 'chart') {
         $resultFrom = query('from');
         $resultTo = query('to');
         $readings = chart_readings($db, $id, $search, $resultFrom, $resultTo);
+        $chartBioTrends = employee_biomarker_trends($db, $employee, '', $search, $resultFrom, $resultTo);
         $pendingReports = report_list($db, '', 'needs_review', $id);
-        $attachments = rows($db, "SELECT * FROM reports WHERE employee_id = ? AND document_type <> 'laboratory'
-            AND review_status = 'reviewed' ORDER BY report_date DESC, id DESC", [$id]);
+        $attachments = rows($db, "SELECT r.*, e.full_name FROM reports r JOIN employees e ON e.id = r.employee_id
+            WHERE r.employee_id = ? AND r.document_type <> 'laboratory'
+            AND r.review_status = 'reviewed' ORDER BY r.report_date DESC, r.id DESC", [$id]);
     } else {
         $visits = rows($db, 'SELECT id, visit_date, reason, treatment, followup_date, disposition
             FROM visits WHERE employee_id = ? ORDER BY visit_date DESC, id DESC', [$id]);
@@ -200,7 +202,11 @@ if ($page === 'history') {
 if ($page === 'diagnostics') {
     $rawCat = query('cat', 'laboratory');
     $diagCat = in_array($rawCat, ['laboratory', 'ecg', 'xray', 'treatment'], true) ? $rawCat : 'laboratory';
-    $diagView = query('view', 'results') === 'interpretation' ? 'interpretation' : 'results';
+    $rawView = query('view', 'results');
+    $diagView = $rawView === 'interpretation'
+        ? 'interpretation'
+        : ($rawView === 'trends' && $diagCat === 'laboratory' ? 'trends' : 'results');
+    $diagFocus = query('focus');
     $rawPanel = query('panel');
     $diagPanel = in_array($rawPanel, LAB_PANELS, true) ? $rawPanel : '';
     $diagFrom = query('from');
@@ -225,6 +231,8 @@ if ($page === 'diagnostics') {
     $diagReports = [];
     $diagTreatments = [];
     $diagReportResultsById = [];
+    $diagBioTrends = null;
+    $diagOpenConsultByFinding = [];
 
     if ($diagCat === 'laboratory') {
         $diagLabRowsAll = diagnostic_lab_rows($db, $diagEmployeeId ?: null, $search, $diagFrom, $diagTo);
@@ -241,6 +249,12 @@ if ($page === 'diagnostics') {
                 ['id' => $lRow['report_id'], 'employee_id' => $lRow['employee_id'], 'report_date' => $lRow['report_date'], 'review_status' => 'reviewed', 'document_type' => 'laboratory'],
                 ['id' => $lRow['employee_id'], 'sex' => (string)($lRow['sex'] ?? '')]
             );
+        }
+        if ($diagSelectedEmployee) {
+            $diagBioTrends = employee_biomarker_trends($db, $diagSelectedEmployee, $diagPanel, $search, $diagFrom, $diagTo);
+            if (!$clinic) {
+                $diagOpenConsultByFinding = employee_open_consultations_by_finding($db, (int)$diagSelectedEmployee['id']);
+            }
         }
         $diagReports = diagnostic_reports_by_type($db, 'laboratory', $diagEmployeeId ?: null, $search, $diagStatus, $diagFrom, $diagTo);
         if ($diagView === 'interpretation' && $diagReports) {
@@ -293,6 +307,7 @@ if (in_array($page, ['health', 'profile'], true)) {
             AND review_status = 'reviewed' AND document_type = 'laboratory' AND report_date IS NOT NULL
             ORDER BY report_date DESC, id DESC LIMIT 2", [(int)$employee['id']]);
         $trends = lab_trends($db, (int)$employee['id']);
+        $bioTrends = employee_biomarker_trends($db, $employee);
         $lastVisit = row($db, 'SELECT visit_date, reason, share_guidance, followup_date FROM visits
             WHERE employee_id = ? ORDER BY visit_date DESC, id DESC LIMIT 1', [$employee['id']]);
         $visitHistory = rows($db, 'SELECT id, visit_date, reason, share_guidance, followup_date, systolic, diastolic, pulse, respiration, temperature, spo2, bmi

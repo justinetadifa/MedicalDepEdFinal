@@ -475,7 +475,7 @@ function reports_table(array $reports, bool $clinic): void
         <?php $label = $report['report_no'] ?: 'Report #' . $report['id']; ?>
         <tr>
             <td>
-                <?php if ($clinic): ?><strong><?= h($report['full_name']) ?></strong><small><?= h($label) ?></small>
+                <?php if ($clinic): ?><strong><?= h((string)($report['full_name'] ?? $label)) ?></strong><small><?= h($label) ?></small>
                 <?php elseif ($report['review_status'] === 'reviewed'): ?><strong><?= h($label) ?></strong><small><?= h($report['laboratory']) ?></small>
                 <?php else: ?><strong>Report #<?= h($report['id']) ?></strong><small>Uploaded <?= h(date_label($report['created_at'])) ?></small><?php endif; ?>
             </td>

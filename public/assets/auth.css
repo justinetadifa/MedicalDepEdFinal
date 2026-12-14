@@ -49,7 +49,13 @@
   margin: 0;
   min-height: 100vh;
   min-height: 100dvh;
-  background: #ffffff;
+  background-color: #eceae2;
+  background-image:
+    radial-gradient(circle at 14% 12%, rgba(20, 64, 198, 0.075) 0%, transparent 46%),
+    radial-gradient(circle at 86% 88%, rgba(245, 180, 0, 0.11) 0%, transparent 44%),
+    linear-gradient(rgba(15, 23, 42, 0.028) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(15, 23, 42, 0.028) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 48px 48px, 48px 48px;
   color: #0f172a;
   font-family: "DM Sans", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
   -webkit-font-smoothing: antialiased;
@@ -125,6 +131,52 @@
   display: flex;
   align-items: center;
   gap: 13px;
+}
+
+.ios-brand-pill {
+  margin-left: auto;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.11);
+  border: 1px solid rgba(255, 210, 76, 0.32);
+  color: rgba(255, 244, 210, 0.94);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.015em;
+  white-space: nowrap;
+  flex: none;
+}
+
+.ios-brand-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.ios-brand-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  color: rgba(244, 248, 255, 0.94);
+  font-size: 0.77rem;
+  font-weight: 640;
+  letter-spacing: -0.005em;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.ios-chip-ic {
+  width: 13px;
+  height: 13px;
+  color: #ffd24c;
+  flex: none;
 }
 
 .ios-brand-org {
@@ -293,42 +345,63 @@
   color: #1440c6;
 }
 
-/* ---------- 3. Full-Viewport 50/50 Split Shell (Desktop Default) ---------- */
+/* ---------- 3. Sculpted Floating Studio Frame (Desktop > 900px) ---------- */
 .ios-auth-shell {
   width: 100%;
   flex: 1 0 auto;
   display: flex;
   flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: clamp(20px, 3vw, 40px);
+  box-sizing: border-box;
 }
 
-.ios-landing-split {
-  flex: 1 0 auto;
-  display: grid;
-  grid-template-columns: minmax(0, 1.04fr) minmax(0, 0.96fr);
-  min-height: 100vh;
-  min-height: 100dvh;
-}
-
+.ios-landing-split,
 .ios-auth-split {
-  flex: 1 0 auto;
+  width: min(1056px, 100%);
+  min-height: 622px;
   display: grid;
-  grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr);
-  min-height: 100vh;
-  min-height: 100dvh;
+  grid-template-columns: minmax(0, 1.06fr) minmax(0, 0.94fr);
+  padding: 12px;
+  border-radius: 34px;
+  background: #ffffff;
+  border: 1px solid rgba(15, 23, 42, 0.065);
+  box-shadow:
+    0 34px 86px rgba(10, 32, 104, 0.14),
+    0 10px 26px rgba(15, 23, 42, 0.06),
+    inset 0 1px 0 rgba(255, 255, 255, 0.96);
+  box-sizing: border-box;
+  animation: iosDeskFrameIn 0.46s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
-/* Shared Deep DepEd Royal Blue Left Architectural Canvas with Crisp Hairline Seal Geometry */
+@keyframes iosDeskFrameIn {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.988);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* Nested Rounded DepEd Royal Blue & Sun Gold Showcase Card inside the Desktop Bezel */
 .ios-landing-brand,
 .ios-brand-panel {
   position: relative;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 32px;
-  padding: clamp(36px, 4.8vw, 56px) clamp(36px, 5vw, 68px);
-  background: linear-gradient(162deg, #0b267a 0%, #1238ad 54%, #1847d4 100%);
+  gap: 24px;
+  padding: 32px 34px 26px;
+  border-radius: 24px;
+  border-top: 4px solid #f5b400;
+  background: linear-gradient(154deg, #071e68 0%, #1038b0 48%, #1c50e6 100%);
   color: #ffffff;
-  border-right: 1px solid rgba(15, 23, 42, 0.08);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 12px 30px rgba(8, 28, 92, 0.16);
   overflow: hidden;
   view-transition-name: auth-brand;
 }
@@ -338,15 +411,15 @@
 .ios-brand-panel::before {
   content: "";
   position: absolute;
-  right: -130px;
-  bottom: -150px;
-  width: 480px;
-  height: 480px;
+  right: -136px;
+  bottom: -156px;
+  width: 440px;
+  height: 440px;
   border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.09);
   box-shadow:
-    0 0 0 54px rgba(255, 255, 255, 0.016),
-    inset 0 0 0 72px rgba(255, 255, 255, 0.014);
+    0 0 0 54px rgba(255, 255, 255, 0.018),
+    inset 0 0 0 68px rgba(255, 255, 255, 0.015);
   pointer-events: none;
 }
 
@@ -354,19 +427,13 @@
 .ios-brand-panel::after {
   content: "";
   position: absolute;
-  right: -54px;
-  bottom: -74px;
-  width: 328px;
-  height: 328px;
+  right: -56px;
+  bottom: -76px;
+  width: 296px;
+  height: 296px;
   border-radius: 999px;
-  border: 1.5px solid rgba(255, 210, 76, 0.28);
+  border: 1.5px solid rgba(255, 210, 76, 0.3);
   pointer-events: none;
-}
-
-/* Crisp DepEd Sun Gold architectural top accent across desktop workspace */
-.ios-landing-sheet,
-.ios-form-panel {
-  border-top: 4px solid #f5b400;
 }
 
 .ios-brand-top,
@@ -401,46 +468,85 @@
   text-wrap: balance;
 }
 
-/* Landing Stage Left (Desktop): Bold display title + natural waving mascot */
+/* Showcase Center Stage (Desktop): Centered mascot hero + bold title + crisp feature pills */
 .ios-landing-stage {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: 20px;
-  max-width: 460px;
+  align-items: center;
+  text-align: center;
+  gap: 18px;
+  margin: auto;
+  max-width: 400px;
 }
 
 .ios-landing-headline-wrap {
   display: grid;
-  gap: 12px;
+  justify-items: center;
+  gap: 8px;
 }
 
 .ios-landing-title {
   margin: 0;
-  font-size: clamp(2.25rem, 3.35vw, 3rem);
+  font-size: clamp(1.92rem, 2.5vw, 2.32rem);
   font-weight: 800;
-  letter-spacing: -0.042em;
-  line-height: 1.04;
+  letter-spacing: -0.04em;
+  line-height: 1.06;
   color: #ffffff;
+  text-wrap: balance;
 }
 
 .ios-landing-tagline {
   margin: 0;
-  font-size: 1rem;
-  line-height: 1.55;
+  font-size: 0.94rem;
+  line-height: 1.52;
   color: rgba(232, 240, 255, 0.86);
-  max-width: 46ch;
+  max-width: 36ch;
   text-wrap: balance;
 }
 
-/* Landing Sheet Right (Desktop): Calm, editorial white workspace */
+/* Right Workspace Column (Desktop): Balanced, clean executive sign-in surface inside the bezel */
 .ios-landing-sheet {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: clamp(36px, 5vw, 64px);
-  background: #ffffff;
+  padding: 36px clamp(28px, 3.8vw, 48px);
+  background: transparent;
   view-transition-name: auth-sheet;
+}
+
+/* Desktop renders the live Sign-In form immediately; mobile <= 900px swaps back to the iOS entry CTA sheet */
+.ios-landing-sheet-inner.ios-mob-landing-cta {
+  display: none;
+}
+
+.ios-desk-signin {
+  width: 100%;
+  max-width: 374px;
+  display: grid;
+  gap: 0;
+}
+
+.ios-desk-head {
+  display: grid;
+  gap: 7px;
+  margin-bottom: 22px;
+}
+
+.ios-desk-head .ios-gold-rule {
+  margin-bottom: 4px;
+}
+
+.ios-desk-gold-rule {
+  margin-bottom: 6px;
+}
+
+.ios-mascot-stage.is-mob-only-mascot {
+  display: none;
+  view-transition-name: none;
+}
+
+.ios-mob-bar.is-mob-only-bar {
+  display: none;
 }
 
 .ios-landing-sheet-inner {
@@ -514,15 +620,15 @@
   flex-direction: column;
   justify-content: center;
   align-items: center;
-  padding: clamp(32px, 4.5vw, 56px);
-  background: #ffffff;
+  padding: 36px clamp(28px, 3.8vw, 48px);
+  background: transparent;
   min-width: 0;
 }
 
 .ios-form-hero,
 .ios-sheet {
   width: 100%;
-  max-width: 396px;
+  max-width: 374px;
 }
 
 .ios-mob-bar {
@@ -617,7 +723,7 @@
 .ios-landing-mascot {
   position: relative;
   z-index: 1;
-  width: 122px;
+  width: 142px;
 }
 
 /* Interactive time-aware DepEd Sun Gold iOS greeting bubble above the waving mascot */
@@ -676,12 +782,14 @@
   position: absolute;
   top: 50%;
   left: 50%;
-  width: 156px;
-  height: 156px;
+  width: 178px;
+  height: 178px;
   transform: translate(-50%, -48%);
   border-radius: 999px;
-  border: 1.5px solid rgba(255, 210, 76, 0.34);
-  box-shadow: 0 0 0 18px rgba(255, 255, 255, 0.028);
+  border: 1.5px solid rgba(255, 210, 76, 0.38);
+  box-shadow:
+    inset 0 0 0 12px rgba(255, 255, 255, 0.032),
+    0 0 0 18px rgba(255, 255, 255, 0.028);
   pointer-events: none;
   z-index: 0;
 }
@@ -2006,14 +2114,47 @@
 @media (max-width: 900px) {
   .auth-page {
     background: #1238a8;
+    background-image: none;
+  }
+
+  .ios-auth-shell {
+    padding: 0;
+    align-items: stretch;
+    justify-content: flex-start;
+  }
+
+  .ios-landing-sheet-inner.ios-mob-landing-cta {
+    display: grid;
+  }
+
+  .ios-desk-signin,
+  .ios-brand-pill,
+  .ios-brand-chips,
+  .ios-desk-gold-rule {
+    display: none;
+  }
+
+  .ios-mascot-stage.is-mob-only-mascot {
+    display: inline-flex;
+    view-transition-name: auth-mascot;
+  }
+
+  .ios-mob-bar.is-mob-only-bar {
+    display: flex;
   }
 
   /* Landing on Mobile: Full-bleed Royal Blue hero + anchored edge-to-edge white iOS sheet (ZERO dead void, ZERO scroll!) */
   .ios-landing-split {
     display: flex;
     flex-direction: column;
+    width: 100%;
     min-height: 100vh;
     min-height: 100dvh;
+    padding: 0;
+    border-radius: 0;
+    border: 0;
+    box-shadow: none;
+    animation: none;
     background: linear-gradient(165deg, #0d2a84 0%, #133ab2 58%, #1949d6 100%);
   }
 
@@ -2022,7 +2163,10 @@
     justify-content: space-between;
     gap: 18px;
     padding: max(20px, env(safe-area-inset-top)) 22px 28px;
+    border-radius: 0;
+    border-top: 0;
     border-right: 0;
+    box-shadow: none;
     background: transparent;
   }
 
@@ -2147,8 +2291,14 @@
   .ios-auth-split {
     display: flex;
     flex-direction: column;
+    width: 100%;
     min-height: 100vh;
     min-height: 100dvh;
+    padding: 0;
+    border-radius: 0;
+    border: 0;
+    box-shadow: none;
+    animation: none;
     background: linear-gradient(165deg, #0d2a84 0%, #133ab2 58%, #1949d6 100%);
   }
 

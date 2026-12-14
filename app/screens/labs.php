@@ -883,10 +883,20 @@ if ($page === 'reports'): ?>
                                     $ev = $reportFindings[(int)$rRow['row_order']] ?? null;
                                     $fKey = $ev ? $ev['finding_key'] : '';
                                     $openC = $fKey !== '' ? ($openConsultByFinding[$fKey] ?? null) : null;
+                                    $isNumericRow = numeric_result(trim((string)($rRow['result_value'] ?? ''))) !== null;
+                                    $rowTrendParams = ['cat' => 'laboratory', 'view' => 'trends', 'focus' => lab_test_key((string)$rRow['test_name'])];
+                                    if ($clinic && !empty($report['employee_id'])) {
+                                        $rowTrendParams['employee'] = (int)$report['employee_id'];
+                                    }
                                 ?>
                                     <tr>
                                         <td><?= h(lab_panel($rRow)) ?></td>
-                                        <td><strong><?= h($rRow['test_name']) ?></strong></td>
+                                        <td>
+                                            <strong><?= h($rRow['test_name']) ?></strong>
+                                            <?php if ($isNumericRow): ?>
+                                                <a class="report-trend-link" href="<?= h(url('diagnostics', $rowTrendParams)) ?>">Trend →</a>
+                                            <?php endif; ?>
+                                        </td>
                                         <td class="numeric"><?= h(trim($rRow['result_value'] . ' ' . $rRow['unit'])) ?></td>
                                         <td><?= h($rRow['reference_range'] ?: '—') ?></td>
                                         <td>

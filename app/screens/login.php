@@ -161,7 +161,7 @@
     <main class="ios-auth-shell" aria-labelledby="verify-card-title">
         <div class="ios-auth-split">
             <!-- Desktop Institutional Brand Half (hidden on mobile <= 900px) -->
-            <aside class="ios-brand-panel" aria-hidden="true">
+            <aside class="ios-brand-panel">
                 <div class="ios-brand-top">
                     <div class="ios-brand-seal-row">
                         <span class="auth-app-icon">
@@ -171,17 +171,29 @@
                             <span class="auth-kicker">DepEd · Regional Office I</span>
                             <span class="ios-brand-dept">Department of Education</span>
                         </div>
+                        <span class="ios-brand-pill">Region I · Clinic</span>
                     </div>
                 </div>
 
-                <div class="ios-brand-mid">
-                    <span class="ios-gold-rule" aria-hidden="true"></span>
-                    <h2 class="ios-brand-title">Employee Health Portal</h2>
-                    <p class="ios-brand-desc">Single-use email codes protect access to your clinic-reviewed laboratory results and annual exam records.</p>
+                <div class="ios-landing-stage">
+                    <div class="ios-mascot-stage is-on-blue is-landing-mascot">
+                        <span class="ios-mascot-bubble" data-mascot-bubble aria-hidden="true">Check your email!</span>
+                        <?php portal_mascot('ios-landing-mascot'); ?>
+                        <span class="ios-mascot-shadow" aria-hidden="true"></span>
+                    </div>
+                    <div class="ios-landing-headline-wrap">
+                        <h2 class="ios-landing-title">Employee Health Portal</h2>
+                        <p class="ios-landing-tagline">Single-use 6-digit email codes keep your laboratory results and annual exam records private.</p>
+                    </div>
+                    <div class="ios-brand-chips" aria-hidden="true">
+                        <span class="ios-brand-chip"><?php ui_icon('lock', 'ios-chip-ic'); ?><span>One-time code</span></span>
+                        <span class="ios-brand-chip"><?php ui_icon('flask', 'ios-chip-ic'); ?><span>Lab trends</span></span>
+                        <span class="ios-brand-chip"><?php ui_icon('calendar', 'ios-chip-ic'); ?><span>APE profile</span></span>
+                    </div>
                 </div>
 
                 <div class="ios-brand-foot-row">
-                    <p class="ios-brand-foot">Regional Office I · San Fernando City, La Union</p>
+                    <p class="ios-brand-foot">San Fernando City, La Union</p>
                     <span class="ios-brand-unit">Medical &amp; Dental Unit</span>
                 </div>
             </aside>
@@ -202,11 +214,12 @@
                     </header>
 
                     <div class="ios-form-header">
-                        <div class="ios-mascot-stage is-on-blue-mob">
+                        <div class="ios-mascot-stage is-on-blue-mob is-mob-only-mascot">
                             <?php portal_mascot('ios-mascot'); ?>
                             <span class="ios-mascot-shadow" aria-hidden="true"></span>
                         </div>
                         <div class="ios-form-title-col">
+                            <span class="ios-gold-rule ios-desk-gold-rule" aria-hidden="true"></span>
                             <h1 class="ios-title" id="verify-card-title">Enter sign-in code</h1>
                             <p class="ios-sub">Sent to <strong><?= h($otpEmail) ?></strong></p>
                         </div>
@@ -284,10 +297,100 @@
     }
     $manilaHour = (int)(new DateTimeImmutable('now', new DateTimeZone('Asia/Manila')))->format('G');
     $timeGreeting = $manilaHour < 12 ? 'Good morning!' : ($manilaHour < 18 ? 'Good afternoon!' : 'Good evening!');
+
+    // Shared Sign-In form markup used by both desktop direct sign-in (?page=login) and mobile/dedicated ?panel=signin.
+    $renderSigninForm = static function (bool $autofocusEmail = false) use ($contactIct, $message, $signinDomain, $displaySigninInput): void {
+        ?>
+        <?php if ($contactIct): ?>
+            <?php $isDisabledAcc = ($contactIct['reason'] ?? '') === 'disabled'; ?>
+            <div class="ios-alert-box" role="alert">
+                <span class="ios-alert-ic" aria-hidden="true"><?php ui_icon('alert'); ?></span>
+                <div class="ios-alert-copy">
+                    <strong><?= $isDisabledAcc ? 'Account disabled' : 'Email not registered' ?></strong>
+                    <p>
+                        <?php if ($isDisabledAcc): ?>
+                            <code><?= h($contactIct['email']) ?></code> is currently disabled. Contact the <strong>DepEd RO I – ICT Unit (ORD)</strong> to restore access.
+                        <?php else: ?>
+                            <code><?= h($contactIct['email']) ?></code> is not in the portal yet. Contact the <strong>DepEd RO I – ICT Unit (ORD)</strong> to provision your account.
+                        <?php endif; ?>
+                    </p>
+                </div>
+            </div>
+        <?php elseif ($message): ?>
+            <p class="notice <?= h($message[1]) ?>" role="status"><?= h($message[0]) ?></p>
+        <?php endif; ?>
+
+        <form method="post" class="ios-form signin-mascot-form" novalidate>
+            <?php form_action('signin'); ?>
+
+            <!-- Unified iOS Compound DepEd Email Input -->
+            <div class="ios-field">
+                <label class="ios-label" for="signin-email-input">DepEd email</label>
+                <div class="ios-input-box is-email">
+                    <input class="ios-input"
+                           id="signin-email-input"
+                           type="text"
+                           name="email"
+                           inputmode="email"
+                           autocomplete="username"
+                           maxlength="190"
+                           placeholder="username"
+                           data-email-local-input
+                           data-email-domain="<?= h($signinDomain) ?>"
+                           value="<?= h($displaySigninInput) ?>"
+                           required<?= $autofocusEmail ? ' autofocus' : '' ?>>
+                    <span class="ios-domain-tag" aria-hidden="true">@<?= h($signinDomain) ?></span>
+                </div>
+            </div>
+
+            <!-- Unified iOS Password Input with Auto-Reveal Clear, Eye Toggle & Caps Lock Hint -->
+            <div class="ios-field is-pw-field">
+                <div class="ios-label-row">
+                    <label class="ios-label" for="signin-password">Password</label>
+                    <button type="button" class="ios-clear-btn" data-pw-clear="signin-password" tabindex="-1">Clear</button>
+                </div>
+                <div class="ios-input-box is-pw">
+                    <input class="ios-input"
+                           id="signin-password"
+                           type="password"
+                           name="password"
+                           maxlength="128"
+                           autocomplete="current-password"
+                           placeholder="Enter password">
+                    <button type="button" class="ios-eye-btn" data-pw-toggle="signin-password" aria-label="Show password" aria-pressed="false">
+                        <span class="pw-eye-show"><?php ui_icon('eye', 'ios-eye-ic'); ?></span>
+                        <span class="pw-eye-hide" hidden><?php ui_icon('eye-off', 'ios-eye-ic'); ?></span>
+                    </button>
+                </div>
+                <p class="ios-caps-hint" data-caps-hint role="status" hidden>
+                    <?php ui_icon('alert', 'ios-caps-ic'); ?>
+                    <span>Caps Lock is on</span>
+                </p>
+            </div>
+
+            <!-- Primary Password Sign-In first in DOM so Enter key submits password login -->
+            <div class="ios-actions">
+                <button type="submit" name="signin_mode" value="password" class="auth-btn-primary" data-loading-label="Signing in…">
+                    <span data-btn-label>Sign in</span>
+                    <?php ui_icon('arrow-right', 'auth-btn-ic'); ?>
+                </button>
+                <div class="ios-or-divider" aria-hidden="true"><span>or</span></div>
+                <button type="submit" name="signin_mode" value="otp" class="auth-btn-secondary" data-loading-label="Sending code…">
+                    <?php ui_icon('mail', 'auth-btn-ic'); ?>
+                    <span data-btn-label>Sign in with 6-digit email code</span>
+                </button>
+            </div>
+        </form>
+
+        <p class="ios-foot-note">
+            Need access or a password reset? Contact <strong>DepEd RO&nbsp;I – ICT Unit&nbsp;(ORD)</strong>.
+        </p>
+        <?php
+    };
     ?>
 
     <?php if (!$showSigninStage): ?>
-        <!-- Authentic Edge-to-Edge DepEd Regional Office I Portal Entry (Zero Scroll, Zero AI Clutter) -->
+        <!-- Sculpted Desktop Studio Frame (Direct Sign-In) + Native iOS Mobile Entry Sheet -->
         <main class="ios-auth-shell is-landing" aria-labelledby="hero-headline">
             <div class="ios-landing-split">
                 <section class="ios-landing-brand">
@@ -299,6 +402,7 @@
                             <span class="auth-kicker">DepEd · Regional Office I</span>
                             <span class="ios-brand-dept">Department of Education</span>
                         </div>
+                        <span class="ios-brand-pill">Region I · Clinic</span>
                     </div>
 
                     <div class="ios-landing-stage">
@@ -311,16 +415,22 @@
                             <h1 class="ios-landing-title" id="hero-headline">Employee Health Portal</h1>
                             <p class="ios-landing-tagline">DepEd Region&nbsp;I clinic &amp; Annual Physical Exam portal.</p>
                         </div>
+                        <div class="ios-brand-chips" aria-hidden="true">
+                            <span class="ios-brand-chip"><?php ui_icon('flask', 'ios-chip-ic'); ?><span>Lab trends</span></span>
+                            <span class="ios-brand-chip"><?php ui_icon('calendar', 'ios-chip-ic'); ?><span>APE profile</span></span>
+                            <span class="ios-brand-chip"><?php ui_icon('message', 'ios-chip-ic'); ?><span>Consults</span></span>
+                        </div>
                     </div>
 
                     <div class="ios-brand-foot-row">
-                        <p class="ios-brand-foot">Regional Office I · San Fernando City, La Union</p>
+                        <p class="ios-brand-foot">San Fernando City, La Union</p>
                         <span class="ios-brand-unit">Medical &amp; Dental Unit</span>
                     </div>
                 </section>
 
                 <section class="ios-landing-sheet">
-                    <div class="ios-landing-sheet-inner">
+                    <!-- Mobile Native iOS Welcome Sheet (visible <= 900px; untouched mobile UX) -->
+                    <div class="ios-landing-sheet-inner ios-mob-landing-cta">
                         <span class="ios-gold-rule" aria-hidden="true"></span>
                         <h2 class="ios-sheet-title">Sign in to continue</h2>
                         <p class="ios-sheet-desc">
@@ -337,35 +447,57 @@
                             <span>Official <strong>@<?= h($signinDomain) ?></strong> accounts are issued by <strong>DepEd RO&nbsp;I – ICT Unit</strong>.</span>
                         </p>
                     </div>
+
+                    <!-- Desktop Immediate Sign-In Workspace (visible > 900px; zero wasted click or empty space) -->
+                    <div class="ios-desk-signin">
+                        <div class="ios-desk-head">
+                            <span class="ios-gold-rule" aria-hidden="true"></span>
+                            <h2 class="ios-title">Welcome back</h2>
+                            <p class="ios-sub">Sign in with your DepEd account</p>
+                        </div>
+                        <?php $renderSigninForm(false); ?>
+                    </div>
                 </section>
             </div>
         </main>
     <?php else: ?>
-        <!-- Zero-Scroll Native iOS & Desktop Split Sign-In -->
+        <!-- Sculpted Desktop Studio Frame + Zero-Scroll Native iOS Mobile Sign-In -->
         <main class="ios-auth-shell" aria-labelledby="signin-card-title">
             <div class="ios-auth-split">
                 <!-- Desktop Institutional Brand Half (hidden on mobile <= 900px) -->
-                <aside class="ios-brand-panel" aria-hidden="true">
+                <aside class="ios-brand-panel">
                     <div class="ios-brand-top">
                         <div class="ios-brand-seal-row">
-                            <span class="auth-app-icon">
+                            <span class="auth-app-icon is-hero">
                                 <img src="assets/medical-logo.png" alt="">
                             </span>
                             <div class="ios-brand-org">
                                 <span class="auth-kicker">DepEd · Regional Office I</span>
                                 <span class="ios-brand-dept">Department of Education</span>
                             </div>
+                            <span class="ios-brand-pill">Region I · Clinic</span>
                         </div>
                     </div>
 
-                    <div class="ios-brand-mid">
-                        <span class="ios-gold-rule" aria-hidden="true"></span>
-                        <h2 class="ios-brand-title">Employee Health Portal</h2>
-                        <p class="ios-brand-desc">Private diagnostic records, Annual Physical Exam tracking, and direct consultations for DepEd RO&nbsp;I personnel.</p>
+                    <div class="ios-landing-stage">
+                        <div class="ios-mascot-stage is-on-blue is-landing-mascot">
+                            <span class="ios-mascot-bubble" data-mascot-bubble aria-hidden="true"><?= h($timeGreeting) ?></span>
+                            <?php portal_mascot('ios-landing-mascot'); ?>
+                            <span class="ios-mascot-shadow" aria-hidden="true"></span>
+                        </div>
+                        <div class="ios-landing-headline-wrap">
+                            <h2 class="ios-landing-title">Employee Health Portal</h2>
+                            <p class="ios-landing-tagline">DepEd Region&nbsp;I clinic &amp; Annual Physical Exam portal.</p>
+                        </div>
+                        <div class="ios-brand-chips" aria-hidden="true">
+                            <span class="ios-brand-chip"><?php ui_icon('flask', 'ios-chip-ic'); ?><span>Lab trends</span></span>
+                            <span class="ios-brand-chip"><?php ui_icon('calendar', 'ios-chip-ic'); ?><span>APE profile</span></span>
+                            <span class="ios-brand-chip"><?php ui_icon('message', 'ios-chip-ic'); ?><span>Consults</span></span>
+                        </div>
                     </div>
 
                     <div class="ios-brand-foot-row">
-                        <p class="ios-brand-foot">Regional Office I · San Fernando City, La Union</p>
+                        <p class="ios-brand-foot">San Fernando City, La Union</p>
                         <span class="ios-brand-unit">Medical &amp; Dental Unit</span>
                     </div>
                 </aside>
@@ -373,7 +505,7 @@
                 <!-- Sign-In Form Column -->
                 <section class="ios-form-panel">
                     <div class="ios-form-hero">
-                        <header class="ios-mob-bar">
+                        <header class="ios-mob-bar is-mob-only-bar">
                             <a class="ios-back-btn" href="<?= h(url('login')) ?>" aria-label="Back to portal home">
                                 <?php ui_icon('chevron-left', 'ios-back-ic'); ?>
                                 <span class="ios-back-text">Back to portal</span>
@@ -386,11 +518,12 @@
                         </header>
 
                         <div class="ios-form-header">
-                            <div class="ios-mascot-stage is-on-blue-mob">
+                            <div class="ios-mascot-stage is-on-blue-mob is-mob-only-mascot">
                                 <?php portal_mascot('ios-mascot'); ?>
                                 <span class="ios-mascot-shadow" aria-hidden="true"></span>
                             </div>
                             <div class="ios-form-title-col">
+                                <span class="ios-gold-rule ios-desk-gold-rule" aria-hidden="true"></span>
                                 <h1 class="ios-title" id="signin-card-title">Welcome back</h1>
                                 <p class="ios-sub">Sign in with your DepEd account</p>
                             </div>
@@ -399,91 +532,7 @@
 
                     <div class="ios-sheet">
                         <div class="ios-sheet-inner">
-                            <?php if ($contactIct): ?>
-                                <?php $isDisabledAcc = ($contactIct['reason'] ?? '') === 'disabled'; ?>
-                                <div class="ios-alert-box" role="alert">
-                                    <span class="ios-alert-ic" aria-hidden="true"><?php ui_icon('alert'); ?></span>
-                                    <div class="ios-alert-copy">
-                                        <strong><?= $isDisabledAcc ? 'Account disabled' : 'Email not registered' ?></strong>
-                                        <p>
-                                            <?php if ($isDisabledAcc): ?>
-                                                <code><?= h($contactIct['email']) ?></code> is currently disabled. Contact the <strong>DepEd RO I – ICT Unit (ORD)</strong> to restore access.
-                                            <?php else: ?>
-                                                <code><?= h($contactIct['email']) ?></code> is not in the portal yet. Contact the <strong>DepEd RO I – ICT Unit (ORD)</strong> to provision your account.
-                                            <?php endif; ?>
-                                        </p>
-                                    </div>
-                                </div>
-                            <?php elseif ($message): ?>
-                                <p class="notice <?= h($message[1]) ?>" role="status"><?= h($message[0]) ?></p>
-                            <?php endif; ?>
-
-                            <form method="post" class="ios-form signin-mascot-form" novalidate>
-                                <?php form_action('signin'); ?>
-
-                                <!-- Unified iOS Compound DepEd Email Input -->
-                                <div class="ios-field">
-                                    <label class="ios-label" for="signin-email-input">DepEd email</label>
-                                    <div class="ios-input-box is-email">
-                                        <input class="ios-input"
-                                               id="signin-email-input"
-                                               type="text"
-                                               name="email"
-                                               inputmode="email"
-                                               autocomplete="username"
-                                               maxlength="190"
-                                               placeholder="username"
-                                               data-email-local-input
-                                               data-email-domain="<?= h($signinDomain) ?>"
-                                               value="<?= h($displaySigninInput) ?>"
-                                               required
-                                               autofocus>
-                                        <span class="ios-domain-tag" aria-hidden="true">@<?= h($signinDomain) ?></span>
-                                    </div>
-                                </div>
-
-                                <!-- Unified iOS Password Input with Auto-Reveal Clear, Eye Toggle & Caps Lock Hint -->
-                                <div class="ios-field is-pw-field">
-                                    <div class="ios-label-row">
-                                        <label class="ios-label" for="signin-password">Password</label>
-                                        <button type="button" class="ios-clear-btn" data-pw-clear="signin-password" tabindex="-1">Clear</button>
-                                    </div>
-                                    <div class="ios-input-box is-pw">
-                                        <input class="ios-input"
-                                               id="signin-password"
-                                               type="password"
-                                               name="password"
-                                               maxlength="128"
-                                               autocomplete="current-password"
-                                               placeholder="Enter password">
-                                        <button type="button" class="ios-eye-btn" data-pw-toggle="signin-password" aria-label="Show password" aria-pressed="false">
-                                            <span class="pw-eye-show"><?php ui_icon('eye', 'ios-eye-ic'); ?></span>
-                                            <span class="pw-eye-hide" hidden><?php ui_icon('eye-off', 'ios-eye-ic'); ?></span>
-                                        </button>
-                                    </div>
-                                    <p class="ios-caps-hint" data-caps-hint role="status" hidden>
-                                        <?php ui_icon('alert', 'ios-caps-ic'); ?>
-                                        <span>Caps Lock is on</span>
-                                    </p>
-                                </div>
-
-                                <!-- Primary Password Sign-In first in DOM so Enter key submits password login -->
-                                <div class="ios-actions">
-                                    <button type="submit" name="signin_mode" value="password" class="auth-btn-primary" data-loading-label="Signing in…">
-                                        <span data-btn-label>Sign in</span>
-                                        <?php ui_icon('arrow-right', 'auth-btn-ic'); ?>
-                                    </button>
-                                    <div class="ios-or-divider" aria-hidden="true"><span>or</span></div>
-                                    <button type="submit" name="signin_mode" value="otp" class="auth-btn-secondary" data-loading-label="Sending code…">
-                                        <?php ui_icon('mail', 'auth-btn-ic'); ?>
-                                        <span data-btn-label>Sign in with 6-digit email code</span>
-                                    </button>
-                                </div>
-                            </form>
-
-                            <p class="ios-foot-note">
-                                Need access or a password reset? Contact <strong>DepEd RO&nbsp;I – ICT Unit&nbsp;(ORD)</strong>.
-                            </p>
+                            <?php $renderSigninForm(true); ?>
                         </div>
                     </div>
                 </section>

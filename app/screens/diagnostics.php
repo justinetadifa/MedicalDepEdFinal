@@ -15,7 +15,7 @@ $diagCatMeta = [
         'short' => 'Laboratory',
         'icon' => 'flask',
         'upload_label' => 'Upload Laboratory Result',
-        'results_label' => 'View Lab Results',
+        'results_label' => 'Lab Results',
         'desc' => 'Filter longitudinal Chemistry, Hematology, Urinalysis, and Endocrinology results by test name and date.',
         'interp_desc' => 'Review clinician laboratory impressions alongside approved measurements and flagged reference comparisons.',
     ],
@@ -130,11 +130,11 @@ $panelLabelMap = [
             <?php if ($clinic): ?>
                 <span class="diag-kicker">
                     <?php ui_icon($meta['icon'], 'diag-kicker-icon'); ?>
-                    <span><?= h($diagView === 'interpretation' ? $meta['short'] . ' · Clinical Interpretation' : $meta['short'] . ' · Diagnostics Hub') ?></span>
+                    <span><?= h($diagView === 'interpretation' ? $meta['short'] . ' · Clinical Interpretation' : ($diagView === 'trends' ? $meta['short'] . ' · Longitudinal Trends' : $meta['short'] . ' · Diagnostics Hub')) ?></span>
                 </span>
             <?php endif; ?>
-            <h1><?= h($diagView === 'interpretation' ? $meta['short'] . ' Interpretation' : $meta['title']) ?></h1>
-            <p><?= h($diagView === 'interpretation' ? $meta['interp_desc'] : $meta['desc']) ?></p>
+            <h1><?= h($diagView === 'interpretation' ? $meta['short'] . ' Interpretation' : ($diagView === 'trends' ? 'Biomarker Trends' : $meta['title'])) ?></h1>
+            <p><?= h($diagView === 'interpretation' ? $meta['interp_desc'] : ($diagView === 'trends' ? 'Track longitudinal changes across clinic-approved laboratory readings, compare printed reference bands, and inspect exact report dates.' : $meta['desc'])) ?></p>
         </div>
         <div class="actions">
             <?php if (!$clinic): ?>
@@ -159,12 +159,24 @@ $panelLabelMap = [
             <?php endforeach; ?>
         </nav>
 
-        <nav class="diag-mode-switch" aria-label="Display mode">
+        <nav class="diag-mode-switch<?= $diagCat === 'laboratory' ? ' has-trends' : '' ?>" aria-label="Display mode">
             <a class="diag-mode-btn<?= $diagView === 'results' ? ' is-active' : '' ?>"
                href="<?= h($diagUrl(['view' => 'results'])) ?>">
                 <?php ui_icon('eye', 'diag-mode-icon'); ?>
                 <span><?= h($meta['results_label']) ?></span>
             </a>
+            <?php if ($diagCat === 'laboratory'):
+                $trendMultiCnt = (int)($diagBioTrends['summary']['multi_date'] ?? 0);
+            ?>
+                <a class="diag-mode-btn<?= $diagView === 'trends' ? ' is-active' : '' ?>"
+                   href="<?= h($diagUrl(['view' => 'trends'])) ?>">
+                    <?php ui_icon('chart', 'diag-mode-icon'); ?>
+                    <span>Trends</span>
+                    <?php if ($trendMultiCnt > 0): ?>
+                        <strong class="diag-mode-count numeric"><?= $trendMultiCnt ?></strong>
+                    <?php endif; ?>
+                </a>
+            <?php endif; ?>
             <a class="diag-mode-btn<?= $diagView === 'interpretation' ? ' is-active' : '' ?>"
                href="<?= h($diagUrl(['view' => 'interpretation'])) ?>">
                 <?php ui_icon('notes', 'diag-mode-icon'); ?>
@@ -328,7 +340,7 @@ $panelLabelMap = [
             </details>
         </form>
 
-        <?php if ($diagCat === 'laboratory' && $diagView === 'results'): ?>
+        <?php if ($diagCat === 'laboratory' && in_array($diagView, ['results', 'trends'], true)): ?>
             <!-- Clean Swiss Laboratory Panel Tabs (Zero Decorative Colored Dots) -->
             <nav class="diag-panel-tabs" aria-label="Laboratory sub-categories">
                 <a class="diag-panel-tab is-all<?= $diagPanel === '' ? ' is-active' : '' ?>"
@@ -367,8 +379,50 @@ $panelLabelMap = [
         <?php endif; ?>
     </section>
 
+    <!-- ===================== VIEW A0: LONGITUDINAL BIOMARKER TRENDS ===================== -->
+    <?php if ($diagCat === 'laboratory' && $diagView === 'trends'): ?>
+        <?php if ($clinic && !$diagSelectedEmployee): ?>
+            <section class="card lbt-pick-emp">
+                <span class="consult-empty-orb" aria-hidden="true"><?php ui_icon('users'); ?></span>
+                <h3>Select an employee to view longitudinal trends</h3>
+                <p>To prevent mixing readings from different individuals on the same chart, choose a single employee below.</p>
+                <form method="get" class="lbt-pick-form">
+                    <input type="hidden" name="page" value="diagnostics">
+                    <input type="hidden" name="cat" value="laboratory">
+                    <input type="hidden" name="view" value="trends">
+                    <select name="employee" aria-label="Select employee" required>
+                        <option value="">Choose an employee…</option>
+                        <?php foreach ($diagEmployees as $empOpt): ?>
+                            <option value="<?= (int)$empOpt['id'] ?>"><?= h($empOpt['full_name'] . ' · ' . $empOpt['office']) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                    <button type="submit" class="button primary">Open trends</button>
+                </form>
+            </section>
+        <?php elseif ($diagBioTrends !== null): ?>
+            <?php swiss_lab_trend_suite($diagBioTrends, $diagOpenConsultByFinding, $clinic, [
+                'focus' => $diagFocus ?? '',
+                'upload_href' => $uploadHref,
+                'employee_name' => (string)($diagSelectedEmployee['full_name'] ?? ''),
+            ]); ?>
+        <?php endif; ?>
+
     <!-- ===================== VIEW A: LABORATORY RESULTS ===================== -->
-    <?php if ($diagCat === 'laboratory' && $diagView === 'results'): ?>
+    <?php elseif ($diagCat === 'laboratory' && $diagView === 'results'): ?>
+        <?php if ($diagBioTrends !== null && !empty($diagBioTrends['series'])):
+            $tCount = count($diagBioTrends['series']);
+            $tFlagged = (int)($diagBioTrends['summary']['flagged'] ?? 0);
+        ?>
+            <a class="lbt-promo-bar" href="<?= h($diagUrl(['view' => 'trends'])) ?>">
+                <span class="lbt-promo-ic" aria-hidden="true"><?php ui_icon('chart'); ?></span>
+                <span class="lbt-promo-copy">
+                    <strong><?= $tCount ?> longitudinal biomarker <?= $tCount === 1 ? 'trend' : 'trends' ?> available</strong>
+                    <small>Compare readings across report dates with printed reference bands<?= $tFlagged > 0 ? (' · ' . $tFlagged . ' flagged') : '' ?></small>
+                </span>
+                <span class="lbt-promo-cta">Open trends →</span>
+            </a>
+        <?php endif; ?>
+
         <section class="card diag-table-card">
             <div class="panel-title">
                 <div>

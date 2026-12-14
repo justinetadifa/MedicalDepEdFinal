@@ -42,6 +42,22 @@ require __DIR__ . '/chart-heading.php'; ?>
             </details>
         </form>
     </section>
+    <?php if (!empty($chartBioTrends['series'])): ?>
+        <section class="card panel section-top chart-trends-card">
+            <div class="chart-panel-head">
+                <div>
+                    <h2>Longitudinal Biomarker Trends</h2>
+                    <small><?= count($chartBioTrends['series']) ?> multi-date approved <?= count($chartBioTrends['series']) === 1 ? 'trend' : 'trends' ?> · tap any point to inspect report details</small>
+                </div>
+                <a class="text-link" href="<?= h(url('diagnostics', ['cat' => 'laboratory', 'view' => 'trends', 'employee' => $employee['id']])) ?>">Full trend studio →</a>
+            </div>
+            <?php swiss_lab_trend_suite($chartBioTrends, [], true, [
+                'compact' => true,
+                'employee_name' => (string)$employee['full_name'],
+                'upload_href' => url('intake', ['type' => 'laboratory', 'employee' => $employee['id']]),
+            ]); ?>
+        </section>
+    <?php endif; ?>
     <?php if (!$readings): ?><p class="empty">No reviewed results match these filters.</p><?php endif; ?>
     <?php foreach (LAB_PANELS as $panel): if (empty($readings[$panel])) continue; ?>
         <section class="card panel section-top chart-panel-card">

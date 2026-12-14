@@ -387,3 +387,784 @@ function swiss_bp_trend_chart(array $readings, string $title = 'Blood pressure t
     </section>
     <?php
 }
+
+/**
+ * Compute clean human-readable vertical scale [yMin, yMax, ticks] covering both measured values and any printed reference bounds.
+ * Snaps bounds to Wilkinson/Heckbert nice steps (1, 2, 2.5, 5, 10 × 10^k) so Y-axis guides never show messy decimals.
+ */
+function swiss_lab_y_domain(array $points, ?array $refBand): array
+{
+    $vals = array_map(static fn(array $p): float => (float)$p['val'], $points);
+    if ($refBand !== null) {
+        if (($refBand['kind'] ?? '') === 'interval') {
+            $vals[] = (float)$refBand['min'];
+            $vals[] = (float)$refBand['max'];
+        } elseif (isset($refBand['bound'])) {
+            $vals[] = (float)$refBand['bound'];
+        }
+    }
+    $lo = min($vals);
+    $hi = max($vals);
+    $allNonNeg = $lo >= 0.0;
+    $span = $hi - $lo;
+    $pad = $span < 1e-6 ? max(abs($lo) * 0.12, 4.0) : ($span * 0.18);
+    $rawMin = $allNonNeg ? max(0.0, $lo - $pad) : ($lo - $pad);
+    $rawMax = $hi + $pad;
+    $rawSpan = max(1e-6, $rawMax - $rawMin);
+
+    $niceBases = [1.0, 2.0, 2.5, 5.0, 10.0];
+    $exp = floor(log10($rawSpan / 3.2));
+    $mag = pow(10.0, $exp);
+    $step = $mag;
+    foreach ($niceBases as $b) {
+        $cand = $b * $mag;
+        if (($rawSpan / $cand) <= 4.2) {
+            $step = $cand;
+            break;
+        }
+    }
+
+    $yMin = floor(($rawMin + 1e-9) / $step) * $step;
+    if ($allNonNeg && $yMin < 0.0) {
+        $yMin = 0.0;
+    }
+    $yMax = ceil(($rawMax - 1e-9) / $step) * $step;
+
+    // Ensure at most 5 evenly spaced clean ticks by stepping up if rounding added an extra interval.
+    $guard = 0;
+    while ((($yMax - $yMin) / $step) > 4.05 && $guard < 6) {
+        $guard++;
+        $step *= 2.0;
+        $yMin = floor(($rawMin + 1e-9) / $step) * $step;
+        if ($allNonNeg && $yMin < 0.0) {
+            $yMin = 0.0;
+        }
+        $yMax = ceil(($rawMax - 1e-9) / $step) * $step;
+    }
+    if ($yMax - $yMin < 1e-6) {
+        $yMax = $yMin + $step;
+    }
+
+    $ticks = [];
+    $tickCount = max(2, (int)round(($yMax - $yMin) / $step) + 1);
+    for ($i = 0; $i < $tickCount; $i++) {
+        $tv = $yMin + ($i * $step);
+        if ($tv <= $yMax + ($step * 0.02)) {
+            $ticks[] = round($tv, 4);
+        }
+    }
+    return [$yMin, $yMax, $ticks];
+}
+
+/**
+ * Compact CSP-safe inline SVG mini-sparkline for biomarker cards and the Employee Homepage.
+ */
+function swiss_lab_sparkline_mini(array $series, string $gradId = 'lbtMini', bool $compact = false): void
+{
+    $points = $series['points'] ?? [];
+    $count = count($points);
+    if ($count < 2) {
+        return;
+    }
+    $vbW = $compact ? 112 : 420;
+    $vbH = $compact ? 36 : 62;
+    $padL = $compact ? 6.0 : 18.0;
+    $padR = $compact ? 6.0 : 18.0;
+    $padT = $compact ? 6.0 : 11.0;
+    $padB = $compact ? 6.0 : 11.0;
+    $plotW = $vbW - $padL - $padR;
+    $plotH = $vbH - $padT - $padB;
+
+    $refBand = $series['ref_band'] ?? null;
+    [$yMin, $yMax] = swiss_lab_y_domain($points, $refBand);
+    $mapY = static fn(float $v): float => round($padT + (($yMax - $v) / ($yMax - $yMin)) * $plotH, 1);
+
+    $coords = [];
+    $linePts = [];
+    foreach ($points as $i => $p) {
+        $x = round($padL + ($plotW * ($i / max(1, $count - 1))), 1);
+        $y = $mapY((float)$p['val']);
+        $coords[] = ['x' => $x, 'y' => $y, 'p' => $p];
+        $linePts[] = $x . ',' . $y;
+    }
+    $areaPts = $coords[0]['x'] . ',' . ($vbH - $padB) . ' ' . implode(' ', $linePts) . ' ' . $coords[$count - 1]['x'] . ',' . ($vbH - $padB);
+
+    $tone = !empty($series['is_flagged'])
+        ? 'flagged'
+        : (($series['comparison'] ?? '') === 'within_range' ? 'normal' : 'blue');
+    $safeGrad = preg_replace('/[^a-zA-Z0-9_-]/', '', $gradId) ?: 'lbtMini';
+    $strokeCol = match ($tone) {
+        'flagged' => '#dc2626',
+        'normal' => '#0e8656',
+        default => '#1440c6',
+    };
+
+    // Optional printed reference-range band rectangle
+    $bandRect = null;
+    if ($refBand !== null) {
+        if (($refBand['kind'] ?? '') === 'interval') {
+            $bTop = max($padT, $mapY((float)$refBand['max']));
+            $bBot = min($vbH - $padB, $mapY((float)$refBand['min']));
+            if ($bBot > $bTop) {
+                $bandRect = ['y' => $bTop, 'h' => round($bBot - $bTop, 1)];
+            }
+        } elseif (isset($refBand['bound'], $refBand['op'])) {
+            $by = $mapY((float)$refBand['bound']);
+            if (in_array($refBand['op'], ['<', '<='], true)) {
+                $bTop = max($padT, $by);
+                $bBot = $vbH - $padB;
+                if ($bBot > $bTop) {
+                    $bandRect = ['y' => $bTop, 'h' => round($bBot - $bTop, 1)];
+                }
+            } else {
+                $bTop = $padT;
+                $bBot = min($vbH - $padB, $by);
+                if ($bBot > $bTop) {
+                    $bandRect = ['y' => $bTop, 'h' => round($bBot - $bTop, 1)];
+                }
+            }
+        }
+    }
+    ?>
+    <svg class="lbt-mini-svg is-<?= h($tone) ?><?= $compact ? ' is-compact' : '' ?>" viewBox="0 0 <?= $vbW ?> <?= $vbH ?>" role="img" aria-label="<?= h($series['name'] . ' longitudinal sparkline') ?>">
+        <defs>
+            <linearGradient id="<?= h($safeGrad) ?>" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="<?= $strokeCol ?>" stop-opacity="0.22"/>
+                <stop offset="100%" stop-color="<?= $strokeCol ?>" stop-opacity="0.01"/>
+            </linearGradient>
+        </defs>
+        <?php if ($bandRect !== null): ?>
+            <rect class="lbt-mini-ref" x="<?= $padL ?>" y="<?= $bandRect['y'] ?>" width="<?= $plotW ?>" height="<?= $bandRect['h'] ?>" rx="3"/>
+        <?php endif; ?>
+        <polygon fill="url(#<?= h($safeGrad) ?>)" points="<?= h($areaPts) ?>"/>
+        <polyline class="lbt-mini-line" fill="none" stroke="<?= $strokeCol ?>" points="<?= h(implode(' ', $linePts)) ?>"/>
+        <?php foreach ($coords as $idx => $c):
+            $isLast = $idx === ($count - 1);
+            if ($compact && !$isLast && $idx !== 0) {
+                continue;
+            }
+        ?>
+            <?php if ($isLast): ?>
+                <circle class="lbt-mini-halo" cx="<?= $c['x'] ?>" cy="<?= $c['y'] ?>" r="<?= $compact ? '5.5' : '7' ?>" fill="<?= $strokeCol ?>"/>
+            <?php endif; ?>
+            <circle class="lbt-mini-pt<?= $isLast ? ' is-last' : '' ?>" cx="<?= $c['x'] ?>" cy="<?= $c['y'] ?>" r="<?= $isLast ? ($compact ? '3.1' : '3.8') : '2.6' ?>" fill="<?= $isLast ? $strokeCol : '#ffffff' ?>" stroke="<?= $strokeCol ?>"/>
+        <?php endforeach; ?>
+    </svg>
+    <?php
+}
+
+/**
+ * High-resolution interactive SVG longitudinal trend chart for one biomarker inside the Spotlight Stage.
+ */
+function swiss_lab_spotlight_svg(array $series, string $gradId, array $openConsultByFinding = [], bool $clinic = false): void
+{
+    $points = $series['points'];
+    $count = count($points);
+    $vbW = 640;
+    $vbH = 246;
+    $padL = 56.0;
+    $padR = 26.0;
+    $padT = 30.0;
+    $padB = 42.0;
+    $plotW = $vbW - $padL - $padR;
+    $plotH = $vbH - $padT - $padB;
+    $plotBottom = $vbH - $padB;
+
+    $refBand = $series['ref_band'] ?? null;
+    [$yMin, $yMax, $niceTicks] = swiss_lab_y_domain($points, $refBand);
+    $mapY = static fn(float $v): float => round($padT + (($yMax - $v) / ($yMax - $yMin)) * $plotH, 1);
+
+    $shortDate = static function (string $ymd): string {
+        $dt = DateTimeImmutable::createFromFormat('Y-m-d', $ymd);
+        return $dt ? $dt->format('M j, Y') : $ymd;
+    };
+    $axisDate = static function (string $ymd) use ($count): string {
+        $dt = DateTimeImmutable::createFromFormat('Y-m-d', $ymd);
+        if (!$dt) {
+            return $ymd;
+        }
+        return $count <= 4 ? $dt->format('M j, Y') : $dt->format('M Y');
+    };
+
+    $coords = [];
+    $linePts = [];
+    $xInset = $count >= 2 ? 36.0 : 0.0;
+    $xStart = $padL + $xInset;
+    $xSpan = max(1.0, $plotW - ($xInset * 2.0));
+    foreach ($points as $i => $p) {
+        $x = $count === 1
+            ? round($padL + ($plotW / 2), 1)
+            : round($xStart + ($xSpan * ($i / ($count - 1))), 1);
+        $y = $mapY((float)$p['val']);
+        $coords[] = ['x' => $x, 'y' => $y, 'p' => $p];
+        $linePts[] = $x . ',' . $y;
+    }
+    $areaPts = $coords[0]['x'] . ',' . $plotBottom . ' ' . implode(' ', $linePts) . ' ' . $coords[$count - 1]['x'] . ',' . $plotBottom;
+
+    $tone = !empty($series['is_flagged'])
+        ? 'flagged'
+        : (($series['comparison'] ?? '') === 'within_range' ? 'normal' : 'blue');
+    $strokeCol = match ($tone) {
+        'flagged' => '#dc2626',
+        'normal' => '#0e8656',
+        default => '#1440c6',
+    };
+    $safeGrad = preg_replace('/[^a-zA-Z0-9_-]/', '', $gradId) ?: 'lbtSpot';
+
+    // Clean rounded horizontal grid ticks
+    $yTicks = [];
+    foreach ($niceTicks as $val) {
+        $yTicks[] = [
+            'val' => format_trend_number((float)$val),
+            'y' => $mapY((float)$val),
+        ];
+    }
+
+    // Printed reference band overlay (only when genuinely printed & unit-compatible)
+    $bandRect = null;
+    $bandLines = [];
+    $bandTagY = null;
+    if ($refBand !== null) {
+        if (($refBand['kind'] ?? '') === 'interval') {
+            $bTop = max($padT, $mapY((float)$refBand['max']));
+            $bBot = min($plotBottom, $mapY((float)$refBand['min']));
+            if ($bBot > $bTop) {
+                $bandRect = ['y' => $bTop, 'h' => round($bBot - $bTop, 1)];
+                $bandLines = [$bTop, $bBot];
+                $bandTagY = round($bTop + 13.0, 1);
+            }
+        } elseif (isset($refBand['bound'], $refBand['op'])) {
+            $by = $mapY((float)$refBand['bound']);
+            if (in_array($refBand['op'], ['<', '<='], true)) {
+                $bTop = max($padT, $by);
+                if ($plotBottom > $bTop) {
+                    $bandRect = ['y' => $bTop, 'h' => round($plotBottom - $bTop, 1)];
+                    $bandLines = [$bTop];
+                    $bandTagY = round($bTop + 13.0, 1);
+                }
+            } else {
+                $bBot = min($plotBottom, $by);
+                if ($bBot > $padT) {
+                    $bandRect = ['y' => $padT, 'h' => round($bBot - $padT, 1)];
+                    $bandLines = [$bBot];
+                    $bandTagY = round($padT + 13.0, 1);
+                }
+            }
+        }
+    }
+    ?>
+    <svg class="lbt-spot-svg is-<?= h($tone) ?>" viewBox="0 0 <?= $vbW ?> <?= $vbH ?>" role="img"
+         aria-label="<?= h($series['name'] . ' longitudinal chart across ' . $count . ' readings') ?>">
+        <defs>
+            <linearGradient id="<?= h($safeGrad) ?>" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="<?= $strokeCol ?>" stop-opacity="0.18"/>
+                <stop offset="100%" stop-color="<?= $strokeCol ?>" stop-opacity="0.01"/>
+            </linearGradient>
+        </defs>
+
+        <!-- Horizontal scale guides + subtle unit label -->
+        <?php if (!empty($series['unit'])): ?>
+            <text class="lbt-axis-unit" x="<?= $padL - 10 ?>" y="14" text-anchor="end"><?= h($series['unit']) ?></text>
+        <?php endif; ?>
+        <?php foreach ($yTicks as $tk): ?>
+            <line class="lbt-grid-line" x1="<?= $padL ?>" y1="<?= $tk['y'] ?>" x2="<?= $vbW - $padR ?>" y2="<?= $tk['y'] ?>"/>
+            <text class="lbt-axis-y numeric" x="<?= $padL - 10 ?>" y="<?= round($tk['y'] + 3.5, 1) ?>" text-anchor="end"><?= h($tk['val']) ?></text>
+        <?php endforeach; ?>
+
+        <!-- Printed Reference-Range Band (omitted honestly when lab sheet had no printed range) -->
+        <?php if ($bandRect !== null): ?>
+            <rect class="lbt-ref-band" x="<?= $padL ?>" y="<?= $bandRect['y'] ?>" width="<?= $plotW ?>" height="<?= $bandRect['h'] ?>" rx="4"/>
+            <?php foreach ($bandLines as $by): ?>
+                <line class="lbt-ref-dash" x1="<?= $padL ?>" y1="<?= $by ?>" x2="<?= $vbW - $padR ?>" y2="<?= $by ?>"/>
+            <?php endforeach; ?>
+            <?php if ($bandTagY !== null): ?>
+                <text class="lbt-ref-lbl" x="<?= $vbW - $padR - 6 ?>" y="<?= $bandTagY ?>" text-anchor="end">Printed ref: <?= h($refBand['display']) ?></text>
+            <?php endif; ?>
+        <?php endif; ?>
+
+        <!-- Smooth Gradient Area + Trend Polyline -->
+        <?php if ($count >= 2): ?>
+            <polygon class="lbt-area" fill="url(#<?= h($safeGrad) ?>)" points="<?= h($areaPts) ?>"/>
+            <polyline class="lbt-line" fill="none" stroke="<?= $strokeCol ?>" points="<?= h(implode(' ', $linePts)) ?>"/>
+        <?php endif; ?>
+
+        <!-- Interactive Accessible Reading Nodes -->
+        <?php foreach ($coords as $i => $c):
+            $p = $c['p'];
+            $isLast = $i === ($count - 1);
+            $pComp = (string)($p['eval']['comparison'] ?? 'needs_clinician_review');
+            $pFlag = !empty($p['eval']['printed_flag']);
+            $pIsFlagged = in_array($pComp, ['above_range', 'below_range'], true) || $pFlag;
+            $ptCol = $pIsFlagged
+                ? '#dc2626'
+                : ($pComp === 'within_range' ? '#0e8656' : '#1440c6');
+            $ptStatusLbl = (string)($p['eval']['comparison_label'] ?? 'Needs clinician review');
+            $ptStatusCls = $pIsFlagged
+                ? 'is-abnormal'
+                : ($pComp === 'within_range' ? 'is-normal' : 'is-review');
+            $prevPt = $i > 0 ? $coords[$i - 1]['p'] : null;
+            $ptDeltaStr = 'Initial reading in view';
+            if ($prevPt !== null) {
+                $d = $p['val'] - $prevPt['val'];
+                $s = $d > 1e-6 ? '+' : ($d < -1e-6 ? '-' : '');
+                $ptDeltaStr = abs($d) < 1e-6
+                    ? ('No change vs ' . $shortDate($prevPt['date']))
+                    : ($s . format_trend_number(abs($d), $p['val_raw']) . ($series['unit'] !== '' ? ' ' . $series['unit'] : '') . ' vs ' . $shortDate($prevPt['date']));
+            }
+            // Per-point traceable consultation deep-link (Employee) or original scan metadata (Clinic)
+            $ptConsultHref = '';
+            $ptConsultLabel = '';
+            $ptConsultOpen = '0';
+            if (!$clinic) {
+                $ptFindingKey = (string)($p['eval']['finding_key'] ?? ('lab:' . $p['report_id'] . ':' . $p['row_order']));
+                $ptOpenC = $openConsultByFinding[$ptFindingKey] ?? null;
+                if ($ptOpenC) {
+                    $ptConsultHref = url('consult', ['id' => (int)$ptOpenC['id']]);
+                    $ptConsultLabel = 'Open active consult';
+                    $ptConsultOpen = '1';
+                } else {
+                    $ptConsultHref = url('consult_new', [
+                        'kind' => 'lab_result',
+                        'source_id' => (int)$p['report_id'],
+                        'item' => (string)$p['row_order'],
+                    ]);
+                    $ptConsultLabel = $pIsFlagged ? 'Discuss flagged result' : 'Discuss with clinic';
+                }
+            }
+            $ptScanHref = !empty($p['storage_key']) ? url('source', ['id' => (int)$p['report_id'], 'inline' => '1']) : '';
+            $ptScanSub = trim($shortDate($p['date']) . ($p['laboratory'] !== '' ? ' · ' . $p['laboratory'] : ''));
+
+            $showValLbl = $count <= 7 || $i === 0 || $isLast || ($i % 2 === 0);
+            $showXAxis = $count <= 6 || $i === 0 || $isLast || ($i % 2 === 0);
+            $valY = $c['y'] < ($padT + 22) ? round($c['y'] + 21, 1) : round($c['y'] - 13, 1);
+        ?>
+            <g class="lbt-node<?= $isLast ? ' is-selected' : '' ?>"
+               tabindex="0"
+               role="button"
+               data-lbt-point
+               data-index="<?= $i + 1 ?>"
+               data-total="<?= $count ?>"
+               data-date="<?= h($shortDate($p['date'])) ?>"
+               data-val="<?= h(trim($p['val_display'] . ' ' . $series['unit'])) ?>"
+               data-delta="<?= h($ptDeltaStr) ?>"
+               data-ref="<?= h($p['reference_range'] !== '' ? $p['reference_range'] : 'Not printed on lab sheet') ?>"
+               data-status="<?= h($ptStatusLbl) ?>"
+               data-status-cls="<?= h($ptStatusCls) ?>"
+               data-lab="<?= h($p['laboratory'] !== '' ? $p['laboratory'] : 'Approved laboratory report') ?>"
+               data-report-no="<?= h($p['report_no']) ?>"
+               data-report-href="<?= h(url('report', ['id' => $p['report_id']])) ?>"
+               data-remark="<?= h($p['remark']) ?>"
+               data-consult-href="<?= h($ptConsultHref) ?>"
+               data-consult-label="<?= h($ptConsultLabel) ?>"
+               data-consult-flagged="<?= $pIsFlagged ? '1' : '0' ?>"
+               data-consult-open="<?= $ptConsultOpen ?>"
+               data-scan-href="<?= h($ptScanHref) ?>"
+               data-scan-id="<?= (int)$p['report_id'] ?>"
+               data-scan-mime="<?= h((string)$p['source_mime']) ?>"
+               data-scan-title="<?= h($p['report_no']) ?>"
+               data-scan-sub="<?= h($ptScanSub) ?>"
+               aria-pressed="<?= $isLast ? 'true' : 'false' ?>"
+               aria-label="<?= h($shortDate($p['date']) . ': ' . trim($p['val_display'] . ' ' . $series['unit']) . ' — ' . $ptStatusLbl) ?>">
+                <title><?= h($shortDate($p['date']) . ': ' . trim($p['val_display'] . ' ' . $series['unit']) . ' (' . $ptStatusLbl . ')') ?></title>
+                <line class="lbt-drop-guide" x1="<?= $c['x'] ?>" y1="<?= $c['y'] ?>" x2="<?= $c['x'] ?>" y2="<?= $plotBottom ?>"/>
+                <circle class="lbt-hit" cx="<?= $c['x'] ?>" cy="<?= $c['y'] ?>" r="18"/>
+                <circle class="lbt-node-halo" cx="<?= $c['x'] ?>" cy="<?= $c['y'] ?>" r="11" fill="<?= $ptCol ?>"/>
+                <circle class="lbt-node-dot" cx="<?= $c['x'] ?>" cy="<?= $c['y'] ?>" r="<?= $isLast ? '5.8' : '4.6' ?>" fill="#ffffff" stroke="<?= $ptCol ?>"/>
+                <?php if ($showValLbl): ?>
+                    <text class="lbt-node-val numeric<?= $isLast ? ' is-last' : '' ?>" x="<?= $c['x'] ?>" y="<?= $valY ?>" text-anchor="middle"><?= h($p['val_display']) ?></text>
+                <?php endif; ?>
+                <?php if ($showXAxis): ?>
+                    <text class="lbt-axis-x<?= $isLast ? ' is-last' : '' ?>" x="<?= $c['x'] ?>" y="<?= $vbH - 14 ?>" text-anchor="middle"><?= h($axisDate($p['date'])) ?></text>
+                <?php endif; ?>
+            </g>
+        <?php endforeach; ?>
+    </svg>
+    <?php
+}
+
+/**
+ * Full Interactive Longitudinal Biomarker Trend Studio — rendered inside Clinical Diagnostics (?page=diagnostics&view=trends)
+ * and compactly inside the Clinic Employee Chart (?page=chart). 100% CSP-compliant (zero inline styles or scripts).
+ */
+function swiss_lab_trend_suite(array $bundle, array $openConsultByFinding, bool $clinic, array $opts = []): void
+{
+    $seriesList = $bundle['series'] ?? [];
+    $baselines = $bundle['baselines'] ?? [];
+    $summary = $bundle['summary'] ?? [];
+    $focusKey = strtolower(trim((string)($opts['focus'] ?? '')));
+    $uploadHref = (string)($opts['upload_href'] ?? url('intake', ['type' => 'laboratory']));
+    $compact = !empty($opts['compact']);
+    $employeeName = trim((string)($opts['employee_name'] ?? ''));
+
+    // Determine initially active spotlight biomarker (deep-linked ?focus=<test_key> or top-priority series)
+    $activeIdx = 0;
+    if ($focusKey !== '' && $seriesList) {
+        foreach ($seriesList as $idx => $s) {
+            if (strtolower($s['test_key']) === $focusKey || strtolower($s['series_id']) === $focusKey) {
+                $activeIdx = $idx;
+                break;
+            }
+        }
+    }
+
+    $fmtShort = static function (string $ymd): string {
+        if ($ymd === '') {
+            return '—';
+        }
+        $dt = DateTimeImmutable::createFromFormat('Y-m-d', $ymd);
+        return $dt ? $dt->format('M Y') : $ymd;
+    };
+    $fmtFull = static function (string $ymd): string {
+        if ($ymd === '') {
+            return '—';
+        }
+        $dt = DateTimeImmutable::createFromFormat('Y-m-d', $ymd);
+        return $dt ? $dt->format('M j, Y') : $ymd;
+    };
+
+    $spanText = 'No dated history';
+    if (!empty($summary['first_date']) && !empty($summary['latest_date'])) {
+        $spanText = $summary['first_date'] === $summary['latest_date']
+            ? $fmtFull($summary['latest_date'])
+            : ($fmtShort($summary['first_date']) . ' – ' . $fmtShort($summary['latest_date']));
+    }
+
+    $panelSlugMap = [
+        'Chemistry' => 'chem',
+        'Hematology' => 'hema',
+        'Urinalysis' => 'urin',
+        'Endocrinology/Tumor Markers' => 'endo',
+        'Unclassified' => 'other',
+    ];
+    $panelShort = static fn(string $p): string => $p === 'Endocrinology/Tumor Markers' ? 'Endocrinology' : $p;
+
+    $dirArrow = static fn(string $d): string => match ($d) {
+        'up' => '↑',
+        'down' => '↓',
+        default => '→',
+    };
+
+    $buildConsultLink = static function (array $item) use ($openConsultByFinding, $clinic): ?array {
+        if ($clinic) {
+            return null;
+        }
+        $fk = $item['finding_key'];
+        if (isset($openConsultByFinding[$fk])) {
+            return [
+                'href' => url('consult', ['id' => (int)$openConsultByFinding[$fk]['id']]),
+                'label' => 'Open active consult',
+                'is_open' => true,
+            ];
+        }
+        return [
+            'href' => url('consult_new', [
+                'kind' => $item['source_kind'],
+                'source_id' => $item['source_record_id'],
+                'item' => $item['source_item_key'],
+            ]),
+            'label' => !empty($item['is_flagged']) ? 'Discuss flagged result' : 'Discuss with clinic',
+            'is_open' => false,
+        ];
+    };
+    ?>
+    <section class="lbt-suite<?= $compact ? ' is-compact' : '' ?>" data-lbt-suite aria-label="Longitudinal laboratory biomarker trends">
+        <?php if (!$compact): ?>
+            <!-- 4-Card Trend Overview Ribbon -->
+            <div class="lbt-kpi-strip" role="region" aria-label="Biomarker trend summary">
+                <div class="lbt-kpi is-blue">
+                    <span class="lbt-kpi-kicker">Tracked biomarkers</span>
+                    <strong class="numeric"><?= (int)($summary['tracked'] ?? 0) ?></strong>
+                    <small>Clinic-approved numeric tests</small>
+                </div>
+                <div class="lbt-kpi">
+                    <span class="lbt-kpi-kicker">Multi-date trends</span>
+                    <strong class="numeric"><?= (int)($summary['multi_date'] ?? 0) ?></strong>
+                    <small>Tests with 2+ dated readings</small>
+                </div>
+                <div class="lbt-kpi<?= ((int)($summary['flagged'] ?? 0)) > 0 ? ' is-flagged' : '' ?>">
+                    <span class="lbt-kpi-kicker">Flagged latest</span>
+                    <strong class="numeric"><?= (int)($summary['flagged'] ?? 0) ?></strong>
+                    <small><?= ((int)($summary['flagged'] ?? 0)) > 0 ? 'Outside printed ref or flagged' : 'No out-of-range flags' ?></small>
+                </div>
+                <div class="lbt-kpi">
+                    <span class="lbt-kpi-kicker">History span</span>
+                    <strong class="lbt-kpi-span"><?= h($spanText) ?></strong>
+                    <small><?= $employeeName !== '' ? h($employeeName) : 'Approved lab timeline' ?></small>
+                </div>
+            </div>
+        <?php endif; ?>
+
+        <?php if (!$seriesList && !$baselines): ?>
+            <div class="card consult-empty-box lbt-empty">
+                <span class="consult-empty-orb" aria-hidden="true"><?php ui_icon('chart'); ?></span>
+                <h3>No approved numeric laboratory readings yet</h3>
+                <p>Biomarker trend lines appear automatically once clinic staff review and approve dated laboratory reports.</p>
+                <a class="consult-empty-cta" href="<?= h($uploadHref) ?>">Upload laboratory report →</a>
+            </div>
+        <?php else: ?>
+            <?php if ($seriesList): ?>
+                <!-- Featured Interactive Spotlight Chart Stage (switches seamlessly via data-lbt-select) -->
+                <div class="card lbt-spotlight" id="lbt-spotlight-stage" data-lbt-spotlight>
+                    <?php foreach ($seriesList as $idx => $s):
+                        $isActive = $idx === $activeIdx;
+                        $latest = $s['latest'];
+                        $prior = $s['prior'];
+                        $pSlug = $panelSlugMap[$s['panel']] ?? 'other';
+                        $consultCta = $buildConsultLink($s);
+                        $pctStr = $s['pct_change'] !== null
+                            ? (' (' . ($s['pct_change'] > 0 ? '+' : '') . format_trend_number((float)$s['pct_change']) . '%)')
+                            : '';
+                    ?>
+                        <div class="lbt-spot-panel<?= $isActive ? ' is-active' : '' ?>"
+                             data-lbt-panel="<?= h($s['series_id']) ?>"
+                             <?= $isActive ? '' : 'hidden' ?>>
+                            <div class="lbt-spot-head">
+                                <div class="lbt-spot-title-col">
+                                    <div class="lbt-spot-meta-row">
+                                        <span class="diag-panel-chip is-<?= h($pSlug) ?>"><?= h($panelShort($s['panel'])) ?></span>
+                                        <span class="lbt-spot-count numeric"><?= (int)$s['count'] ?> readings · <?= h($fmtShort($s['first']['date'])) ?> – <?= h($fmtShort($latest['date'])) ?></span>
+                                        <?php if ($s['alt_unit_note'] !== ''): ?>
+                                            <span class="lbt-alt-unit" title="SI unit reading from the same report">SI: <?= h($s['alt_unit_note']) ?></span>
+                                        <?php endif; ?>
+                                    </div>
+                                    <h2 class="lbt-spot-name"><?= h($s['name']) ?></h2>
+                                </div>
+
+                                <div class="lbt-spot-num-col">
+                                    <div class="lbt-spot-val numeric">
+                                        <strong><?= h($latest['val_display']) ?></strong>
+                                        <?php if ($s['unit'] !== ''): ?><span><?= h($s['unit']) ?></span><?php endif; ?>
+                                    </div>
+                                    <div class="lbt-spot-badges">
+                                        <span class="lbt-delta-pill is-<?= h($s['direction']) ?> numeric">
+                                            <?= h($dirArrow($s['direction']) . ' ' . $s['delta_display'] . $pctStr) ?>
+                                        </span>
+                                        <?php if ($s['eval']): finding_badge($s['eval']); endif; ?>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- High-Resolution Interactive SVG Canvas -->
+                            <div class="lbt-spot-canvas">
+                                <?php swiss_lab_spotlight_svg($s, 'lbtSpotGrad_' . $idx . '_' . $s['series_id'], $openConsultByFinding, $clinic); ?>
+                            </div>
+
+                            <!-- Compact Swiss Min / Max / Span / Reference Micro-Stats Strip -->
+                            <div class="lbt-stat-strip" role="group" aria-label="Biomarker range summary">
+                                <div class="lbt-stat-cell">
+                                    <span>Lowest</span>
+                                    <strong class="numeric"><?= h(trim(format_trend_number((float)$s['min_val'], $latest['val_raw']) . ($s['unit'] !== '' ? ' ' . $s['unit'] : ''))) ?></strong>
+                                </div>
+                                <div class="lbt-stat-cell">
+                                    <span>Highest</span>
+                                    <strong class="numeric"><?= h(trim(format_trend_number((float)$s['max_val'], $latest['val_raw']) . ($s['unit'] !== '' ? ' ' . $s['unit'] : ''))) ?></strong>
+                                </div>
+                                <div class="lbt-stat-cell">
+                                    <span>Overall span</span>
+                                    <strong class="numeric"><?= h($s['span_delta_display'] !== '' ? $s['span_delta_display'] : '—') ?></strong>
+                                </div>
+                                <div class="lbt-stat-cell">
+                                    <span>Printed ref</span>
+                                    <strong><?= h($s['ref_band'] !== null ? $s['ref_band']['display'] : 'Not on sheet') ?></strong>
+                                </div>
+                            </div>
+
+                            <!-- Live Point Inspector Strip (updates on hover, focus, tap, keyboard arrows, or steppers) -->
+                            <?php
+                            $initComp = (string)($latest['eval']['comparison'] ?? 'needs_clinician_review');
+                            $initIsFlag = in_array($initComp, ['above_range', 'below_range'], true) || !empty($latest['eval']['printed_flag']);
+                            $initCls = $initIsFlag
+                                ? 'is-abnormal'
+                                : ($initComp === 'within_range' ? 'is-normal' : 'is-review');
+                            $initStatusLbl = (string)($latest['eval']['comparison_label'] ?? 'Needs clinician review');
+                            $initDelta = $prior
+                                ? ($s['delta_display'] . ' vs ' . $fmtFull($prior['date']))
+                                : 'Initial reading in view';
+                            ?>
+                            <div class="lbt-inspector" data-lbt-inspector aria-live="polite">
+                                <div class="lbt-insp-main">
+                                    <div class="lbt-insp-kicker-row">
+                                        <span class="lbt-insp-kicker">Selected reading</span>
+                                        <span class="lbt-insp-status <?= h($initCls) ?>" data-insp-status><?= h($initStatusLbl) ?></span>
+                                        <?php if ((int)$s['count'] >= 2): ?>
+                                            <span class="lbt-insp-stepper" role="group" aria-label="Step between readings">
+                                                <button type="button" class="lbt-step-btn" data-lbt-step="-1" aria-label="Previous reading">‹</button>
+                                                <span class="lbt-step-pos numeric" data-insp-pos><?= (int)$s['count'] ?> / <?= (int)$s['count'] ?></span>
+                                                <button type="button" class="lbt-step-btn" data-lbt-step="1" aria-label="Next reading">›</button>
+                                            </span>
+                                        <?php endif; ?>
+                                    </div>
+                                    <div class="lbt-insp-line">
+                                        <strong class="numeric" data-insp-val><?= h(trim($latest['val_display'] . ' ' . $s['unit'])) ?></strong>
+                                        <span class="lbt-insp-sep" aria-hidden="true">·</span>
+                                        <span data-insp-date><?= h($fmtFull($latest['date'])) ?></span>
+                                        <span class="lbt-insp-delta numeric" data-insp-delta><?= h($initDelta) ?></span>
+                                    </div>
+                                    <small class="lbt-insp-sub">
+                                        <span data-insp-lab><?= h($latest['laboratory'] !== '' ? $latest['laboratory'] : 'Approved laboratory report') ?></span>
+                                        · Ref: <span data-insp-ref><?= h($latest['reference_range'] !== '' ? $latest['reference_range'] : 'Not printed on lab sheet') ?></span>
+                                        <span class="lbt-insp-remark" data-insp-remark<?= $latest['remark'] === '' ? ' hidden' : '' ?>><?= $latest['remark'] !== '' ? (' · Note: ' . h($latest['remark'])) : '' ?></span>
+                                    </small>
+                                </div>
+                                <div class="lbt-insp-acts">
+                                    <a class="lbt-insp-report" data-insp-report-link href="<?= h(url('report', ['id' => $latest['report_id']])) ?>">
+                                        <span data-insp-report-no><?= h($latest['report_no']) ?></span> →
+                                    </a>
+                                    <?php if ($consultCta !== null): ?>
+                                        <a class="button <?= !empty($s['is_flagged']) ? 'primary' : 'secondary' ?> lbt-consult-btn"
+                                           data-insp-consult-link
+                                           href="<?= h($consultCta['href']) ?>">
+                                            <?php ui_icon('message', 'diag-btn-icon'); ?>
+                                            <span data-insp-consult-label><?= h($consultCta['label']) ?></span>
+                                        </a>
+                                    <?php else: ?>
+                                        <a class="diag-orig-link"
+                                           data-insp-scan-link
+                                           href="<?= h(!empty($latest['storage_key']) ? url('source', ['id' => $latest['report_id'], 'inline' => '1']) : '#') ?>"
+                                           <?= !empty($latest['storage_key']) ? scan_viewer_attrs((int)$latest['report_id'], (string)$latest['source_mime'], $latest['report_no'], trim($fmtFull($latest['date']) . ($latest['laboratory'] !== '' ? ' · ' . $latest['laboratory'] : ''))) : 'hidden' ?>>View scan</a>
+                                    <?php endif; ?>
+                                </div>
+                            </div>
+
+                            <p class="lbt-clinical-note">
+                                <?php if ($s['ref_band'] !== null): ?>
+                                    Shaded band reflects the printed laboratory reference range (<?= h($s['ref_band']['display']) ?><?= !empty($s['ref_band']['sex_note']) ? ' · ' . h($s['ref_band']['sex_note']) : '' ?>).
+                                <?php else: ?>
+                                    No printed reference range was recorded on this lab sheet; only measured numeric change is shown.
+                                <?php endif; ?>
+                                Hover, tap, or use ← / → keys on chart nodes to inspect each exact report.
+                            </p>
+                        </div>
+                    <?php endforeach; ?>
+                </div>
+
+                <!-- Client-Side Panel & Flagged Filter Bar (Instant Zero-Reload Filtering across Trends & Baselines) -->
+                <?php if (!$compact && (count($seriesList) + count($baselines)) > 1):
+                    $allCombined = array_merge($seriesList, $baselines);
+                    $flaggedTotal = count(array_filter($allCombined, static fn(array $x): bool => !empty($x['is_flagged'])));
+                    $seenPanels = [];
+                    foreach ($allCombined as $itemRow) {
+                        $seenPanels[$itemRow['panel']] = ($seenPanels[$itemRow['panel']] ?? 0) + 1;
+                    }
+                ?>
+                    <div class="lbt-filter-bar" data-lbt-filters role="toolbar" aria-label="Filter biomarkers by panel or flag status">
+                        <button type="button" class="lbt-chip is-active" data-lbt-filter="all" aria-pressed="true">
+                            All <strong><?= count($allCombined) ?></strong>
+                        </button>
+                        <?php if ($flaggedTotal > 0): ?>
+                            <button type="button" class="lbt-chip is-flagged-chip" data-lbt-filter="flagged" aria-pressed="false">
+                                Flagged <strong><?= $flaggedTotal ?></strong>
+                            </button>
+                        <?php endif; ?>
+                        <?php foreach ($seenPanels as $pName => $pCnt): ?>
+                            <button type="button" class="lbt-chip" data-lbt-filter="panel:<?= h($pName) ?>" aria-pressed="false">
+                                <?= h($panelShort($pName)) ?> <strong><?= $pCnt ?></strong>
+                            </button>
+                        <?php endforeach; ?>
+                    </div>
+                <?php endif; ?>
+
+                <!-- Selectable Multi-Date Biomarker Sparkline Card Grid -->
+                <div class="lbt-grid" data-lbt-grid>
+                    <?php foreach ($seriesList as $idx => $s):
+                        $isActive = $idx === $activeIdx;
+                        $latest = $s['latest'];
+                        $pSlug = $panelSlugMap[$s['panel']] ?? 'other';
+                        $pctStr = $s['pct_change'] !== null
+                            ? (' · ' . ($s['pct_change'] > 0 ? '+' : '') . format_trend_number((float)$s['pct_change']) . '%')
+                            : '';
+                    ?>
+                        <article class="card lbt-card<?= $isActive ? ' is-selected' : '' ?><?= !empty($s['is_flagged']) ? ' is-flagged' : '' ?>"
+                                 data-lbt-card
+                                 data-lbt-target="<?= h($s['series_id']) ?>"
+                                 data-lbt-panel-name="<?= h($s['panel']) ?>"
+                                 data-lbt-flagged="<?= !empty($s['is_flagged']) ? '1' : '0' ?>">
+                            <button type="button" class="lbt-card-select" data-lbt-select="<?= h($s['series_id']) ?>"
+                                    aria-pressed="<?= $isActive ? 'true' : 'false' ?>">
+                                <div class="lbt-card-top">
+                                    <span class="diag-panel-chip is-<?= h($pSlug) ?>"><?= h($panelShort($s['panel'])) ?></span>
+                                    <?php if ($s['eval']): finding_badge($s['eval']); endif; ?>
+                                </div>
+
+                                <div class="lbt-card-head">
+                                    <h3 class="lbt-card-name"><?= h($s['name']) ?></h3>
+                                    <div class="lbt-card-metric numeric">
+                                        <strong><?= h($latest['val_display']) ?></strong>
+                                        <?php if ($s['unit'] !== ''): ?><span><?= h($s['unit']) ?></span><?php endif; ?>
+                                    </div>
+                                </div>
+
+                                <div class="lbt-card-spark">
+                                    <?php swiss_lab_sparkline_mini($s, 'lbtCardGrad_' . $idx . '_' . $s['series_id'], false); ?>
+                                </div>
+
+                                <div class="lbt-card-foot">
+                                    <span class="lbt-delta-pill is-<?= h($s['direction']) ?> numeric">
+                                        <?= h($dirArrow($s['direction']) . ' ' . $s['delta_display'] . $pctStr) ?>
+                                    </span>
+                                    <small class="numeric">
+                                        <?= (int)$s['count'] ?> pts · <?= h($fmtShort($s['first']['date'])) ?>–<?= h($fmtShort($latest['date'])) ?>
+                                        <?= $s['ref_band'] !== null ? (' · Ref ' . h($s['ref_band']['display'])) : '' ?>
+                                    </small>
+                                </div>
+                            </button>
+                        </article>
+                    <?php endforeach; ?>
+                </div>
+                <p class="lbt-filter-empty" data-lbt-grid-empty hidden>No multi-date trends in this filter — check matching single-reading baselines below or switch back to <strong>All</strong>.</p>
+            <?php else: ?>
+                <div class="card lbt-notice-strip">
+                    <div class="lbt-notice-copy">
+                        <strong>Single-date baseline records on file</strong>
+                        <p>At least 2 dated approved laboratory reports for the same test and unit are required before a trend line is drawn. Your latest baseline values are listed below.</p>
+                    </div>
+                    <a class="button primary" href="<?= h($uploadHref) ?>">Upload next APE lab →</a>
+                </div>
+            <?php endif; ?>
+
+            <!-- Single-Reading Baselines (Honest Snapshot — Never Plotted as a Fake Trend Line) -->
+            <?php if ($baselines && !$compact): ?>
+                <div class="lbt-baselines-sec" data-lbt-baselines-sec>
+                    <div class="lbt-sec-head">
+                        <div>
+                            <h3>Single-reading baselines</h3>
+                            <small><?= count($baselines) ?> approved <?= count($baselines) === 1 ? 'biomarker' : 'biomarkers' ?> with 1 dated reading — upload your next APE lab to unlock trend charts</small>
+                        </div>
+                    </div>
+                    <div class="lbt-base-grid">
+                        <?php foreach ($baselines as $b):
+                            $latest = $b['latest'];
+                            $pSlug = $panelSlugMap[$b['panel']] ?? 'other';
+                            $consultCta = $buildConsultLink($b);
+                        ?>
+                            <article class="card lbt-base-card<?= !empty($b['is_flagged']) ? ' is-flagged' : '' ?>"
+                                     data-lbt-base-card
+                                     data-lbt-panel-name="<?= h($b['panel']) ?>"
+                                     data-lbt-flagged="<?= !empty($b['is_flagged']) ? '1' : '0' ?>">
+                                <div class="lbt-card-top">
+                                    <span class="diag-panel-chip is-<?= h($pSlug) ?>"><?= h($panelShort($b['panel'])) ?></span>
+                                    <?php if ($b['eval']): finding_badge($b['eval']); endif; ?>
+                                </div>
+                                <div class="lbt-base-main">
+                                    <strong><?= h($b['name']) ?></strong>
+                                    <span class="lbt-base-val numeric"><?= h(trim($latest['val_display'] . ' ' . $b['unit'])) ?></span>
+                                </div>
+                                <small class="lbt-base-meta">
+                                    <?= h($fmtFull($latest['date'])) ?>
+                                    <?= $latest['reference_range'] !== '' ? (' · Ref: ' . h($latest['reference_range'])) : ' · Ref not printed' ?>
+                                </small>
+                                <div class="lbt-base-acts">
+                                    <a class="table-link" href="<?= h(url('report', ['id' => $latest['report_id']])) ?>"><?= h($latest['report_no']) ?></a>
+                                    <?php if ($consultCta !== null): ?>
+                                        <a class="lbt-base-consult" href="<?= h($consultCta['href']) ?>"><?= h($consultCta['label']) ?> →</a>
+                                    <?php endif; ?>
+                                </div>
+                            </article>
+                        <?php endforeach; ?>
+                    </div>
+                </div>
+            <?php endif; ?>
+        <?php endif; ?>
+    </section>
+    <?php
+}
