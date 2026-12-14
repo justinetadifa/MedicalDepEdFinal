@@ -10,7 +10,7 @@ $linkedEmp = !empty($user['employee_id']) ? employee_by_id($db, (int)$user['empl
 $empClassInfo = $linkedEmp ? parse_employment_status((string)($linkedEmp['employment_status'] ?? '')) : null;
 $currentAvatarUrl = account_avatar_url($user);
 ?>
-<a class="text-link" href="<?= h(url(home_page($user))) ?>">← Back to <?= $workspaceMode === 'employee' ? 'My health' : ($user['role'] === 'ict' ? 'User directory' : 'Clinic overview') ?></a>
+<a class="text-link back-pill-link" href="<?= h(url(home_page($user))) ?>">← Back to <?= $workspaceMode === 'employee' ? 'My health' : ($user['role'] === 'ict' ? 'User directory' : 'Clinic overview') ?></a>
 
 <div class="page-heading sec-heading">
     <div>
@@ -88,7 +88,7 @@ $currentAvatarUrl = account_avatar_url($user);
                 <dt>Sign-in password</dt>
                 <dd>
                     <?php if ($mustChangePw): ?>
-                        <span class="sec-temp-note"><span class="default-pw-mark" aria-hidden="true">*</span> Temporary password</span>
+                        <span class="sec-temp-note"><?php ui_icon('lock', 'sec-lock-ic'); ?><span>Temporary password</span></span>
                     <?php elseif ($hasPassword): ?>
                         <span class="sec-ok-note">Personal password set</span>
                     <?php else: ?>
@@ -109,7 +109,7 @@ $currentAvatarUrl = account_avatar_url($user);
             <h2><?= $hasPassword ? 'Update password' : 'Set a sign-in password' ?></h2>
             <?php if ($mustChangePw): ?>
                 <p class="sec-pw-alert" role="status">
-                    <span class="default-pw-mark" aria-hidden="true">*</span>
+                    <?php ui_icon('lock', 'sec-lock-ic'); ?>
                     <span>Using a temporary ICT password — enter it below to replace it with your own.</span>
                 </p>
             <?php else: ?>

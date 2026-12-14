@@ -196,7 +196,6 @@ if ($page === 'reports'): ?>
                                 <?php if ($showOfficeHeader): ?>
                                     <div class="office-subbar">
                                         <div class="office-subbar-copy">
-                                            <span class="office-subbar-dot<?= $officeBucket['pending'] > 0 ? ' is-pending' : '' ?>" aria-hidden="true"></span>
                                             <strong><?= h($officeBucket['office']) ?></strong>
                                             <small>
                                                 <?= (int)$officeBucket['total'] ?> <?= $officeBucket['total'] === 1 ? 'report' : 'reports' ?>
@@ -212,7 +211,6 @@ if ($page === 'reports'): ?>
                                 <?php elseif (!$isDivFocused): ?>
                                     <div class="office-subbar is-subtle">
                                         <div class="office-subbar-copy">
-                                            <span class="office-subbar-dot<?= $officeBucket['pending'] > 0 ? ' is-pending' : '' ?>" aria-hidden="true"></span>
                                             <small><?= h($officeBucket['office']) ?></small>
                                         </div>
                                         <a class="office-focus-link" href="<?= h($reportUrl(['division' => $divGroup['key'], 'office' => ''])) ?>">Focus division →</a>
@@ -418,7 +416,7 @@ if ($page === 'reports'): ?>
                     <button class="button primary" type="submit" data-submit-report><?= $clinic ? 'Scan & extract all files' : 'Upload & extract' ?></button>
                 </div>
                 <?php if (!$clinic): ?>
-                    <p class="emp-footnote"><span class="default-pw-mark" aria-hidden="true">*</span> Uploaded files stay pending until reviewed by the clinic. Bring paper originals on your next visit.</p>
+                    <p class="emp-footnote">Uploaded files stay pending until reviewed by the clinic. Bring paper originals on your next visit.</p>
                 <?php endif; ?>
 
                 <!-- Full-Screen Native-Style Camera Scanner Overlay (Zero Scrolling on Mobile) -->
@@ -545,7 +543,7 @@ if ($page === 'reports'): ?>
         'hematocrit', 'segmenters', 'neutrophil', 'neutrophils', 'lymphocyte', 'lymphocytes',
         'monocyte', 'monocytes', 'eosinophil', 'eosinophils', 'basophil', 'basophils'];
     ?>
-    <a class="text-link" href="<?= h(url('reports')) ?>">← Reports</a>
+    <a class="text-link back-pill-link" href="<?= h(url('reports')) ?>">← Reports</a>
     <div class="page-heading">
         <div><h1><?= $isEcg ? 'Review ECG report' : ($isXray ? 'Review X-Ray report' : ($attachment ? 'Attachment review' : 'Review laboratory report')) ?></h1><p><?= h($report['full_name']) ?> · <?= h($report['employee_no']) ?> · <?= h($report['office']) ?></p></div>
         <div class="actions"><?php status_badge($report['review_status']);
@@ -553,10 +551,10 @@ if ($page === 'reports'): ?>
             button('report', 'Open details', ['id' => $report['id']]); ?></div>
     </div>
     <div class="review-layout">
-        <section class="card original review-original-sticky">
-            <div class="panel-title">
-                <h2>Original report</h2>
-                <?php if ($report['storage_key']): ?><a class="text-link" href="<?= h(url('source', ['id' => $report['id'], 'inline' => '1'])) ?>" <?= scan_viewer_attrs((int)$report['id'], (string)($report['source_mime'] ?? 'image/jpeg'), ($report['report_no'] ?: 'Report #' . $report['id']) . ' · ' . $report['full_name'], DOCUMENT_TYPES[$report['document_type']] . ($report['laboratory'] ? ' · ' . $report['laboratory'] : '')) ?>>Open original</a><?php endif; ?>
+        <section class="card original review-original-sticky is-studio-frame">
+            <div class="panel-title review-studio-head">
+                <h2><?php ui_icon('report', 'review-studio-ic'); ?><span>Original report</span></h2>
+                <?php if ($report['storage_key']): ?><a class="review-orig-open-pill" href="<?= h(url('source', ['id' => $report['id'], 'inline' => '1'])) ?>" <?= scan_viewer_attrs((int)$report['id'], (string)($report['source_mime'] ?? 'image/jpeg'), ($report['report_no'] ?: 'Report #' . $report['id']) . ' · ' . $report['full_name'], DOCUMENT_TYPES[$report['document_type']] . ($report['laboratory'] ? ' · ' . $report['laboratory'] : '')) ?>>Open original ↗</a><?php endif; ?>
             </div>
             <?php
             $hasPreview = $report['storage_key'] && ($report['source_mime'] !== 'application/pdf'
@@ -839,7 +837,7 @@ if ($page === 'reports'): ?>
     $useCompactMob = $isEcg || $isXray || $isLab;
     ?>
     <div class="report-top-nav<?= $useCompactMob ? ' is-media-nav' : '' ?>">
-        <a class="text-link" href="<?= h($backHref) ?>"><?= h($backLabel) ?></a>
+        <a class="text-link back-pill-link" href="<?= h($backHref) ?>"><?= h($backLabel) ?></a>
         <?php if ($useCompactMob): ?>
             <span class="report-top-status-mob"><?php status_badge($report['review_status']); ?></span>
         <?php endif; ?>
@@ -921,7 +919,10 @@ if ($page === 'reports'): ?>
                 </p>
             <?php else: ?>
                 <?php if (!$attachment && !empty($report['results'])): ?>
-                    <p class="emp-footnote"><span class="default-pw-mark" aria-hidden="true">*</span> Extracted automatically from your scan — pending nurse or doctor verification before becoming official.</p>
+                    <div class="emp-ocr-notice" role="note">
+                        <?php ui_icon('calendar', 'emp-ocr-notice-ic'); ?>
+                        <span>Extracted automatically from your scan — pending nurse or doctor verification before becoming official.</span>
+                    </div>
                     <?php result_table($report['results']); ?>
                     <?php if (!empty($report['laboratory']) || !empty($report['report_date']) || !empty($report['report_no'])): ?>
                         <p class="card-foot">
@@ -933,7 +934,10 @@ if ($page === 'reports'): ?>
                 <?php elseif (empty($report['interpretation'])): ?>
                     <p class="empty">The clinic is reviewing this upload. Approved results will appear here.</p>
                 <?php else: ?>
-                    <p class="emp-footnote"><span class="default-pw-mark" aria-hidden="true">*</span> Findings read from your scan below — awaiting nurse or doctor verification.</p>
+                    <div class="emp-ocr-notice" role="note">
+                        <?php ui_icon('calendar', 'emp-ocr-notice-ic'); ?>
+                        <span>Findings read from your scan below — awaiting nurse or doctor verification.</span>
+                    </div>
                     <?php if (!empty($report['laboratory']) || !empty($report['report_date']) || !empty($report['report_no'])): ?>
                         <p class="card-foot">
                             <?= h($report['laboratory'] ?: 'Facility detected') ?>

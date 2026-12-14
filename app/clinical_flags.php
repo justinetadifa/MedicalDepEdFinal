@@ -2,23 +2,20 @@
 declare(strict_types=1);
 
 /**
- * Shared Server-Side Traceable Clinical Findings Evaluator (Section 3).
+ * Shared Server-Side Traceable Clinical Findings Evaluator.
  *
- * Used uniformly by:
- * - Personnel "My health" dashboard (?page=health)
- * - Report details (?page=report)
- * - Clinic Employee Chart (?page=chart)
- * - Pre-consultation Check-In & Clinic Consultation workspace (?page=checkin, ?page=consults, ?page=consult)
+ * Used across the employee dashboard (?page=health), report details (?page=report),
+ * clinic employee chart (?page=chart), and pre-consultation check-in workflows.
  *
- * Strict clinical safety principles:
- * 1. Only evaluates APPROVED laboratory reports (review_status = 'reviewed', document_type = 'laboratory')
- *    and clinician-recorded visit vitals. Pending OCR drafts are NEVER evaluated.
- * 2. Printed laboratory flag, calculated range comparison, and urgency are kept as distinct fields.
- *    Never infers a diagnosis or urgency from a high/low lab comparison alone.
- * 3. Conservative fallback: qualitative tests, censored values crossing bounds, missing units,
+ * Clinical safety rules:
+ * 1. Only evaluates approved laboratory reports (review_status = 'reviewed', document_type = 'laboratory')
+ *    and clinician-recorded vitals. Pending OCR drafts are never evaluated.
+ * 2. Printed laboratory flag, calculated range comparison, and urgency remain distinct fields.
+ *    High or low lab comparisons never automatically infer clinical urgency or diagnosis.
+ * 3. Conservative fallback: qualitative values, censored values overlapping bounds, missing or
  *    incompatible units, sex-specific ranges without recorded sex, conflicting printed flags,
- *    or pending-signoff clinic policies ALWAYS return `needs_clinician_review`.
- *    Missing data NEVER returns `within_range`.
+ *    or pending-signoff clinic policies always return `needs_clinician_review`.
+ *    Missing data never returns `within_range`.
  */
 
 const UNITLESS_EVAL_TESTS = [

@@ -1,3 +1,20 @@
+/* ============================================================================
+ * DepEd RO I Employee Health Portal — Main Application Stylesheet
+ *
+ * CSP Note: public/index.php forbids inline styles; all visual state changes
+ * use CSS classes toggled by PHP templates or public/assets/app.js.
+ *
+ * Major sections in this file:
+ * - Base tokens, layout shell, top navigation, forms, and tables
+ * - Side-by-side laboratory review screen and OCR flag indicators
+ * - Consultation KPI strip, division-grouped report queues, and charts
+ * - Account security, ICT account provisioning directory, and mobile dock
+ * - Consultation request form, triage inbox, and threaded messages
+ * - Digital ECG waveform viewer, Chest X-Ray viewer, and full-screen lightbox
+ * - Daily BP Rounds capture deck and split division review screen
+ * - Animated scan progress overlay, clinic Ctrl+K quick-jump, and print rules
+ * ============================================================================ */
+
 :root {
   --ink: #1c1f24;
   --subtle: #646870;
@@ -165,15 +182,7 @@ code { font: .94em Consolas, monospace; color: var(--ink); background: var(--bg)
   box-shadow: none;
 }
 .mobile-profile-btn.has-alert::after {
-  content: "";
-  position: absolute;
-  top: 1px;
-  right: 1px;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: #b91c1c;
-  border: 1.5px solid #f7f6f2;
+  display: none;
 }
 .topbar-account > span:last-child { min-width: 0; }
 .topbar-account strong, .topbar-account small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -245,10 +254,10 @@ td small, .report-meta small { display: block; margin-top: 3px; }
 tbody tr:hover, tbody tr:focus-within { background: #faf9ff; }
 .report-no { font-family: Consolas, monospace; font-size: .86rem; }
 .date { white-space: nowrap; }
-.status { display: inline-flex; align-items: center; gap: 6px; font-size: .8rem; font-weight: 680; padding: 4px 9px; border-radius: 999px; white-space: nowrap; }
-.status::before { content: ""; display: block; width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex: none; }
-.status.reviewed { background: var(--mint); color: #146549; }
-.status.needs_review { background: var(--gold-fill); color: var(--gold); }
+.status { display: inline-flex; align-items: center; gap: 6px; font-size: .76rem; font-weight: 680; padding: 4px 10px; border-radius: 999px; white-space: nowrap; letter-spacing: -.005em; }
+.status::before { display: none; }
+.status.reviewed { background: #e4f5eb; color: #126d31; }
+.status.needs_review { background: #fdf3dc; color: #8c5a00; }
 .card-foot { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; border-top: 1px solid var(--line); padding: 12px 19px; color: var(--subtle); font-size: .85rem; overflow-wrap: anywhere; }
 .empty { color: var(--subtle); padding: 22px 19px; }
 .directory-search { padding: 18px 20px; }
@@ -425,11 +434,11 @@ input.needs-check { border-color: #d48a28; background: #fffbf4; }
 
 /* Shared workspace components */
 textarea { resize: vertical; }
-fieldset { border: 1px solid var(--line); border-radius: 11px; margin: 0; padding: 13px; min-width: 0; }
-legend { padding: 0 5px; font-size: .9rem; font-weight: 650; }
-.system-label { display: inline-flex; align-items: center; gap: 6px; flex: none; border-radius: 999px; color: var(--brand-gold-deep); background: var(--brand-gold-soft); border: 1px solid #f7d683; font-size: .75rem; font-weight: 700; padding: 4px 10px; }
-.system-label::before { content: ""; width: 6px; height: 6px; background: var(--brand-gold); border-radius: 50%; }
-.status.neutral { color: var(--subtle); background: var(--bg); }
+fieldset { border: 1px solid #dde6eb; background: #f2f6f8; border-radius: 18px; margin: 0; padding: 15px 16px 16px; min-width: 0; }
+legend { padding: 2px 10px; border-radius: 999px; background: #ffffff; border: 1px solid #dde6eb; font-size: .74rem; font-weight: 740; letter-spacing: .04em; text-transform: uppercase; color: #465764; }
+.system-label { display: inline-flex; align-items: center; gap: 5px; flex: none; border-radius: 999px; color: #6e5210; background: #f6eccf; border: 1px solid #e9d59c; font-size: .72rem; font-weight: 700; padding: 4px 10px; white-space: nowrap; }
+.system-label::before { display: none; }
+.status.neutral { color: #546270; background: #edf1f4; }
 .section-block { margin-bottom: 17px; }
 .section-top, .subline { margin-top: 13px; }
 .metric-grid, .two-col { display: grid; gap: 15px; align-items: start; }
@@ -15343,6 +15352,815 @@ body.mscan-open {
   .mscan-card.is-scanning .mscan-mascot .mascot-arm-left,
   .mscan-ground-shadow {
     animation: none !important;
+  }
+}
+
+/* ==========================================================================
+   Portal-Wide Swiss-Medical Polish & 1366px Clinic Topbar Fit
+   - Prevents horizontal overflow on 1280px-1440px laptop screens
+   - Unifies Upload Results, Diagnostics, APE Profile, Tables, and Password Ribbon
+   ========================================================================== */
+/* Fix 1241px-1480px Clinic Topbar fit so Account + Sign out never clip */
+@media (min-width: 901px) and (max-width: 1480px) {
+  .topbar {
+    gap: 8px;
+    padding-inline: 16px;
+  }
+  .topbar .brand {
+    gap: 8px;
+  }
+  .topbar .brand-logo {
+    height: 34px;
+    max-width: 42px;
+  }
+  .topbar .brand strong {
+    font-size: .92rem;
+  }
+  .topbar .brand small {
+    font-size: .67rem;
+  }
+  .topbar-nav {
+    padding: 3px;
+    gap: 1px;
+  }
+  .topbar-pill {
+    padding: 5px 7px;
+    gap: 4px;
+    font-size: .76rem;
+    min-height: 34px;
+  }
+  .topbar-pill-icon {
+    width: 14px;
+    height: 14px;
+  }
+  .topbar-tools {
+    gap: 6px;
+  }
+  .qj-trigger-btn {
+    padding: 0 9px;
+    gap: 6px;
+    min-height: 34px;
+    font-size: .74rem;
+  }
+  .qj-trig-lbl {
+    display: none;
+  }
+  .topbar .system-label {
+    padding: 3px 8px;
+    font-size: .68rem;
+  }
+  .topbar-account {
+    max-width: 148px;
+    padding: 3px 10px 3px 4px;
+    gap: 7px;
+  }
+  .topbar-account strong {
+    font-size: .76rem;
+  }
+  .topbar-account small {
+    font-size: .66rem;
+  }
+  .topbar .signout > span {
+    display: none;
+  }
+  .topbar .signout {
+    width: 34px;
+    min-height: 34px;
+    padding: 0;
+    justify-content: center;
+  }
+}
+
+/* Monochrome Lock Temporary Password Ribbon (Portal-Wide, Non-Italic) */
+.default-pw-ribbon {
+  background: #ffffff;
+  border: 1px solid #e1e7ec;
+  border-radius: 16px;
+  box-shadow: 0 4px 12px rgba(17, 21, 26, 0.035);
+}
+.default-pw-ribbon-copy {
+  font-style: normal !important;
+  color: #465564;
+  gap: 8px;
+}
+.default-pw-ribbon-copy strong {
+  font-style: normal !important;
+  color: #11151a;
+}
+.default-pw-ic {
+  width: 15px;
+  height: 15px;
+  color: #526270;
+  flex: none;
+}
+.default-pw-ribbon-btn {
+  font-style: normal !important;
+  border-radius: 999px;
+  background: #f3f6f8;
+  border-color: #d6e0e6;
+  color: #11151a;
+  font-weight: 700;
+}
+.default-pw-ribbon-btn:hover {
+  background: #11151a;
+  border-color: #11151a;
+  color: #ffffff;
+}
+
+/* Clean Tactile Table Action Pills (Employees, APE Roster, Visits) */
+.table-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 30px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  border: 1px solid #d5dfe5;
+  background: #ffffff;
+  color: #11151a;
+  font-size: .77rem;
+  font-weight: 680;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background .13s ease, border-color .13s ease, color .13s ease;
+}
+.table-link:hover {
+  background: #11151a;
+  border-color: #11151a;
+  color: #ffffff;
+  text-decoration: none;
+}
+
+/* iOS-Clean Segmented APE Year Switcher (?page=profile) */
+.ape-year-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+  background: #e6ecf0;
+  flex: none;
+}
+.ape-year-pill {
+  padding: 5px 13px;
+  border-radius: 999px;
+  font-size: .78rem;
+  font-weight: 660;
+  color: #536370;
+  text-decoration: none;
+}
+.ape-year-pill.is-active {
+  background: #ffffff;
+  color: #0f141b;
+  font-weight: 740;
+  box-shadow: 0 2px 6px rgba(15, 20, 27, 0.1);
+}
+
+/* Unified Swiss-Medical Diagnostics / Records Screen (?page=diagnostics) */
+.diag-mode-switch {
+  background: #e6ecf0 !important;
+  border-color: transparent !important;
+  padding: 3px !important;
+}
+.diag-mode-btn {
+  color: #536370 !important;
+  font-weight: 660 !important;
+}
+.diag-mode-btn.is-active {
+  background: #ffffff !important;
+  color: #0f141b !important;
+  font-weight: 740 !important;
+  box-shadow: 0 2px 8px rgba(15, 20, 27, 0.1) !important;
+}
+.diag-filter-form {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) !important;
+  gap: 10px !important;
+}
+.diag-filter-main-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.diag-filter-main-row .diag-filter-grow {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.diag-filter-main-row .diag-filter-btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: auto !important;
+  flex: 0 0 auto;
+}
+.diag-filter-main-row .diag-filter-btns .button {
+  flex: 0 0 auto;
+  width: auto;
+}
+.diag-filter-main-row .button.primary {
+  background: #11151a;
+  border-color: #11151a;
+  color: #ffffff;
+  border-radius: 999px;
+  min-height: 40px;
+  padding: 0 18px;
+}
+.diag-filter-main-row .button.primary:hover {
+  background: #232b36;
+}
+.diag-filter-main-row .button.secondary {
+  border-radius: 999px;
+  min-height: 40px;
+}
+.diag-extra-drawer {
+  border-top: 1px solid #edf1f4;
+  padding-top: 9px;
+}
+.diag-extra-summary {
+  list-style: none;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: .78rem;
+  font-weight: 660;
+  color: #51616e;
+  user-select: none;
+}
+.diag-extra-summary::-webkit-details-marker {
+  display: none;
+}
+.diag-extra-ic {
+  width: 14px;
+  height: 14px;
+  color: #5b6c7a;
+}
+.diag-extra-active {
+  font-style: normal;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #11151a;
+  color: #ffffff;
+  font-size: .68rem;
+  font-weight: 720;
+}
+.diag-extra-grid {
+  margin-top: 10px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+}
+.diag-panel-dot,
+.consult-kpi-dot {
+  display: none !important;
+}
+.diag-panel-tab {
+  border-radius: 999px !important;
+  padding: 6px 12px !important;
+  background: #ffffff !important;
+  border: 1px solid #e1e8ee !important;
+  color: #24303a !important;
+}
+.diag-panel-tab.is-active {
+  background: #11151a !important;
+  border-color: #11151a !important;
+  color: #ffffff !important;
+}
+.diag-panel-tab.is-active strong {
+  background: rgba(255, 255, 255, 0.18) !important;
+  color: #ffffff !important;
+}
+
+/* Unified Swiss-Medical Upload Results Screen (?page=intake) */
+.intake-panel {
+  border-radius: 24px;
+  border: 1px solid #e3e9ef;
+  box-shadow: 0 10px 26px rgba(17, 21, 26, 0.045);
+}
+.batch-type-card {
+  border-radius: 16px !important;
+  border: 1.5px solid #e3e9ef !important;
+  background: #f8fafc !important;
+}
+.batch-type-card.is-selected {
+  background: #eef5f7 !important;
+  border-color: #11151a !important;
+  box-shadow: 0 6px 16px rgba(17, 21, 26, 0.08) !important;
+}
+.batch-type-card.is-selected .batch-type-icon {
+  background: #11151a !important;
+  color: #ffffff !important;
+}
+.batch-type-card.is-selected .batch-type-copy strong {
+  color: #11151a !important;
+}
+.intake-cam-cta {
+  background: #11151a !important;
+  border-color: #11151a !important;
+  color: #ffffff !important;
+  border-radius: 999px !important;
+  box-shadow: 0 10px 22px rgba(17, 21, 26, 0.18) !important;
+}
+.intake-cam-cta:hover {
+  background: #232b36 !important;
+}
+.intake-file-cta {
+  background: #dce9ec !important;
+  border-color: #c8dce1 !important;
+  color: #11151a !important;
+  border-radius: 999px !important;
+}
+.intake-file-cta:hover {
+  background: #cde0e5 !important;
+}
+.emp-footnote {
+  font-style: normal !important;
+  color: #5b6a77;
+}
+.workspace-employee .intake-page-head .button.secondary {
+  border-radius: 999px;
+  background: #ffffff;
+  border-color: #dbe3ea;
+  color: #11151a;
+}
+
+/* Ensure floating mobile pill dock never clips lower form cards on non-home pages */
+@media (max-width: 900px) {
+  body.workspace-employee .workspace-frame {
+    padding-bottom: calc(116px + env(safe-area-inset-bottom));
+  }
+  .diag-heading .actions {
+    gap: 8px;
+  }
+  .diag-heading .button {
+    border-radius: 999px;
+  }
+}
+
+/* ============================================================================
+   Wave 2 — Portal-Wide Swiss-Medical Harmonization (Zero Vibe-Coded Dots)
+   ============================================================================ */
+
+/* Unified Matte Obsidian Primary & Hairline Secondary Pill Buttons */
+.workspace .button {
+  border-radius: 999px;
+  padding: 9px 18px;
+  font-weight: 680;
+  letter-spacing: -.005em;
+  transition: background .14s ease, border-color .14s ease, color .14s ease, box-shadow .14s ease;
+}
+.workspace .button.primary {
+  background: #11151a;
+  border-color: #11151a;
+  color: #ffffff;
+  box-shadow: 0 6px 16px rgba(17, 21, 26, 0.14);
+}
+.workspace .button.primary:hover {
+  background: #232b36;
+  border-color: #232b36;
+  color: #ffffff;
+}
+.workspace .button.secondary {
+  background: #ffffff;
+  border-color: #d5dfe5;
+  color: #11151a;
+}
+.workspace .button.secondary:hover {
+  background: #eef5f7;
+  border-color: #c2d2da;
+  color: #0f141b;
+}
+.workspace .text-link {
+  color: #263645;
+  font-weight: 660;
+}
+.workspace .text-link:hover {
+  color: #11151a;
+}
+.back-pill-link {
+  display: inline-flex !important;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 13px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 1px solid #dfe6ec;
+  color: #263645 !important;
+  font-size: .82rem;
+  font-weight: 660;
+  text-decoration: none !important;
+  transition: background .13s ease, border-color .13s ease, color .13s ease;
+}
+.back-pill-link:hover {
+  background: #eef5f7;
+  border-color: #c5d6de;
+  color: #11151a !important;
+  text-decoration: none !important;
+}
+
+/* Harmonized Swiss-Medical KPI Strip (Pale Ice-Mist replaces loud flat yellow) */
+.consult-kpi.is-obsidian {
+  background: #11151a;
+  border-color: #11151a;
+  box-shadow: 0 14px 30px rgba(17, 21, 26, 0.16);
+}
+.consult-kpi.is-obsidian small {
+  color: #b7cfd6;
+}
+.consult-kpi.is-gold-card {
+  background: #dce9ec;
+  border-color: #c7dce1;
+  color: #11151a;
+  box-shadow: 0 8px 20px rgba(17, 21, 26, 0.05);
+}
+.consult-kpi.is-gold-card .consult-kpi-kicker {
+  color: #364956;
+}
+.consult-kpi.is-gold-card strong {
+  color: #11151a;
+}
+.consult-kpi.is-gold-card small {
+  color: #4d616f;
+}
+
+/* Harmonized Division Review Queue (?page=reports) — Zero Colored Dots */
+.office-subbar-dot,
+.bpr-dot {
+  display: none !important;
+}
+.division-code-badge {
+  background: #eef4f7;
+  color: #22303c;
+}
+.division-code-badge.is-pending {
+  background: #11151a;
+  color: #dce9ec;
+  box-shadow: 0 6px 14px rgba(17, 21, 26, 0.14);
+}
+.div-stat-pill.is-pending {
+  background: #dce9ec;
+  color: #11151a;
+}
+.consult-fpill.is-active strong {
+  background: rgba(220, 233, 236, 0.22);
+  color: #dce9ec;
+}
+.division-pill-pend {
+  background: #dce9ec !important;
+  color: #11151a !important;
+  font-weight: 760;
+}
+.division-pill.is-active .division-pill-pend {
+  background: rgba(220, 233, 236, 0.22) !important;
+  color: #ffffff !important;
+}
+.office-subbar {
+  background: #f4f8fa;
+  border-top-color: #e4ecf0;
+  border-bottom-color: #e4ecf0;
+}
+.office-subbar.is-subtle {
+  background: #f8fbfc;
+}
+.office-focus-link {
+  border-color: #d5dfe5;
+  color: #1e2a35;
+}
+.office-focus-link:hover {
+  background: #11151a;
+  border-color: #11151a;
+  color: #ffffff;
+}
+.division-report-table th {
+  background: #f8fbfc;
+  color: #536472;
+}
+
+/* Swiss Floating Segmented Chart Tabs & Streamlined Lab Chart (?page=chart) */
+.chart-tabs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 16px;
+  background: #e8eef2;
+  border: 1px solid #dce5eb;
+  margin-bottom: 18px;
+  max-width: 100%;
+}
+.chart-tabs .filter {
+  padding: 8px 14px;
+  border-radius: 12px;
+  border-bottom: 0;
+  color: #4d5d6b;
+  font-size: .84rem;
+  font-weight: 650;
+  white-space: nowrap;
+  transition: background .13s ease, color .13s ease, box-shadow .13s ease;
+}
+.chart-tabs .filter:hover {
+  color: #11151a;
+  background: rgba(255, 255, 255, 0.55);
+}
+.chart-tabs .filter.selected {
+  background: #ffffff;
+  color: #11151a;
+  font-weight: 740;
+  box-shadow: 0 2px 8px rgba(17, 21, 26, 0.09);
+}
+.chart-filter-card {
+  padding: 15px 18px;
+  border-radius: 18px;
+}
+.chart-filter-form {
+  display: grid;
+  gap: 10px;
+}
+.chart-filter-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.chart-search-grow {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.chart-filter-btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+.chart-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.chart-panel-count {
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: #eef5f7;
+  color: #2b3c49;
+  font-size: .76rem;
+  font-weight: 700;
+}
+.chart-test-stack {
+  display: grid;
+  gap: 16px;
+}
+.chart-test-block {
+  border: 1px solid #e5ecf1;
+  border-radius: 14px;
+  overflow: hidden;
+  background: #ffffff;
+}
+.chart-test-title {
+  margin: 0;
+  padding: 11px 16px;
+  font-size: .92rem;
+  font-weight: 740;
+  color: #11151a;
+  background: #f5f9fb;
+  border-bottom: 1px solid #e5ecf1;
+}
+.chart-test-block table th {
+  background: #fafcfd;
+  font-size: .75rem;
+  text-transform: uppercase;
+  letter-spacing: .04em;
+  color: #5b6b78;
+  border-top: 0;
+}
+.chart-source-acts {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.chart-orig-link {
+  font-size: .78rem;
+  font-weight: 660;
+  color: #4c5d6b;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.chart-orig-link:hover {
+  color: #11151a;
+  text-decoration: underline;
+}
+
+/* Studio Dark Lab Review Framing (?page=review) */
+.review-original-sticky.is-studio-frame {
+  background: #11151a;
+  border-color: #1f2730;
+  color: #f1f5f9;
+  box-shadow: 0 18px 40px rgba(17, 21, 26, 0.16);
+}
+.review-studio-head {
+  background: #11151a;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.09);
+  padding: 14px 18px;
+}
+.review-studio-head h2 {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: #ffffff;
+  font-size: .95rem;
+}
+.review-studio-ic {
+  width: 16px;
+  height: 16px;
+  color: #a6c7d0;
+  flex: none;
+}
+.review-orig-open-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+  font-size: .76rem;
+  font-weight: 680;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background .13s ease, color .13s ease;
+}
+.review-orig-open-pill:hover {
+  background: #ffffff;
+  border-color: #ffffff;
+  color: #11151a;
+  text-decoration: none;
+}
+.review-original-sticky.is-studio-frame .image-preview {
+  background: #0b0f14;
+  padding: 12px;
+}
+.review-original-sticky.is-studio-frame .image-preview img {
+  border-radius: 8px;
+}
+.review-original-sticky.is-studio-frame .review-scan-tools {
+  background: #161c24;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  padding: 10px 14px;
+}
+.review-original-sticky.is-studio-frame .review-scan-btn {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.15);
+  color: #e4ebf1;
+}
+.review-original-sticky.is-studio-frame .review-scan-btn:hover {
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+}
+.review-original-sticky.is-studio-frame .review-scan-btn.is-active {
+  background: #ffffff;
+  border-color: #ffffff;
+  color: #11151a;
+}
+.review-original-sticky.is-studio-frame .review-scan-btn.is-accent {
+  background: #dce9ec;
+  border-color: #dce9ec;
+  color: #11151a;
+}
+.review-original-sticky.is-studio-frame .card-foot {
+  background: #141921;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  color: #9aa7b4;
+}
+.review-original-sticky.is-studio-frame .card-foot strong {
+  color: #f1f5f9;
+}
+.review-original-sticky.is-studio-frame .empty {
+  color: #9aa7b4;
+}
+.review-meta-grid {
+  background: #f2f7f9;
+  border-color: #dce7ec;
+}
+
+/* ICT Employee Account Directory (?page=accounts) — Swiss Monochrome Polish */
+.ict-email-suffix {
+  background: #11151a;
+  color: #dce9ec;
+  border-radius: 10px;
+}
+.ict-emp-class-box {
+  background: #f3f7f9;
+  border: 1px solid #dce6eb;
+}
+.ict-cat-emblem {
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  background: #eef3f6;
+  color: #354552;
+  flex: none;
+  transition: background .14s ease, color .14s ease;
+}
+.ict-cat-emblem .icon {
+  width: 14px;
+  height: 14px;
+}
+.ict-cat-opt {
+  border-color: #d8e2e8;
+}
+.ict-cat-opt.is-active {
+  background: #11151a;
+  border-color: #11151a;
+  box-shadow: 0 8px 20px rgba(17, 21, 26, 0.16);
+}
+.ict-cat-opt.is-active strong {
+  color: #ffffff;
+}
+.ict-cat-opt.is-active small {
+  color: #b7cfd6;
+}
+.ict-cat-opt.is-active .ict-cat-emblem {
+  background: rgba(220, 233, 236, 0.18);
+  color: #dce9ec;
+}
+.ict-nonp-dropdown-wrap {
+  background: #e9f2f5;
+  border: 1px solid #c9dce2;
+}
+.ict-nonp-dropdown-wrap > span {
+  color: #11151a;
+}
+
+/* Employee Report Detail OCR Notice, Security Icons, Mascot Icon & BP Severity Micro-Bar */
+.emp-ocr-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 14px 16px;
+  padding: 11px 14px;
+  border-radius: 14px;
+  background: #f2f7f9;
+  border: 1px solid #dce7ec;
+  color: #344452;
+  font-size: .83rem;
+  line-height: 1.45;
+  font-style: normal;
+}
+.emp-ocr-notice-ic {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  margin-top: 2px;
+  color: #11151a;
+}
+.sec-temp-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-style: normal;
+  color: #11151a;
+  font-weight: 660;
+}
+.sec-pw-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-style: normal !important;
+  background: #f2f7f9 !important;
+  border-color: #dce7ec !important;
+  color: #2b3a47 !important;
+}
+.sec-lock-ic,
+.mscan-live-ic,
+.bpr-kicker-ic,
+.bpr-orig-ic {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+.bpr-bp-tone-dot {
+  width: 3px !important;
+  height: 18px !important;
+  border-radius: 3px !important;
+}
+
+@media (max-width: 900px) {
+  .chart-tabs {
+    display: flex;
+    overflow-x: auto;
+    flex-wrap: nowrap;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+  .chart-tabs::-webkit-scrollbar {
+    display: none;
+  }
+  .emp-ocr-notice {
+    margin: 10px 0 14px;
   }
 }
 

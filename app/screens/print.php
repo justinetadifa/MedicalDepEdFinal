@@ -1,6 +1,13 @@
 <?php
 declare(strict_types=1);
 
+/**
+ * Standalone printable templates formatted for browser Print / Save as PDF (public/assets/print.css):
+ * - 'print_result':   Approved laboratory results summary (available only after clinic review).
+ * - 'print_visit':    F023-style individual clinic examination record with signature/license lines.
+ * - 'print_register': F010-style daily or monthly clinic treatment register.
+ */
+
 $isRegister = $page === 'print_register';
 $printTitle = match ($page) {
     'print_result' => 'Laboratory results',

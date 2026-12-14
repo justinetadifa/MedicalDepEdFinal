@@ -26,7 +26,7 @@ if ($page === 'bp_rounds'):
         <header class="bpr-hero-head">
             <div class="bpr-hero-copy">
                 <span class="bpr-kicker">
-                    <span class="bpr-kicker-dot" aria-hidden="true"></span>
+                    <?php ui_icon('health', 'bpr-kicker-ic'); ?>
                     <span>Clinic · Daily BP Rounds</span>
                 </span>
                 <h1>Scan BP sheet</h1>
@@ -62,7 +62,7 @@ if ($page === 'bp_rounds'):
                         <button type="button" class="bpr-act-tile is-obsidian" data-bp-cam-open>
                             <span class="bpr-act-top">
                                 <span class="bpr-act-orb" aria-hidden="true"><?php ui_icon('camera', 'bpr-act-svg'); ?></span>
-                                <span class="bpr-act-badge"><i class="bpr-coral-dot" aria-hidden="true"></i>Full-page preview</span>
+                                <span class="bpr-act-badge">Full-page preview</span>
                             </span>
                             <span class="bpr-act-copy">
                                 <strong>Use camera</strong>
@@ -411,7 +411,7 @@ if ($page === 'bp_rounds'):
                     <div class="bpr-orig-card">
                         <div class="bpr-orig-head">
                             <div class="bpr-orig-title">
-                                <span class="bpr-orig-dot" aria-hidden="true"></span>
+                                <?php ui_icon('report', 'bpr-orig-ic'); ?>
                                 <strong>Original BP sheet</strong>
                                 <span class="bpr-spot-chip" data-bp-spot-badge hidden></span>
                             </div>

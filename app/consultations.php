@@ -2,18 +2,20 @@
 declare(strict_types=1);
 
 /**
- * Employee Pre-Consultation Check-In & Clinic Consultation Workspace (Sections 4 & 5).
+ * Employee Pre-Consultation Check-In & Clinic Consultation Workspace.
  *
  * Design guarantees:
  * - Independent priority ('routine'|'elevated'|'urgent'), status ('open'|'waiting_employee'|'escalated_doctor'|'resolved'),
  *   and assignment ('nurse'|'doctor') stored and validated server-side.
  * - Immutable triggering finding snapshot preserved even when newer lab/vital readings arrive later.
  * - Atomic idempotent creation preventing duplicates from double-click, retry, or page refresh.
- * - Strict separation of internal notes (is_internal_note = 1) at the SQL layer: NEVER returned to personnel.
+ * - Strict separation of internal notes (is_internal_note = 1) at the SQL layer: never returned to personnel.
  * - Strict role enforcement: Personnel (own cases only, public replies); Nurse (reply, follow-up, escalate + internal note);
  *   Doctor (reply, internal note, resolve, initiate official prefilled SOAP visit); ICT (zero clinical access).
  * - Self-triage guard: a clinic staff member who is also a DepEd employee cannot clinically triage their own case.
  */
+
+// --- 1. Workflow Statuses, Reasons & Structured Health History Catalogs ---
 
 const CONSULT_STATUS_LABELS = [
     'open' => 'Open for clinic',
@@ -790,8 +792,10 @@ function validate_and_normalize_health_history(array $input, array $apeContext):
     return ['data' => $out, 'errors' => $errors];
 }
 
+// --- 2. Consultation Creation (General & Finding-Anchored Check-Ins) ---
+
 /**
- * Create a new employee consultation request (supports BOTH general requests without a flagged finding
+ * Create a new employee consultation request (supports both general requests without a flagged finding
  * and result-linked requests started from a finding or the searchable reviewed-results picker).
  * Enforces identity/office server-side, strict ownership on linked results, exclusive None / required Other,
  * red-flag urgent detection, and atomic idempotent creation.
@@ -1321,11 +1325,12 @@ function create_consultation_checkin(
     }
 }
 
+// --- 3. Privacy-Scoped Queries, Clinic Triage Queue & Workflow Transitions ---
+
 /**
  * Load one consultation with its employee metadata and messages.
- * STRICT PRIVACY: When $includeInternalNotes is false (personnel), SQL explicitly excludes is_internal_note = 1
- * AND strips private clinic assessment/diagnosis/plan/prescription fields so private clinical notes never
- * appear in queries, counts, HTML, JSON, previews, or printouts.
+ * Privacy boundary: when $includeInternalNotes is false (personnel), SQL explicitly excludes is_internal_note = 1
+ * and strips private clinic assessment/diagnosis/plan/prescription fields so internal notes never reach employee views.
  */
 function consultation_by_id(PDO $db, int $id, bool $includeInternalNotes): ?array
 {

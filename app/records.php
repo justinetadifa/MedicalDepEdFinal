@@ -1,6 +1,13 @@
 <?php
 declare(strict_types=1);
 
+/**
+ * Database query helpers, DepEd RO I division grouping, laboratory panel inference,
+ * report review/approval transactions, and longitudinal trend builders.
+ */
+
+// --- 1. Lab Panel Definitions & DepEd RO I Division Grouping ---
+
 const LAB_PANELS = ['Chemistry', 'Hematology', 'Urinalysis', 'Endocrinology/Tumor Markers', 'Unclassified'];
 
 /**
@@ -152,6 +159,10 @@ function group_reports_by_division(array $reports): array
     return $groups;
 }
 
+/**
+ * Resolve a test row's clinical panel using its stored panel column first, falling back
+ * to pattern matching on test name and unit for legacy or unclassified entries.
+ */
 function lab_panel(array $test): string
 {
     if (!empty($test['panel']) && in_array($test['panel'], LAB_PANELS, true)) {
@@ -169,6 +180,10 @@ function lab_panel(array $test): string
     };
 }
 
+/**
+ * Load approved laboratory readings for one employee grouped as [panel][normalized_test][report_id][].
+ * Preserves multiple representations (such as SI and conventional rows) under the same report entry.
+ */
 function chart_readings(PDO $db, int $employee, string $search, string $from, string $to): array
 {
     $groups = [];
@@ -189,6 +204,9 @@ function chart_readings(PDO $db, int $employee, string $search, string $from, st
     return $groups;
 }
 
+// --- 2. Parameterized PDO Helpers & Audit Trail ---
+
+/** Prepare and execute a parameterized SQL statement. */
 function execute(PDO $db, string $sql, array $params = []): PDOStatement
 {
     $statement = $db->prepare($sql);
@@ -196,21 +214,26 @@ function execute(PDO $db, string $sql, array $params = []): PDOStatement
     return $statement;
 }
 
+/** Execute a parameterized SELECT query and return all matching associative rows. */
 function rows(PDO $db, string $sql, array $params = []): array
 {
     return execute($db, $sql, $params)->fetchAll();
 }
 
+/** Execute a parameterized SELECT query and return the first row, or null when no row matches. */
 function row(PDO $db, string $sql, array $params = []): ?array
 {
     return execute($db, $sql, $params)->fetch() ?: null;
 }
 
+/** Write a lightweight metadata-only audit event to record_events (never stores clinical note bodies). */
 function record_event(PDO $db, int $actor, string $kind, int $id, string $event): void
 {
     execute($db, 'INSERT INTO record_events (account_id, record_kind, record_id, event_name) VALUES (?, ?, ?, ?)',
         [$actor, $kind, $id, $event]);
 }
+
+// --- 3. Report Queries, Draft Creation, OCR Retry & Approval Workflow ---
 
 /**
  * Query laboratory reports with optional search, review status filter, and employee scoping.
@@ -249,6 +272,7 @@ function report_list(PDO $db, string $search = '', string $status = 'all', ?int 
         ' ORDER BY r.created_at DESC, r.id DESC LIMIT 300', $params);
 }
 
+/** Load a single clinical report with employee details, reviewer/interpreter metadata, and ordered result rows. */
 function report_by_id(PDO $db, int $id): ?array
 {
     $record = row($db, 'SELECT r.*, e.full_name, e.employee_no, e.office,
@@ -270,6 +294,7 @@ function report_by_id(PDO $db, int $id): ?array
     return $record;
 }
 
+/** Replace all report_results rows for a report within an active database transaction. */
 function replace_result_rows(PDO $db, int $id, array $tests): void
 {
     execute($db, 'DELETE FROM report_results WHERE report_id = ?', [$id]);
@@ -288,11 +313,13 @@ function replace_result_rows(PDO $db, int $id, array $tests): void
     }
 }
 
+/** Return true when a report is still pending review and has an attached original file for OCR retry. */
 function can_retry_ocr(array $report): bool
 {
     return $report['review_status'] === 'needs_review' && !empty($report['storage_key']);
 }
 
+/** Map raw JSON output from ocr/server.py into bounded column values for the reports table. */
 function extraction_fields(array $extraction): array
 {
     $fields = $extraction['fields'];
@@ -334,6 +361,10 @@ function create_report(PDO $db, int $employeeId, ?int $year, int $actor, ?array 
     }
 }
 
+/**
+ * Merge a retried OCR extraction into an existing Pending draft without overwriting
+ * manually entered header fields, guarded by optimistic locking on edit_version.
+ */
 function save_retried_extraction(PDO $db, int $id, int $revision, array $extraction, int $actor, ?string $detectedType = null): void
 {
     $fields = extraction_fields($extraction);
@@ -450,6 +481,8 @@ function save_report_interpretation(PDO $db, int $reportId, string $interpretati
         throw $error;
     }
 }
+
+// --- 4. Longitudinal Diagnostics Queries & Lab Trends ---
 
 /**
  * Query longitudinal approved laboratory measurement rows filtered by employee (optional for clinic),
@@ -569,6 +602,7 @@ function diagnostic_treatments(PDO $db, ?int $employeeId, string $search = '', s
     return rows($db, $sql, $params);
 }
 
+/** Normalize common test name aliases into a canonical key for cross-date trend grouping. */
 function lab_test_key(string $label): string
 {
     $label = strtolower(trim(preg_replace('/\s+/', ' ', $label) ?? ''));
@@ -583,11 +617,16 @@ function lab_test_key(string $label): string
     };
 }
 
+/** Return a float when a laboratory value is strictly numeric, or null for qualitative/censored text. */
 function numeric_result(string $value): ?float
 {
     return preg_match('/\A[+-]?[0-9]+(?:\.[0-9]+)?\z/', $value) ? (float)$value : null;
 }
 
+/**
+ * Compute comparable latest-vs-prior deltas for an employee's approved numeric lab readings.
+ * Only compares measurements that share the same normalized test key and exact unit string.
+ */
 function lab_trends(PDO $db, int $employee): array
 {
     $results = rows($db, "SELECT r.id, r.report_date, t.test_name, t.result_value, t.unit

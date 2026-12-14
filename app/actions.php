@@ -3,8 +3,16 @@ declare(strict_types=1);
 
 /**
  * Central POST form handler for authenticated workspaces.
- * CSRF validation runs in public/index.php before this file is required.
+ *
+ * Preconditions enforced in public/index.php before requiring this file:
+ * - User session is authenticated and account is enabled.
+ * - CSRF token has passed constant-time validation via check_csrf().
+ *
+ * Every action enforces workspace/role allowlists and delegates database mutations
+ * to transactional functions in records.php, clinical.php, consultations.php, or bp_rounds.php.
  */
+
+// --- 1. Session Control, Workspace Switcher & Per-Workspace Action Allowlist ---
 
 if ($action === 'logout') {
     $_SESSION = [];
@@ -40,7 +48,9 @@ $actor = (int)$user['id'];
 // Personnel actions are always pinned to their own linked employee_id; POSTed employee_id is ignored.
 $targetEmployee = $ownId ?? (int)post('employee_id');
 
-// --- Single-item JSON endpoint for unlimited sequential multi-file batch scan & OCR extraction ---
+// --- 2. Laboratory / Imaging / ECG Scan Intake (Async Batch JSON & Standard Form Fallback) ---
+
+// Process one queued file per request so multi-page uploads do not exceed PHP post_max_size.
 if ($action === 'upload_batch_item') {
     $scan = null;
     $sendJson = static function (int $status, array $payload): never {
@@ -53,12 +63,14 @@ if ($action === 'upload_batch_item') {
         clinical_employee($db, $targetEmployee);
         $type = document_type(post('document_type') ?: 'laboratory');
         $cycle = ape_year(post('ape_year'), $clinic || $type !== 'laboratory');
+        // Fall back to base64 staging when mobile browsers or proxies interrupt multipart uploads.
         $hasMultipart = isset($_FILES['report_file']) && is_array($_FILES['report_file'])
             && (int)($_FILES['report_file']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE;
         $b64Payload = post('file_b64');
         $scan = (!$hasMultipart && $b64Payload !== '')
             ? stage_scan_from_base64($config, $b64Payload, post('file_name') ?: 'camera-scan.jpg')
             : stage_scan($config, false);
+        // Check whether this employee has already submitted the same file (matched by SHA-256 hash).
         $duplicate = row($db, 'SELECT id, review_status FROM reports WHERE employee_id = ? AND source_hash = ?', [$targetEmployee, $scan['hash']]);
         if ($duplicate) {
             delete_scan($config, $scan);
@@ -77,7 +89,9 @@ if ($action === 'upload_batch_item') {
                 'message' => 'Already uploaded earlier — linked to existing report #' . $dupId . '.',
             ]);
         }
+        // Send the validated document to the Python OCR service.
         $extraction = read_scan($config, $scan, $type);
+        // Reclassify laboratory uploads to ECG or X-Ray when OCR detects imaging with no standard lab rows.
         $detectedType = (string)($extraction['fields']['detected_type'] ?? '');
         if ($type === 'laboratory' && in_array($detectedType, ['xray', 'ecg'], true)) {
             $hasLabRows = (bool)array_filter($extraction['results'], static fn(array $r): bool => ($r['panel'] ?? '') !== 'ECG');
@@ -92,6 +106,7 @@ if ($action === 'upload_batch_item') {
             $extraction['warnings'] = [];
             $extraction['document_check'] = 'attachment_review';
         }
+        // Keep the report pending until clinic personnel review and approve it.
         $newId = create_report($db, $targetEmployee, $cycle, $actor, $scan, $extraction, $type);
         $readingCount = count(array_filter($extraction['results'], static fn(array $r): bool => trim((string)($r['test_name'] ?? '')) !== '' && trim((string)($r['result_value'] ?? '')) !== ''));
         $hasExtractedInterp = trim((string)($extraction['fields']['interpretation'] ?? '')) !== '';
@@ -331,6 +346,9 @@ if (in_array($action, ['upload', 'sample', 'new_manual'], true)) {
     redirect('intake', $retryParams);
 }
 
+// --- 3. Clinic OCR Retry, Draft Save, Approval & Paper Receipt ---
+
+// Re-run OCR on an existing Pending draft when extraction previously fell back to manual review.
 if ($action === 'retry_ocr') {
     $id = (int)post('report_id');
     $revision = (int)post('edit_version');
@@ -408,6 +426,7 @@ if ($action === 'save_report') {
     }
     $tests = submitted_tests();
     try {
+        // Prevent clinic staff from approving their own personal laboratory report.
         if ($approve && !empty($user['employee_id']) && (int)$existing['employee_id'] === (int)$user['employee_id']) {
             throw new DomainException('Another clinic staff member must approve your own laboratory report.');
         }
@@ -525,6 +544,8 @@ if ($action === 'save_interpretation') {
     redirect('report', ['id' => $id]);
 }
 
+// --- 4. Annual Physical Exam (APE) & Official Clinic Visits ---
+
 if (in_array($action, ['save_profile', 'assess_ape'], true)) {
     $cycle = (int)post('ape_year') ?: (int)date('Y');
     try {
@@ -558,7 +579,9 @@ if ($action === 'save_visit') {
     }
 }
 
-// --- Employee Pre-Consultation Check-In (atomic + idempotent + server-side red-flag verification) ---
+// --- 5. Employee Pre-Consultation Check-Ins & Clinic Consultation Triage ---
+
+// Employee Pre-Consultation Check-In (atomic + idempotent + server-side red-flag verification)
 if ($action === 'submit_checkin') {
     $sourceKind = post('source_kind');
     $sourceRecordId = max(0, (int)post('source_record_id'));
@@ -695,7 +718,9 @@ if ($action === 'consult_action') {
     redirect('consult', ['id' => $consultId]);
 }
 
-// --- Self-Service Set / Change Password (all authenticated workspaces) ---
+// --- 6. Account Security (Password & Profile Photo) ---
+
+// Self-Service Set / Change Password (all authenticated workspaces)
 if ($action === 'change_password') {
     $currentPw = is_string($_POST['current_password'] ?? null) ? $_POST['current_password'] : '';
     $newPw = is_string($_POST['new_password'] ?? null) ? $_POST['new_password'] : '';
@@ -771,7 +796,9 @@ if ($action === 'remove_avatar') {
     redirect('security');
 }
 
-// --- ICT Provision New DepEd Employee Account (email + Permanent / Non-Plantilla COS/JO + general password) ---
+// --- 7. ICT Account Provisioning, Role Assignment & Clinic Employee Directory ---
+
+// ICT Provision New DepEd Employee Account (email + Permanent / Non-Plantilla COS/JO + initial password)
 if ($action === 'ict_provision_account') {
     if ($user['role'] !== 'ict' || $workspaceMode !== 'staff') {
         problem(403, 'Only ICT staff can provision DepEd employee accounts.');
@@ -1085,9 +1112,7 @@ if ($action === 'add_employee') {
     redirect('employees');
 }
 
-// =========================================================================
-// Clinic -> Daily BP Rounds ("Scan BP sheet") Actions (strictly clinic-only)
-// =========================================================================
+// --- 8. Clinic Daily BP Rounds ("Scan BP sheet") Actions (Strictly Clinic-Only) ---
 if ($action === 'bp_scan_upload') {
     if (!$clinic) {
         problem(403, 'Daily BP Rounds are restricted to authorized clinic staff.');

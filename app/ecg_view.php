@@ -2,9 +2,9 @@
 declare(strict_types=1);
 
 /**
- * Digital ECG parameter definitions, 1-tap clinician impression presets,
- * plain-English companion explanations (strictly for clinician-verified readings),
- * and the interactive Image-3-inspired Digital ECG dashboard renderer.
+ * Digital ECG parameter definitions, clinician impression presets,
+ * plain-English companion summaries (strictly for clinician-verified readings),
+ * and the interactive digital ECG dashboard renderer.
  */
 
 const ECG_PARAM_SPECS = [

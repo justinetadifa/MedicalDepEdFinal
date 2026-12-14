@@ -1,6 +1,11 @@
 <?php
 declare(strict_types=1);
 
+/**
+ * Shared HTML rendering helpers, route/asset URL builders, SVG icon sprite
+ * helper, form input components, mobile lab card grouping, and error page renderer.
+ */
+
 const PAGE_TITLES = [
     'setup' => 'Connect the database', 'login' => 'Sign in', 'register' => 'Create Account',
     'register_email' => 'Email Verification', 'register_verify' => 'Email Verification',
@@ -103,7 +108,7 @@ function portal_scan_stage(): void
 
             <div class="mscan-top">
                 <span class="mscan-live-pill" data-scan-pill>
-                    <i class="mscan-live-dot" aria-hidden="true"></i>
+                    <?php ui_icon('ecg', 'mscan-live-ic'); ?>
                     <span data-scan-pill-text>Scanning document</span>
                 </span>
                 <span class="mscan-pct numeric" data-scan-pct>0%</span>

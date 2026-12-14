@@ -1,8 +1,15 @@
 <?php
 declare(strict_types=1);
 
+/**
+ * Authentication, role/workspace resolution, 6-digit email OTP verification,
+ * password policy enforcement, and DepEd RO I office/employment classification helpers.
+ */
+
+// --- 1. Roles, Employment Classifications & Official DepEd RO I Offices ---
+
 const DEMO_DOMAIN = 'example.test';
-// All portal users are DepEd employees; operational workspace privileges are assigned separately by ICT/Admin.
+// All portal users are DepEd employees; operational workspace privileges are assigned by ICT.
 const ROLE_LABELS = [
     'personnel' => 'DepEd Employee',
     'nurse' => 'Clinic Nurse',
@@ -104,12 +111,12 @@ const DEPED_OFFICES = [
     'Quality Assurance Division (QAD)',
 ];
 
+// --- 2. Legacy Self-Registration Helpers (Self-Registration Currently Disabled in app/signin.php) ---
+
 /**
  * Validate or assign the designated office strictly on the server.
- * - DepEd employee ('personnel'): must match one of the 21 DEPED_OFFICES entries exactly.
- * - ICT staff ('ict'): always returns 'ICT Unit'.
- * - Clinic staff ('clinic'): always returns 'Clinic'.
- * Returns null if the role or employee office selection is invalid.
+ * Note: Public self-registration is blocked in app/signin.php; this helper is retained
+ * for backwards compatibility with earlier registration flows.
  */
 function resolve_registration_office(string $role, string $submittedOffice): ?string
 {
@@ -260,6 +267,9 @@ function resolve_registration_account(PDO $db, array $config, array $reg, string
     }
 }
 
+// --- 3. Email Domain Validation & Workspace Mode Resolution ---
+
+/** Verify email syntax and enforce allowed institutional domains (with example.test allowed only in demo_mode). */
 function allowed_email(array $config, string $email): bool
 {
     if (strlen($email) > 190 || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
@@ -272,6 +282,7 @@ function allowed_email(array $config, string $email): bool
         : ($domain !== DEMO_DOMAIN && in_array($domain, $config['email_domains'], true));
 }
 
+/** Return true when the account holds clinic privileges (doctor or nurse). */
 function is_clinic(array $account): bool
 {
     return in_array($account['role'], ['doctor', 'nurse'], true);
@@ -286,7 +297,7 @@ function can_switch_workspace(array $account): bool
 /**
  * Determine active workspace view ('employee' vs 'staff').
  * Designated Clinic or ICT employees default to their operational workspace ('staff') and can
- * toggle cleanly to their personal 'employee' ("My health") workspace when linked to an employee record.
+ * switch to their personal 'employee' ("My health") workspace when linked to an employee record.
  */
 function active_workspace(array $account): string
 {
@@ -299,6 +310,7 @@ function active_workspace(array $account): string
     return 'staff';
 }
 
+/** Return the landing page route for the account's current workspace mode and role. */
 function home_page(array $account): string
 {
     if (active_workspace($account) === 'employee') {
@@ -311,6 +323,15 @@ function home_page(array $account): string
     };
 }
 
+// --- 4. Email OTP Issuance & Verification ---
+
+/**
+ * Generate and store a hashed 6-digit login code valid for 5 minutes (up to 5 attempts).
+ *
+ * Uses a FOR UPDATE row lock to enforce the per-account resend cooldown (45s in production,
+ * 3s in demo_mode). In demo_mode the code is stored in the session for local testing;
+ * otherwise it is sent via PHP mail() and immediately invalidated if delivery fails.
+ */
 function request_code(PDO $db, array $config, string $email): void
 {
     if (($_SESSION['otp_email'] ?? '') !== $email) {
@@ -323,6 +344,7 @@ function request_code(PDO $db, array $config, string $email): void
     $now = time();
     $db->beginTransaction();
     try {
+        // Lock the account row while checking cooldown and rotating the OTP hash.
         $account = row($db, 'SELECT id FROM accounts WHERE email = ? AND enabled = 1 FOR UPDATE', [$email]);
         if (!$account) {
             $db->commit();
@@ -359,11 +381,18 @@ function request_code(PDO $db, array $config, string $email): void
         ['From' => $sender, 'Content-Type' => 'text/plain; charset=UTF-8']
     );
     if (!$accepted) {
+        // Invalidate the stored code immediately if the mail relay rejects delivery.
         execute($db, 'UPDATE login_codes SET expires_at = 0 WHERE account_id = ? AND code_hash = ?', [$account['id'], $hash]);
         error_log('DepEd sign-in mail was not accepted. Check the local mail transport configuration.');
     }
 }
 
+/**
+ * Verify a submitted 6-digit OTP against login_codes and start an authenticated session.
+ *
+ * Consumes the code atomically inside a transaction so concurrent verification attempts
+ * cannot reuse the same OTP or bypass the 5-attempt cap.
+ */
 function verify_code(PDO $db, array $config, string $code): ?array
 {
     $email = $_SESSION['otp_email'] ?? '';
@@ -425,12 +454,13 @@ function verify_registration_code(PDO $db, array $config, string $code): ?array
     }
 }
 
+// --- 5. Password Policy, Login Verification & Email Normalization ---
+
 /**
- * Validate password complexity rules shown on the Create a Password screen:
- * - At least 8 characters
- * - At least 1 uppercase letter (A-Z)
- * - At least 1 number (0-9)
- * Returns an error string or null when valid.
+ * Validate password complexity rules enforced across password setup and ICT provisioning:
+ * - At least 8 characters (max 128)
+ * - At least 1 uppercase letter (A-Z) and 1 digit (0-9)
+ * Returns an error message string, or null when valid.
  */
 function validate_new_password(string $password, string $confirm): ?string
 {

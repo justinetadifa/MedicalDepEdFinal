@@ -1,6 +1,15 @@
 <?php
 declare(strict_types=1);
 
+/**
+ * Master HTML layout shell shared across Employee, Clinic, ICT, and Sign-In pages.
+ *
+ * Builds workspace-scoped top/mobile navigation, renders flash messages and
+ * temporary-password reminders, includes the screen template for the active $page,
+ * and mounts shared CSP-compliant overlays (scan progress stage, radiology lightbox,
+ * and the clinic Ctrl+K quick-jump modal).
+ */
+
 $title = PAGE_TITLES[$page];
 // Render the Welcome splash full-stage (without sidebar/topbar chrome) just like the registration flow.
 $welcomeSplash = $user !== null && $page === 'welcome';
@@ -412,14 +421,14 @@ if ($shell) {
 <?php if ($shell && !empty($user['must_change_password']) && $page !== 'security'): ?>
     <div class="default-pw-ribbon" data-pw-ribbon role="status">
         <div class="default-pw-ribbon-copy">
-            <span class="default-pw-mark" aria-hidden="true">*</span>
+            <?php ui_icon('lock', 'default-pw-ic'); ?>
             <span class="default-pw-full"><strong>Temporary password</strong> — you’re still using the default ICT password.</span>
             <span class="default-pw-short"><strong>Temporary password</strong></span>
         </div>
         <div class="default-pw-ribbon-acts">
             <a class="default-pw-ribbon-btn" href="<?= h(url('security', ['prompt' => 'password'])) ?>#update-password">
                 <span class="default-pw-full">Change password</span>
-                <span class="default-pw-short">Change</span>
+                <span class="default-pw-short">Update</span>
             </a>
             <button type="button" class="default-pw-dismiss" data-dismiss-pw-ribbon aria-label="Dismiss reminder for this session" title="Hide for this session">×</button>
         </div>

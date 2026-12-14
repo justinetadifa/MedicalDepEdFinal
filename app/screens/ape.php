@@ -1,3 +1,10 @@
+<?php
+/**
+ * Annual Physical Examination (APE) screens:
+ * - 'ape':     Clinic roster tracking profile submission, approved lab counts, and clinician sign-off by year.
+ * - 'profile': Employee or clinic APE health profile form and separate clinician assessment panel.
+ */
+?>
 <?php if ($page === 'ape'): ?>
     <div class="page-heading">
         <div><h1>Annual physical exams</h1>
@@ -56,13 +63,22 @@
 <?php else: ?>
     <?php if ($clinic): $section = 'history'; require __DIR__ . '/chart-heading.php'; ?>
     <?php else: ?><a class="text-link" href="<?= h(url('health', ['year' => $year])) ?>">← My health</a><?php endif; ?>
+    <?php
+    $profCurrYear = (int)date('Y');
+    $profYearTabs = array_values(array_unique([$profCurrYear, $profCurrYear - 1, $profCurrYear - 2]));
+    if (!in_array($year, $profYearTabs, true)) {
+        $profYearTabs[2] = $year;
+    }
+    rsort($profYearTabs);
+    ?>
     <div class="page-heading">
         <?php if (!$clinic): ?><div><h1>APE health profile</h1><p><?= h($employee['full_name']) ?> · <?= h($employee['employee_no']) ?> · <?= h($employee['office']) ?></p></div><?php endif; ?>
-        <form method="get" class="inline-form">
-            <input type="hidden" name="page" value="profile"><input type="hidden" name="id" value="<?= h($employee['id']) ?>">
-            <label>APE year<input type="number" name="year" min="1900" max="2099" value="<?= $year ?>"></label>
-            <button class="button secondary align-end">Go</button>
-        </form>
+        <nav class="ape-year-seg" aria-label="Switch APE year">
+            <?php foreach ($profYearTabs as $pYr): ?>
+                <a class="ape-year-pill<?= $pYr === $year ? ' is-active' : '' ?>"
+                   href="<?= h(url('profile', $clinic ? ['id' => $employee['id'], 'year' => $pYr] : ['year' => $pYr])) ?>"><?= $pYr ?></a>
+            <?php endforeach; ?>
+        </nav>
     </div>
     <div class="intake-layout">
         <section class="card panel">

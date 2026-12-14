@@ -1,16 +1,13 @@
 <?php
 /**
- * Authentication, Mascot Sign-In, 6-Digit OTP Verification, Welcome Celebration, Setup, and Problem screens.
+ * Authentication, 6-Digit OTP Verification, Post-Login Welcome, Database Setup, and Error screens.
  *
- * Self-service account creation is removed: DepEd RO I employee emails are provisioned exclusively by ICT.
- * - 'login' (default):     DepEd RO I Hero landing (warm-gold monolith + prominent Sign In CTA only).
- * - 'login' (panel=signin):Full-stage split Sign-In canvas with waving DepEd mascot, royal-blue pill inputs,
- *                          @deped.gov.ph redundancy stripping, Contact ICT banner for unrecognized emails,
- *                          golden SIGN IN button, and staggered blur-to-crisp animations.
- * - 'verify':              Full-stage 6-digit OTP verification with matching waving mascot & 6-box code input.
- * - 'welcome':             Authenticated "You Are Now Logged In!" celebration modal (with General Password
- *                          Change Now / Change Later disclaimer when must_change_password = 1) -> silky
- *                          rack-focus blur-to-sharp Welcome monolith reveal.
+ * Self-service account creation is disabled; accounts are provisioned by ICT via ?page=accounts.
+ * - 'login' (default):      Portal landing view directing users to the Sign In panel.
+ * - 'login' (panel=signin): Email/password and 6-digit OTP sign-in form with ICT contact notice for unrecognized accounts.
+ * - 'verify':               6-digit OTP verification form.
+ * - 'welcome':              Post-login confirmation screen with password-update prompt when must_change_password = 1.
+ * - 'setup' / 'problem':    Database setup notice (HTTP 503) and HTTP 403/404/413 error views.
  */
 ?>
 <?php if ($page === 'problem' && $user): ?>

@@ -1,6 +1,13 @@
 <?php
 declare(strict_types=1);
 
+/**
+ * Annual Physical Exam (APE) management, official clinic SOAP visit recording,
+ * formula-safe CSV exports, and longitudinal Past Medical History aggregation.
+ */
+
+// --- 1. Field Catalogs & Server-Side Input Validators ---
+
 const APE_FIELDS = [
     'allergies' => 'Allergies',
     'conditions_reported' => 'Current medical conditions (self-reported)',
@@ -25,6 +32,7 @@ const VISIT_REASONS = [
 ];
 const DISPOSITIONS = ['Treated', 'Advised', 'Referred to OPD', 'Referred elsewhere', 'Follow-up scheduled', 'Other'];
 
+/** Read a trimmed POST text field and enforce maximum byte length and required presence. */
 function field(string $key, int $max, bool $required = false): string
 {
     $value = post($key);
@@ -34,6 +42,7 @@ function field(string $key, int $max, bool $required = false): string
     return $value;
 }
 
+/** Validate an optional or required YYYY-MM-DD POST date field within 1900-2099. */
 function date_field(string $key, bool $required = false): ?string
 {
     $value = post($key);
@@ -46,6 +55,7 @@ function date_field(string $key, bool $required = false): ?string
     return $value;
 }
 
+/** Validate a non-negative integer or decimal vital measurement POST field against an upper bound. */
 function number_field(string $key, float $max, bool $integer = false): int|float|null
 {
     $value = post($key);
@@ -59,6 +69,7 @@ function number_field(string $key, float $max, bool $integer = false): int|float
     return $integer ? (int)$value : (float)$value;
 }
 
+/** Validate a 4-digit APE cycle year (1900-2099), returning null when optional and blank. */
 function ape_year(string $value, bool $optional = false): ?int
 {
     if ($value === '' && $optional) {
@@ -70,6 +81,7 @@ function ape_year(string $value, bool $optional = false): ?int
     return (int)$value;
 }
 
+/** Read the active display year from ?year= query string, defaulting to the current calendar year. */
 function view_year(): int
 {
     $default = date('Y');
@@ -77,11 +89,15 @@ function view_year(): int
     return preg_match('/\A(?:19|20)\d{2}\z/', $year) ? (int)$year : (int)$default;
 }
 
+// --- 2. Employee Lookup, APE Storage & Official SOAP Visits ---
+
+/** Fetch a single employee roster row by primary key, or null if not found. */
 function employee_by_id(PDO $db, int $id): ?array
 {
     return row($db, 'SELECT * FROM employees WHERE id = ?', [$id]);
 }
 
+/** Fetch an employee row required for a clinical action, throwing DomainException if missing. */
 function clinical_employee(PDO $db, int $id): array
 {
     $employee = employee_by_id($db, $id);
@@ -91,11 +107,18 @@ function clinical_employee(PDO $db, int $id): array
     return $employee;
 }
 
+/** Return all active employees sorted alphabetically for clinic selection menus. */
 function employee_choices(PDO $db): array
 {
     return rows($db, 'SELECT id, full_name, employee_no, office FROM employees WHERE active = 1 ORDER BY full_name, id');
 }
 
+/**
+ * Upsert an employee's Annual Physical Exam record for a given cycle year inside a transaction.
+ *
+ * Separates employee-editable profile/vitals updates ($assessment = false) from clinician
+ * sign-off assessments ($assessment = true) so neither overwrites the other's fields.
+ */
 function store_ape(PDO $db, int $id, int $year, int $actor, bool $assessment): void
 {
     $data = $assessment ? [
@@ -148,6 +171,7 @@ function store_ape(PDO $db, int $id, int $year, int $actor, bool $assessment): v
     }
 }
 
+/** List active employees with their APE profile, laboratory submission, and clinician assessment status for $year. */
 function ape_list(PDO $db, int $year, string $search): array
 {
     $pattern = '%' . $search . '%';
@@ -161,6 +185,13 @@ function ape_list(PDO $db, int $year, string $search): array
         ORDER BY e.office, e.full_name, e.id", [$year, $year, $pattern, $pattern, $pattern]);
 }
 
+/**
+ * Record an official clinic SOAP visit inside a transaction, optionally linking and resolving
+ * an online consultation (restricted strictly to clinic doctors).
+ *
+ * Prescription, license, and PTR fields are accepted only for the doctor role. Concurrent or
+ * duplicate saves against the same consultation return the existing linked visit ID idempotently.
+ */
 function save_visit(PDO $db, array $employee, array $account, ?int $consultationId = null): int
 {
     $visitDate = date_field('visit_date', true);
@@ -249,6 +280,7 @@ function save_visit(PDO $db, array $employee, array $account, ?int $consultation
     }
 }
 
+/** List clinic visits within [from, before) matching an optional employee, office, or reason search term. */
 function visit_list(PDO $db, string $from, string $before, string $search = ''): array
 {
     $term = '%' . $search . '%';
@@ -258,12 +290,14 @@ function visit_list(PDO $db, string $from, string $before, string $search = ''):
         ORDER BY v.visit_date DESC, v.id DESC', [$from, $before, $term, $term, $term, $term]);
 }
 
+/** Fetch a single clinic visit joined with employee demographics. */
 function visit_by_id(PDO $db, int $id): ?array
 {
     return row($db, 'SELECT v.*, e.full_name, e.employee_no, e.position_title, e.birth_date
                      FROM visits v JOIN employees e ON e.id = v.employee_id WHERE v.id = ?', [$id]);
 }
 
+/** Parse ?month=YYYY-MM into [monthKey, inclusiveStartDate, exclusiveNextMonthStartDate]. */
 function month_bounds(): array
 {
     $month = query('month', date('Y-m'));
@@ -273,6 +307,8 @@ function month_bounds(): array
     $start = new DateTimeImmutable($month . '-01');
     return [$month, $start->format('Y-m-d'), $start->modify('+1 month')->format('Y-m-d')];
 }
+
+// --- 3. CSV Export Protection & Past Medical History Aggregation ---
 
 /**
  * Neutralize spreadsheet formula-injection prefixes (=, +, -, @, tab, CR) on untrusted strings

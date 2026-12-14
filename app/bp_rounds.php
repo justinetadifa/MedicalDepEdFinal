@@ -14,6 +14,8 @@ declare(strict_types=1);
  *   idempotency so retries or double-clicks can never duplicate entries.
  */
 
+// --- 1. Office Alias Normalization & Employee Matching ---
+
 function bp_norm_text(string $s): string
 {
     $s = str_replace(['–', '—', '−', "\u{00A0}"], ['-', '-', '-', ' '], $s);
@@ -435,8 +437,14 @@ function bp_match_employee(string $rawName, string $rawEmpNo, string $matchedOff
     ];
 }
 
+// --- 2. Python OCR Bridge (/extract-bp-sheet) & Validation Helpers ---
+
 /**
  * Send a staged BP round scan to the local Python OCR service (POST /extract-bp-sheet).
+ *
+ * Returns extracted division/row JSON on HTTP 200, throws RuntimeException on HTTP 422
+ * retryable image issues, throws DomainException for non-BP documents, and falls back
+ * to an editable manual draft when the local OCR service is offline or times out.
  */
 function read_bp_sheet_scan(array $config, array $scan): array
 {
@@ -538,6 +546,8 @@ function bp_valid_time(string $t): string
     }
     return '';
 }
+
+// --- 3. Draft Creation, Duplicate / Repeat Checks & Full Round Hydration ---
 
 /**
  * Create a BP round draft from an uploaded/captured scan + OCR result.
@@ -1059,10 +1069,12 @@ function bp_rounds_list(PDO $db, int $limit = 25): array
         LIMIT ' . max(1, min(100, $limit)));
 }
 
+// --- 4. Draft Editing, Division Confirmation & Atomic Vital History Commit ---
+
 /**
  * Persist edits across all draft/reviewed divisions of a BP round.
  * Automatically reopens review_state ('reviewed' -> 'draft') if any division header or
- * included row was changed after confirmation!
+ * included row was changed after confirmation.
  */
 function bp_save_round_edits(PDO $db, int $roundId, array $input, int $actorId): array
 {
@@ -1387,6 +1399,8 @@ function bp_save_reviewed_readings(PDO $db, int $roundId, array $actor): array
         throw $e;
     }
 }
+
+// --- 5. Employee-Scoped Confirmed BP History Queries ---
 
 /**
  * Fetch confirmed vital_readings for one employee (used by My health, Past medical history,

@@ -4,16 +4,15 @@ declare(strict_types=1);
 /**
  * Versioned Clinical Policy Configuration Registry.
  *
- * GOVERNANCE RULE (Section 3):
+ * Clinical governance rules:
  * - Only clinician-confirmed printed laboratory reference ranges are active by default
  *   (`approval_status = 'approved'`).
  * - Clinic-wide thresholds for Blood Pressure classification, BMI classification, fallback adult
  *   lab ranges (when a report omits a printed range), and symptom-escalation red-flag rules ship
- *   with `approval_status = 'pending_clinic_signoff'`. They are NEVER silently activated as
+ *   with `approval_status = 'pending_clinic_signoff'`. They are never silently activated as
  *   medical policy without explicit DepEd RO I Clinic Physician sign-off.
  * - Automated tests exercise boundary operators (`<`, `<=`, `>`, `>=`) and urgent-symptom paths
- *   using `clinical_fictional_test_policies()`, which is clearly marked fictional and never loaded
- *   as runtime medical policy.
+ *   using `clinical_fictional_test_policies()`, which is restricted strictly to test fixtures.
  */
 
 /** Return the active runtime versioned policy catalog for DepEd RO I Employee Health. */

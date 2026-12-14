@@ -1,3 +1,10 @@
+/* ============================================================================
+ * Standalone print stylesheet for official browser Print / Save as PDF outputs:
+ * - Approved Laboratory Results summary (?page=print_result)
+ * - F023 Health Examination Record (?page=print_visit)
+ * - F010 Daily / Monthly Treatment Register (?page=print_register)
+ * ============================================================================ */
+
 :root { font: 14px/1.5 "DM Sans", "Segoe UI", Arial, sans-serif; color: #181923; background: #f3f3f7; }
 * { box-sizing: border-box; }
 body { margin: 0; }

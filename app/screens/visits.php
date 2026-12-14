@@ -1,3 +1,13 @@
+<?php
+/**
+ * Clinic treatment, employee directory, and monthly service summary screens:
+ * - 'visit_new': Official SOAP clinic visit form (optionally prefilled from a doctor-escalated consultation).
+ * - 'visits':    Monthly visit log with F010 printable register link.
+ * - 'visit':     Saved clinic visit details with F023 printable examination record link.
+ * - 'employees': Clinic employee roster and quick-add form.
+ * - 'summary':   Annual APE completion by office, monthly service counts, and CSV export.
+ */
+?>
 <?php if ($page === 'visit_new'): ?>
     <?php
     $form = ($old['form'] ?? '') === 'visit' ? $old['data'] : ($prefillVisit ?? []);

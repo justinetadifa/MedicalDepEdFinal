@@ -2,10 +2,11 @@
 declare(strict_types=1);
 
 /**
- * Idempotent container startup DB bootstrapper.
- * Connects to the configured MySQL/MariaDB database (Railway, Render, Docker Compose, or VPS),
- * imports database/install.sql if tables do not exist yet, and optionally seeds demo data +
- * default general password (DepEdRO1@2026) when DEMO_MODE=true and accounts is empty.
+ * Idempotent container startup database bootstrapper.
+ *
+ * Connects to the configured MySQL/MariaDB server, imports database/install.sql if core
+ * tables do not yet exist, and optionally seeds practice accounts from database/demo.sql
+ * when DEMO_MODE is enabled and the accounts table is empty.
  */
 
 $root = dirname(__DIR__);

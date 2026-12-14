@@ -1,6 +1,11 @@
+-- DepEd Regional Office I Employee Health Portal — Full MariaDB/MySQL Schema.
+-- Safe to import on a fresh database (CREATE ... IF NOT EXISTS).
+-- All tables use InnoDB with utf8mb4 for transactional integrity and foreign-key enforcement.
+
 CREATE DATABASE IF NOT EXISTS deped_medical_v2 CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 USE deped_medical_v2;
 
+-- Master employee roster shared across Clinic, Personnel, and ICT workspaces.
 CREATE TABLE IF NOT EXISTS employees (
   id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
   employee_no VARCHAR(24) NOT NULL UNIQUE,
@@ -15,6 +20,7 @@ CREATE TABLE IF NOT EXISTS employees (
   INDEX employee_name (full_name)
 ) ENGINE=InnoDB;
 
+-- Portal user accounts provisioned by ICT; employee_id links an account 1:1 to a DepEd employee record.
 CREATE TABLE IF NOT EXISTS accounts (
   id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
   email VARCHAR(190) NOT NULL UNIQUE,
@@ -28,6 +34,7 @@ CREATE TABLE IF NOT EXISTS accounts (
   FOREIGN KEY (employee_id) REFERENCES employees (id)
 ) ENGINE=InnoDB;
 
+-- Active 6-digit email OTP hashes (5-minute expiration, maximum 5 verification attempts).
 CREATE TABLE IF NOT EXISTS login_codes (
   account_id INT UNSIGNED NOT NULL PRIMARY KEY,
   code_hash VARCHAR(255) NOT NULL,
@@ -37,6 +44,8 @@ CREATE TABLE IF NOT EXISTS login_codes (
   FOREIGN KEY (account_id) REFERENCES accounts (id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
+-- Annual Physical Examination records keyed by (employee_id, ape_year).
+-- Employee profile fields and clinician assessment fields are updated independently via store_ape().
 CREATE TABLE IF NOT EXISTS ape_profiles (
   employee_id INT UNSIGNED NOT NULL,
   ape_year SMALLINT NOT NULL,
@@ -63,6 +72,9 @@ CREATE TABLE IF NOT EXISTS ape_profiles (
   FOREIGN KEY (assessed_by) REFERENCES accounts (id)
 ) ENGINE=InnoDB;
 
+-- Clinical reports (laboratory, X-Ray, ECG, other).
+-- UNIQUE(employee_id, source_hash) prevents duplicate uploads of the same file per employee.
+-- edit_version provides optimistic locking during concurrent clinic review; paper receipt is tracked independently.
 CREATE TABLE IF NOT EXISTS reports (
   id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
   employee_id INT UNSIGNED NOT NULL,
@@ -104,6 +116,7 @@ CREATE TABLE IF NOT EXISTS reports (
   INDEX reports_chart (employee_id, review_status, document_type, report_date)
 ) ENGINE=InnoDB;
 
+-- Individual measurement rows belonging to a report; kept in sync with reports within one transaction.
 CREATE TABLE IF NOT EXISTS report_results (
   report_id INT UNSIGNED NOT NULL,
   row_order INT UNSIGNED NOT NULL,
@@ -119,6 +132,8 @@ CREATE TABLE IF NOT EXISTS report_results (
   INDEX result_test (test_name)
 ) ENGINE=InnoDB;
 
+-- Official clinic SOAP visit records (used for F010 daily register and F023 exam printouts).
+-- UNIQUE(consultation_id) ensures at most one official visit can be linked to an online consultation.
 CREATE TABLE IF NOT EXISTS visits (
   id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
   employee_id INT UNSIGNED NOT NULL,
@@ -158,6 +173,9 @@ CREATE TABLE IF NOT EXISTS visits (
   INDEX visits_by_date (visit_date)
 ) ENGINE=InnoDB;
 
+-- Employee pre-consultation check-ins and clinic triage cases.
+-- Preserves an immutable snapshot of the triggering finding and prevents duplicates via UNIQUE(idempotency_key).
+-- Clinical assessment, diagnosis, plan, and prescription columns are restricted to clinic staff queries.
 CREATE TABLE IF NOT EXISTS consultations (
   id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
   employee_id INT UNSIGNED NOT NULL,
@@ -213,6 +231,7 @@ CREATE TABLE IF NOT EXISTS consultations (
   INDEX consult_source (employee_id, source_kind, source_record_id, source_item_key)
 ) ENGINE=InnoDB;
 
+-- Consultation thread messages. Rows with is_internal_note = 1 are excluded in SQL for employee queries.
 CREATE TABLE IF NOT EXISTS consultation_messages (
   id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
   consultation_id INT UNSIGNED NOT NULL,
@@ -226,6 +245,7 @@ CREATE TABLE IF NOT EXISTS consultation_messages (
   INDEX cmsg_thread (consultation_id, is_internal_note, id)
 ) ENGINE=InnoDB;
 
+-- Metadata-only audit trail for clinical, export, and account events (stores no clinical note content).
 CREATE TABLE IF NOT EXISTS record_events (
   id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
   account_id INT UNSIGNED NOT NULL,
@@ -236,6 +256,8 @@ CREATE TABLE IF NOT EXISTS record_events (
   FOREIGN KEY (account_id) REFERENCES accounts (id)
 ) ENGINE=InnoDB;
 
+-- Clinic-only Daily BP Rounds scan batches (strictly restricted to nurse/doctor accounts).
+-- UNIQUE(idempotency_key) blocks duplicate drafts on double-submit; source_hash flags duplicate rescans.
 CREATE TABLE IF NOT EXISTS bp_rounds (
   id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
   idempotency_key VARCHAR(64) NOT NULL,
@@ -257,6 +279,7 @@ CREATE TABLE IF NOT EXISTS bp_rounds (
   CONSTRAINT fk_bp_rounds_creator FOREIGN KEY (created_by) REFERENCES accounts(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- Per-office/division review cards inside a Daily BP Round (draft -> reviewed -> saved).
 CREATE TABLE IF NOT EXISTS bp_round_divisions (
   id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
   round_id INT UNSIGNED NOT NULL,
@@ -277,6 +300,8 @@ CREATE TABLE IF NOT EXISTS bp_round_divisions (
   CONSTRAINT fk_bp_div_saver FOREIGN KEY (saved_by) REFERENCES accounts(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- Confirmed individual blood pressure measurements visible in an employee's own health history.
+-- UNIQUE(source_row_id) guarantees idempotent commits when saving reviewed BP round divisions.
 CREATE TABLE IF NOT EXISTS vital_readings (
   id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
   employee_id INT UNSIGNED NOT NULL,
@@ -302,6 +327,7 @@ CREATE TABLE IF NOT EXISTS vital_readings (
   CONSTRAINT fk_vital_recorder FOREIGN KEY (recorded_by) REFERENCES accounts(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- Extracted and manually edited employee rows inside a BP round division card (clinic-only draft data).
 CREATE TABLE IF NOT EXISTS bp_round_rows (
   id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
   division_id INT UNSIGNED NOT NULL,

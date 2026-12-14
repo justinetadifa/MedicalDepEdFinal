@@ -1,14 +1,11 @@
 /* ==========================================================================
-   DepEd RO I Employee Health Portal — Hero Landing, Create Account & Auth CSS
-   - Directly matches the user's two approved interface mockups without clutter:
-     * Top 6px golden accent bar (#f7b32b)
-     * Warm off-white backdrop (#ebece6) with soft blurred sky-blue glows
-     * Left warm-gold-to-ivory bottom-anchored monolith (#ffba3d -> #fffdf8)
-     * Right editorial Hero ("ACCESS YOUR" #f9b636/#2d1805 + "HEALTH RECORDS" #1414e0)
-     * Create Account card with royal-blue name pills (#4c63e8), golden role select,
-       blue-to-gold Designated office combobox + "Search offices" button, and golden NEXT pill.
-   - Zero inline styles or external URLs (100% CSP-clean).
-   ========================================================================== */
+ * DepEd RO I Employee Health Portal — Authentication & Landing Stylesheet
+ *
+ * Covers the unauthenticated landing hero, email/password sign-in view,
+ * 6-digit OTP verification view, mascot rig layers, and post-login welcome
+ * confirmation modal. Loaded exclusively on auth/welcome pages (zero inline
+ * styles or external URLs to satisfy the strict Content-Security-Policy).
+ * ========================================================================== */
 
 .auth-page {
   --auth-page-gutter: clamp(16px, 4vw, 52px);

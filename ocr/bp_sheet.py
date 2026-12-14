@@ -90,6 +90,9 @@ MONTHS = {
 }
 
 
+# --- 1. Date, Time & Physiological Range Validators ---
+
+
 def parse_sheet_date(text: str) -> str | None:
     """Extract an unambiguous YYYY-MM-DD measurement date from a header or date line."""
     s = (text or "").strip()
@@ -173,6 +176,9 @@ def valid_dia(val: int | None) -> bool:
 
 def valid_pulse(val: int | None) -> bool:
     return val is not None and 35 <= val <= 220
+
+
+# --- 2. Positioned Token Extraction (Digital PDF First, Image OCR Fallback) ---
 
 
 def _extract_pdf_page_tokens(reader_page, page_num: int) -> tuple[list[dict], str]:
@@ -338,6 +344,9 @@ def _extract_image_page_tokens(path: Path, setting: str, work: Path, page_num: i
                 })
             x += len(cp) * 8.0
     return tokens, engine
+
+
+# --- 3. Row Clustering, Column Header Detection & Cell Parsing ---
 
 
 def _group_tokens_into_rows(tokens: list[dict]) -> list[list[dict]]:
@@ -724,6 +733,9 @@ def _parse_bp_cell_tokens(tokens: list[dict], cols: dict | None) -> dict:
     return {"kind": "ignore", "text": row_text}
 
 
+# --- 4. Multi-Division Sheet Assembly & HTTP Entry Point ---
+
+
 def parse_bp_sheet_pages(pages_tokens: list[list[dict]], engine: str) -> dict:
     """Assemble structured divisions + rows from positioned tokens across 1..5 pages."""
     all_text = "\n".join(" ".join(t["text"] for t in pt) for pt in pages_tokens)
@@ -906,6 +918,7 @@ def extract_bp_sheet(data: bytes, mime: str, setting: str, srv) -> dict:
         pages_tokens: list[list[dict]] = []
         engine = "pdf-text"
         image_pdf = None
+        # Read embedded PDF text coordinates first; fall back to rasterized image OCR on scanned pages.
         try:
             for index, page in enumerate(reader.pages):
                 pdf_tokens, plain = _extract_pdf_page_tokens(page, index + 1)

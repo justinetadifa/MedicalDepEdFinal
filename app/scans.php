@@ -11,6 +11,8 @@ declare(strict_types=1);
  * - Large upload rejected before reaching PHP: check upload_max_filesize / post_max_size in php.ini.
  */
 
+// --- 1. Document Types & Private Storage Root ---
+
 const MAX_SCAN_BYTES = 8 * 1024 * 1024;
 const SCAN_TYPES = ['application/pdf' => 'pdf', 'image/jpeg' => 'jpg', 'image/png' => 'png'];
 const DOCUMENT_TYPES = [
@@ -20,6 +22,7 @@ const DOCUMENT_TYPES = [
     'other' => 'Other clinical report',
 ];
 
+/** Validate that a clinical document type key belongs to DOCUMENT_TYPES. */
 function document_type(string $type): string
 {
     if (!isset(DOCUMENT_TYPES[$type])) {
@@ -56,9 +59,13 @@ function scan_path(array $config, string $key): string
     return scan_root($config) . DIRECTORY_SEPARATOR . $key;
 }
 
+// --- 2. Upload Validation, Staging & Cleanup ---
+
 /**
  * Validate a single normalized $_FILES entry (or bundled demo sample) and move it into private storage.
- * Checks PHP upload errors, 8 MB size limit, real MIME type via finfo, and image pixel bounds.
+ *
+ * Checks PHP upload errors, 8 MB size limit, real MIME type via finfo (never trusting client headers),
+ * and image pixel bounds before generating a random storage key and SHA-256 duplicate hash.
  */
 function stage_scan(array $config, bool $sample, ?array $fileOverride = null): array
 {
@@ -200,6 +207,7 @@ function uploaded_file_entries(string $multiField = 'report_files', string $sing
     return [];
 }
 
+/** Remove a staged scan file and its optional PDF page-1 preview from private storage. */
 function delete_scan(array $config, array $scan): void
 {
     $file = scan_path($config, $scan['key']);
@@ -209,6 +217,8 @@ function delete_scan(array $config, array $scan): void
         }
     }
 }
+
+// --- 3. PHP-to-Python OCR Bridge & Authenticated File Streaming ---
 
 /**
  * Send a staged scan to the local Python OCR service (POST /extract).
@@ -235,6 +245,7 @@ function read_scan(array $config, array $scan, string $type): array
     }
     $url = rtrim($config['ocr_url'], '/') . '/extract';
     $handle = curl_init($url);
+// Bypass system HTTP proxies for local loopback requests so XAMPP/Windows proxies do not intercept 127.0.0.1:8765.
     curl_setopt_array($handle, [
         CURLOPT_POST => true,
         CURLOPT_POSTFIELDS => $bytes,
@@ -250,6 +261,7 @@ function read_scan(array $config, array $scan, string $type): array
     $curlError = curl_errno($handle);
     curl_close($handle);
     if (!is_string($result)) {
+        // Fall back gracefully to manual review when OCR is unreachable or times out.
         $fallback['warnings'][] = $curlError === CURLE_OPERATION_TIMEDOUT
             ? 'OCR took too long to read this file. Try a clearer scan or enter the results manually.'
             : 'The local Python OCR service is unavailable. Start python ocr/server.py or compare the original and enter the results manually.';
@@ -257,15 +269,18 @@ function read_scan(array $config, array $scan, string $type): array
     }
     $decoded = json_decode($result, true);
     if ($status === 422 && ($decoded['retry'] ?? false) && is_string($decoded['message'] ?? null)) {
+        // Propagate retake instructions (blurry, blank, encrypted, or over 5-page PDF) to reject intake.
         throw new RuntimeException($decoded['message']);
     }
     if (($decoded['document_check'] ?? '') === 'wrong_document') {
+        // Reject non-clinical documents such as payment receipts before creating a draft.
         throw new RuntimeException($decoded['warnings'][0] ?? 'Upload the clinical report instead of the payment receipt.');
     }
     if (!is_array($decoded) || $status !== 200 || !isset($decoded['fields'], $decoded['results'], $decoded['warnings'], $decoded['engine'])) {
         $fallback['warnings'][] = is_string($decoded['message'] ?? null) ? $decoded['message'] : 'Python could not read that file. Check the scan and enter results manually.';
         return $fallback;
     }
+    // Persist Python's rendered page-1 PNG preview alongside PDF originals for the side-by-side review screen.
     if ($scan['mime'] === 'application/pdf' && is_string($decoded['preview_png'] ?? null)) {
         $preview = base64_decode($decoded['preview_png'], true);
         if (is_string($preview) && strlen($preview) <= 2 * 1024 * 1024 && str_starts_with($preview, "\x89PNG\r\n\x1a\n")) {
@@ -277,6 +292,7 @@ function read_scan(array $config, array $scan, string $type): array
     return $decoded;
 }
 
+/** Return static practice fields when loading the demo sample while Python OCR is offline. */
 function sample_draft(): array
 {
     return [
@@ -322,6 +338,8 @@ function deliver_scan(array $config, array $report, bool $preview, bool $inline 
     readfile($path);
     exit;
 }
+
+// --- 4. Private Profile Photo (Avatar) Storage & Processing ---
 
 const MAX_AVATAR_BYTES = 2 * 1024 * 1024;
 const AVATAR_MIMES = ['image/jpeg', 'image/png', 'image/webp'];
@@ -498,6 +516,9 @@ function deliver_avatar(array $config, string $key): never
     exit;
 }
 
+// --- 5. Review Form Submitted Result Row Parser ---
+
+/** Parse submitted lab result array inputs from the clinic review form (capped at 40 rows). */
 function submitted_tests(): array
 {
     $tests = [];

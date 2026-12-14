@@ -1,15 +1,11 @@
 <?php
 /**
- * Workspace Home Screens — Modern Gallery-Clean "Health Records Dashboard" Redesign:
- * - 'clinic':   Nurse / Doctor operations dashboard (editorial header, capsule bar analytics with live tabs,
- *               overlapping proportional APE breakdown bubbles, lollipop visit pins, clinic calendar, lab review queue).
- * - 'accounts': ICT user directory.
- * - 'health':   Personnel "My health" dashboard (readiness summary, interactive capsule biomarker analytics,
- *               APE checklist, luminous clinical guidance spotlight, overlapping translucent record breakdown bubbles,
- *               lollipop trend pins + vital tiles, detailed statistical sparkline cards, and recent reports).
+ * Workspace Home Screens:
+ * - 'clinic':   Nurse/Doctor operations dashboard (12-month activity charts, APE progress, clinic calendar, lab queue).
+ * - 'accounts': ICT Employee Account Directory (account provisioning, classification, role assignment, employee linkage).
+ * - 'health':   Personnel "My health" dashboard (APE readiness, BP trend chart, traceable findings, recent reports).
  *
- * All charts render as 100% CSP-compliant inline SVG (zero inline style= attributes, zero external JS libraries)
- * powered exclusively by real database records.
+ * All charts render as CSP-compliant inline SVG without inline style attributes or external charting libraries.
  */
 
 if (!function_exists('hrd_render_capsule_wave')) {
@@ -780,12 +776,12 @@ if (!function_exists('hrd_render_lollipop')) {
                     <div class="ict-cat-toggle" role="radiogroup" aria-label="Employment classification">
                         <label class="ict-cat-opt<?= $provCat === 'permanent' ? ' is-active' : '' ?>" data-emp-cat-opt>
                             <input type="radio" name="employment_category" value="permanent" <?= $provCat === 'permanent' ? 'checked' : '' ?> required>
-                            <span class="ict-cat-dot is-perm" aria-hidden="true"></span>
+                            <span class="ict-cat-emblem" aria-hidden="true"><?php ui_icon('check'); ?></span>
                             <span><strong>PERMANENT</strong><small>Plantilla position</small></span>
                         </label>
                         <label class="ict-cat-opt<?= $provCat === 'non_plantilla' ? ' is-active' : '' ?>" data-emp-cat-opt>
                             <input type="radio" name="employment_category" value="non_plantilla" <?= $provCat === 'non_plantilla' ? 'checked' : '' ?> required>
-                            <span class="ict-cat-dot is-nonp" aria-hidden="true"></span>
+                            <span class="ict-cat-emblem" aria-hidden="true"><?php ui_icon('account'); ?></span>
                             <span><strong>NON-PLANTILLA</strong><small>COS or Job Order</small></span>
                         </label>
                     </div>

@@ -2,12 +2,10 @@
 declare(strict_types=1);
 
 /**
- * Swiss-Medical Precision SVG Data Widgets (100% CSP-Compliant, Zero Inline Styles):
- * - swiss_hatched_bars(): Pale Ice-Mist vertical capsule bar chart with 45-degree
- *   diagonal architectural hatch on secondary columns and coral-vermilion (#ff3e24)
- *   emphasis on the active/peak column.
- * - swiss_arc_gauge(): 22-tick segmented semi-circular radial gauge in coral-vermilion
- *   and cool stone with oversized architectural center metric.
+ * CSP-compliant inline SVG data visualization helpers (zero inline styles):
+ * - swiss_hatched_bars(): Vertical capsule bar chart with hatched secondary columns.
+ * - swiss_arc_gauge(): Segmented semi-circular progress gauge.
+ * - swiss_bp_trend_chart(): Dual-line systolic/diastolic blood pressure trend chart.
  */
 
 function swiss_hatched_bars(array $items, string $ariaLabel, string $patternId = 'smHatch'): void

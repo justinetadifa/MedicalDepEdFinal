@@ -1,12 +1,18 @@
 "use strict";
 
 /**
- * Client-side behavior for DepEd Employee Health:
- * 1. Dynamic add/remove laboratory result rows on the clinic review form.
- * 2. Double-submit guards ([data-once-form]) that preserve clicked submitter values (e.g. approve=1).
- * 3. Camera selection, live preview, full-page capture, still-image preview + Retake, file validation
- *    (PDF/JPG/PNG, <= 8 MB), and "Reading report…" submission lock on the upload screen.
- * 4. Print trigger ([data-print]) on printable views.
+ * Client-side controller for the DepEd RO I Employee Health Portal.
+ * Runs under strict CSP (no inline scripts or inline style mutations).
+ *
+ * Major sections:
+ * - Scan progress overlay ([data-scan-stage])
+ * - Clinic review row editor & double-submit locks ([data-once-form])
+ * - Multi-file lab/imaging upload queue, camera capture/retake, and base64 fallback
+ * - Sign-in, OTP verification, password strength/visibility, and ICT form controls
+ * - Consultation request form (conditional panels, exclusive None, red-flag alerts)
+ * - Digital ECG waveform canvas & Radiology lightbox pan/zoom/invert controls
+ * - Daily BP Rounds camera/upload, zoomable canvas spotlight, and employee picker
+ * - Clinic Ctrl+K quick-jump search, unsaved-form guard, and print triggers
  */
 
 const MAX_UPLOAD_BYTES = 8 * 1024 * 1024;
@@ -521,6 +527,7 @@ if (upload) {
         camErrorBox.hidden = false;
     }
 
+    // Release all active camera media tracks to turn off the device camera indicator.
     function stopTracksOnly() {
         if (stream) {
             stream.getTracks().forEach(track => {
@@ -533,6 +540,7 @@ if (upload) {
         if (captureBtn) captureBtn.disabled = true;
     }
 
+    // Release the camera when the user closes the preview and revoke any temporary shot URL.
     function stopCamera() {
         stopTracksOnly();
         clearPendingShot();
@@ -2974,7 +2982,7 @@ if (mobileSheets.length && mobileSheetTriggers.length) {
         }
     }
 
-    // --- 14. Digital ECG Review Editor (live R-R auto-calc) & 1-Tap Impression Chips ---
+    // --- 26. Digital ECG Review Editor (live R-R auto-calc) & Quick Impression Chips ---
     document.querySelectorAll("[data-ecg-editor]").forEach(editor => {
         const hrInput = editor.querySelector('[data-ecg-input="hr"]');
         const rrInput = editor.querySelector('[data-ecg-input="rr"]');
@@ -3035,7 +3043,7 @@ if (mobileSheets.length && mobileSheetTriggers.length) {
         syncChipStates();
     });
 
-    // --- 15. Animated Moving Blue ECG Strip Canvas (canvas[data-ecg-wave]) ---
+    // --- 27. Animated ECG Rhythm Canvas (canvas[data-ecg-wave]) ---
     // Synthesizes a smooth physiological P-QRS-T waveform paced strictly to the recorded Heart Rate,
     // PR interval, and QRS duration, with a subtle blue "Now" highlight cursor and zero inline CSS.
     const ecgCanvases = Array.from(document.querySelectorAll("canvas[data-ecg-wave]"));
@@ -3230,7 +3238,7 @@ if (mobileSheets.length && mobileSheetTriggers.length) {
         });
     }
 
-    // --- 16. Interactive Chest X-Ray Inline Film Toggles & Full-Screen Canvas PACS Lightbox ---
+    // --- 28. Chest X-Ray Inline Film Toggles & Full-Screen Lightbox Viewer ---
     // 100% CSP-compliant: uses CSS class toggles for inline previews and Canvas 2D transforms/filters
     // inside the full-screen lightbox (zero element.style mutations).
     document.querySelectorAll("[data-xray-inline-stage]").forEach(stage => {
@@ -3517,7 +3525,7 @@ if (mobileSheets.length && mobileSheetTriggers.length) {
         });
     }
 
-    // --- 17. Editorial Past Medical History Progress Switcher ([data-pmh-progress-card]) ---
+    // --- 29. Past Medical History Progress Switcher ([data-pmh-progress-card]) ---
     document.querySelectorAll("[data-pmh-progress-card]").forEach(card => {
         const tabs = Array.from(card.querySelectorAll("[data-pmh-mode]"));
         const pctOut = card.querySelector("[data-pmh-pct-out]");
@@ -3539,7 +3547,7 @@ if (mobileSheets.length && mobileSheetTriggers.length) {
         });
     });
 
-    // --- 18. Folder-Tab Consultations Live Filter Chips ([data-cf-scope]) ---
+    // --- 30. Consultations Live Filter Chips ([data-cf-scope]) ---
     document.querySelectorAll("[data-cf-scope]").forEach(scope => {
         const chips = Array.from(scope.querySelectorAll("[data-cf-filter]"));
         const items = Array.from(scope.querySelectorAll("[data-cf-item]"));
@@ -3579,7 +3587,7 @@ if (mobileSheets.length && mobileSheetTriggers.length) {
         });
     });
 
-    // --- 19. Clinic -> Daily BP Rounds ("Scan BP sheet") Capture & Split Division Review ---
+    // --- 31. Clinic Daily BP Rounds ("Scan BP sheet") Capture & Split Division Review ---
     // A. Capture & Upload Controller ([data-bp-capture])
     const bpCapture = document.querySelector("[data-bp-capture]");
     if (bpCapture) {
@@ -4915,7 +4923,7 @@ if (mobileSheets.length && mobileSheetTriggers.length) {
         });
     }
 
-    // --- 20. Portal-Wide UX Pack: Dismissible Password Ribbon, Clinic Ctrl+K Quick-Jump, & Unsaved-Changes Guard ---
+    // --- 32. Portal-Wide UX Controls: Dismissible Password Ribbon, Clinic Ctrl+K Quick-Jump & Unsaved-Changes Guard ---
     // 20A. Session-dismissible Temporary Password Ribbon (supports desktop & mobile pills)
     const pwRibbons = Array.from(document.querySelectorAll("[data-pw-ribbon]"));
     if (pwRibbons.length) {

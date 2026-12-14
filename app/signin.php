@@ -21,6 +21,7 @@ if ($action === 'signin') {
     $password = is_string($_POST['password'] ?? null) ? $_POST['password'] : '';
     $_SESSION['signin_email'] = trim($rawEmail);
 
+    // Normalize bare username or full email and verify it belongs to an allowed institutional domain.
     $email = normalize_signin_email($db, $config, $rawEmail);
     if ($email === '' || !allowed_email($config, $email)) {
         $hint = '@' . registration_email_domain($config);
@@ -28,6 +29,7 @@ if ($action === 'signin') {
         redirect('login', ['panel' => 'signin']);
     }
 
+    // Confirm the account has been provisioned and enabled by ICT before attempting authentication.
     $lookup = signin_account_lookup($db, $email);
     if ($lookup['status'] !== 'active') {
         $_SESSION['signin_contact_ict'] = [
@@ -38,6 +40,7 @@ if ($action === 'signin') {
     }
     $matchedAccount = $lookup['account'];
 
+    // Dispatch a 6-digit email OTP when passwordless verification is selected.
     if ($mode === 'otp') {
         if (($_SESSION['last_code_request'] ?? 0) + 3 <= time()) {
             $_SESSION['last_code_request'] = time();
@@ -61,6 +64,7 @@ if ($action === 'signin') {
         redirect('login', ['panel' => 'signin']);
     }
 
+// Enforce temporary lockout cooldown after repeated failed password attempts.
     $cooldown = password_login_cooldown($email);
     if ($cooldown > 0) {
         $mins = max(1, (int)ceil($cooldown / 60));
@@ -122,6 +126,7 @@ if (str_starts_with($action, 'register_')) {
     redirect('login', ['panel' => 'signin']);
 }
 
+// Route unauthenticated GET requests to the OTP verification page only when an OTP session is active.
 $requested = query('page', 'login');
 if ($requested === 'verify' && isset($_SESSION['otp_email'])) {
     $page = 'verify';

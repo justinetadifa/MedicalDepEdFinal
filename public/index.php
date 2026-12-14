@@ -2,12 +2,19 @@
 declare(strict_types=1);
 
 /**
- * Front controller for DepEd Employee Health.
- * Enforces localhost-only access, security headers/CSP, session authentication,
- * CSRF checks, role-based page routing, and server-side record ownership checks.
+ * Front controller for DepEd RO I Employee Health Portal.
+ *
+ * Request lifecycle:
+ * 1. Enforce network access policy, strict security headers/CSP, and hardened session cookies.
+ * 2. Load application modules, merge config.php with config.local.php, and verify MariaDB connectivity.
+ * 3. Resolve the authenticated account from the session; route unauthenticated requests to app/signin.php.
+ * 4. Validate CSRF tokens on POST actions and delegate authenticated form writes to app/actions.php.
+ * 5. Enforce workspace-scoped page allowlists and record-ownership checks before streaming files or rendering views.
  */
 
-// Restrict the local XAMPP app to loopback connections unless explicitly enabled in a cloud/Docker host (ALLOW_REMOTE=1).
+// --- 1. Network Access Guard, Security Headers & Session Initialization ---
+
+// Restrict local XAMPP installations to loopback clients unless ALLOW_REMOTE=1 is explicitly configured.
 $allowRemote = getenv('ALLOW_REMOTE') === '1';
 if (!$allowRemote && !in_array($_SERVER['REMOTE_ADDR'] ?? '', ['127.0.0.1', '::1', '::ffff:127.0.0.1'], true)) {
     http_response_code(403);
@@ -16,8 +23,9 @@ if (!$allowRemote && !in_array($_SERVER['REMOTE_ADDR'] ?? '', ['127.0.0.1', '::1
 header('Cache-Control: no-store');
 header('X-Content-Type-Options: nosniff');
 header('Referrer-Policy: no-referrer');
-// Allow camera only on same origin (required for live document capture); blob: is allowed for still-image previews.
+// Restrict device camera access to same-origin pages (required for scan capture) and disallow microphone.
 header('Permissions-Policy: camera=(self), microphone=()');
+// Strict CSP forbids inline scripts and inline styles; blob: is permitted solely for local camera/scan previews.
 header("Content-Security-Policy: default-src 'self'; img-src 'self' blob:; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'");
 session_name('deped_medical_v2');
 $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
@@ -26,6 +34,8 @@ session_start([
     'cookie_httponly' => true, 'cookie_samesite' => 'Lax', 'use_strict_mode' => true,
     'cookie_secure' => $isHttps,
 ]);
+
+// --- 2. Module Loading, Configuration Overlay & Database Health Check ---
 
 $app = dirname(__DIR__) . '/app';
 foreach (['Database', 'security', 'records', 'clinical', 'clinical_policy', 'clinical_flags', 'consultations', 'auth', 'scans', 'bp_rounds', 'ecg_view', 'xray_view', 'swiss_widgets', 'ui'] as $module) {
@@ -42,6 +52,7 @@ $message = $_SESSION['flash'] ?? null;
 unset($_SESSION['flash']);
 try {
     $db = Database::getInstance($config);
+    // Verify that the core schema has been imported before serving requests.
     row($db, 'SELECT id FROM accounts LIMIT 1');
 } catch (PDOException $error) {
     $page = 'setup';
@@ -49,7 +60,11 @@ try {
     require $app . '/view.php';
     exit;
 }
+
+// --- 3. Session Account Resolution, CSRF Verification & POST Dispatch ---
+
 if (isset($_SESSION['account_id'])) {
+    // Re-check enabled status and allowed email domain on every request so disabled accounts lose access immediately.
     $user = row($db, 'SELECT * FROM accounts WHERE id = ? AND enabled = 1', [$_SESSION['account_id']]);
     if ($user && !allowed_email($config, $user['email'])) {
         $user = null;
@@ -63,6 +78,7 @@ $action = ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' ? post('action') : ''
 if ($action !== '') {
     check_csrf();
 } elseif (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && empty($_POST) && (int)($_SERVER['CONTENT_LENGTH'] ?? 0) > 0) {
+    // PHP empties $_POST when an upload exceeds post_max_size; report a clear 413 error instead of a generic failure.
     problem(413, 'This file exceeds the 8 MB upload limit or PHP post_max_size. Choose a smaller PDF, JPG, or PNG file.');
 }
 if (!$user) {
@@ -71,8 +87,10 @@ if (!$user) {
     exit;
 }
 
+// Derive the active workspace mode: linked clinic/ICT staff can switch between staff view and personal My Health.
 $workspaceMode = active_workspace($user);
 $clinic = $workspaceMode === 'staff' && is_clinic($user);
+// Pin employee-mode queries to the signed-in user's own employee_id so URL ?id= parameters cannot access other records.
 $ownId = $workspaceMode === 'employee' ? (int)$user['employee_id'] : null;
 $page = query('page', home_page($user));
 $id = max(0, (int)query('id'));
@@ -84,7 +102,9 @@ if ($action !== '') {
     require $app . '/actions.php';
 }
 
-// Server-side page allowlist per active workspace: ICT staff view has zero clinical access.
+// --- 4. Workspace Route Allowlist (Server-Side Role-Based Access Control) ---
+
+// Restrict available pages per active workspace so ICT staff have zero access to clinical screens or exports.
 if ($workspaceMode === 'employee') {
     $available = ['welcome', 'health', 'history', 'diagnostics', 'profile', 'reports', 'report', 'intake', 'source', 'avatar', 'print_result', 'consults', 'consult', 'consult_new', 'checkin', 'security'];
 } elseif ($user['role'] === 'ict') {
@@ -99,7 +119,9 @@ if (!in_array($page, $available, true)) {
     problem(403, 'This page is unavailable in your workspace.');
 }
 
-// Authenticated private profile photo streaming with strict RBAC.
+// --- 5. Authenticated File Delivery & Ownership Enforcement ---
+
+// Stream profile photos from private storage after confirming viewer authorization.
 if ($page === 'avatar') {
     $targetAccId = $id > 0 ? $id : (int)$user['id'];
     $targetAcc = row($db, 'SELECT id, role, avatar_key FROM accounts WHERE id = ? AND enabled = 1', [$targetAccId]);
@@ -116,12 +138,13 @@ if ($page === 'avatar') {
     deliver_avatar($config, (string)$targetAcc['avatar_key']);
 }
 
-// Enforce record ownership and pending-source visibility on the server before rendering or streaming files.
+// Prevent employees from accessing another employee's reports or clinic-uploaded pending source files.
 if (in_array($page, ['report', 'review', 'source', 'print_result'], true)) {
     $report = report_by_id($db, $id);
     if (!$report || ($ownId !== null && (int)$report['employee_id'] !== $ownId)) {
         problem(404, 'That report could not be found.');
     }
+    // Hide pending scans uploaded by clinic staff until the report is approved.
     if (!$clinic && $report['review_status'] === 'needs_review' && (int)$report['submitted_by'] !== (int)$user['id']) {
         if ($page === 'source') {
             problem(404, 'No source file is available for this report yet.');
@@ -137,11 +160,14 @@ if (in_array($page, ['report', 'review', 'source', 'print_result'], true)) {
     if ($page === 'print_result' && ($report['review_status'] !== 'reviewed' || $report['document_type'] !== 'laboratory')) {
         problem(404, 'The print copy will be available after clinic approval.');
     }
+    // Restore unsaved clinic edits after a validation error only when the draft edit_version still matches.
     if ($page === 'review' && $old && $old['form'] === 'report' && $old['id'] === $id
         && $old['revision'] === (int)$report['edit_version']) {
         $report = array_replace($report, $old['data']);
     }
 }
+
+// --- 6. Page Data Loaders (Charts, Diagnostics, Health, Consultations, Directory & BP Rounds) ---
 if ($page === 'chart') {
     $employee = employee_by_id($db, $id);
     if (!$employee) {
@@ -572,6 +598,9 @@ if ($page === 'accounts') {
         $allLinkedMap[(int)$lk['employee_id']] = (int)$lk['id'];
     }
 }
+// --- 7. Clinic Quick-Search JSON API & Daily BP Rounds Endpoints ---
+
+// Lightweight clinic employee lookup used by the Ctrl+K quick-jump modal.
 if ($page === 'employee_quick_search' && $clinic) {
     $qTerm = trim(substr(query('q'), 0, 80));
     if ($qTerm !== '') {
@@ -599,6 +628,7 @@ if ($page === 'employee_quick_search' && $clinic) {
     echo json_encode(['ok' => true, 'items' => $items], JSON_UNESCAPED_UNICODE);
     exit;
 }
+// Stream full scanned BP round sheets strictly to authorized clinic staff.
 if ($page === 'bp_round_source' && $clinic) {
     $bpSrc = row($db, 'SELECT id, storage_key, source_mime FROM bp_rounds WHERE id = ?', [$id]);
     if (!$bpSrc || empty($bpSrc['storage_key'])) {
@@ -622,7 +652,9 @@ if ($page === 'bp_round' && $clinic) {
 if (($page === 'intake' && $clinic) || $page === 'visit_new') {
     $employees = employee_choices($db);
 }
-// --- Clinic-only CSV Exports (strictly blocked for Personnel & ICT by $available above) ---
+// --- 8. Clinic-Only CSV Exports & View Dispatch ---
+
+// All export_* routes are restricted to clinic roles via the $available allowlist above and logged to record_events.
 if ($page === 'export_ape' && $clinic) {
     $roster = ape_list($db, $year, $search);
     record_event($db, (int)$user['id'], 'export', $year, 'csv_ape_roster');
@@ -716,6 +748,7 @@ if ($page === 'export_consults' && $clinic) {
         'Measured Date', 'Priority', 'Red-Flag', 'Status', 'Assigned', 'Last Activity',
     ], $csvRows);
 }
+// Printable F010/F023/Lab Result views render standalone HTML formatted for browser Print / Save as PDF.
 if (str_starts_with($page, 'print_')) {
     require $app . '/screens/print.php';
     exit;

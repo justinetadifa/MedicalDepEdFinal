@@ -1,13 +1,12 @@
 <?php
 /**
- * Unified Clinical Diagnostics & Treatment Hub (?page=diagnostics)
+ * Clinical Diagnostics and Treatment Hub (?page=diagnostics).
  *
- * Modernizes the legacy DepEd RO I diagnostic workflow into our Swiss MedTech portal:
- * - Laboratory: Upload, View Uploaded Lab Results (Chemistry, Hematology, Urinalysis,
- *   Endocrinology/Tumor Markers + Test & Date-Range Filters), and Clinical Interpretation.
- * - ECG: Upload, View ECG Results (visual scan gallery + viewer), and Clinical Interpretation.
- * - X-Ray: Upload, View X-Ray Results (visual scan gallery + viewer), and Clinical Interpretation.
- * - Treatment: Chronological Treatment Record (visits, prescriptions, care) and Clinical Interpretation.
+ * Scoped to the signed-in employee in Employee mode or filterable across employees in Clinic mode:
+ * - Laboratory: Approved panel results (Chemistry, Hematology, Urinalysis, Endocrinology/Tumor Markers)
+ *   with keyword and date-range filters, plus clinical interpretations.
+ * - ECG / X-Ray: Scanned attachments, structured viewers, and clinical interpretations.
+ * - Treatment: Chronological clinic visits and employee-shared guidance.
  */
 
 $diagCatMeta = [
@@ -187,19 +186,19 @@ $panelLabelMap = [
             </div>
             <a class="consult-kpi is-gold-card<?= $diagView === 'results' && $diagStatus === 'needs_review' ? ' is-selected' : '' ?>"
                href="<?= h($diagUrl(['view' => 'results', 'status' => 'needs_review'])) ?>">
-                <span class="consult-kpi-kicker"><i class="consult-kpi-dot is-wait"></i>Pending OCR / Review</span>
+                <span class="consult-kpi-kicker">Pending OCR / Review</span>
                 <strong class="numeric"><?= $diagPendingCount ?></strong>
                 <small><?= $clinic ? 'Awaiting clinic approval' : 'Under clinic verification' ?></small>
             </a>
             <a class="consult-kpi<?= $diagView === 'results' && $diagStatus === 'reviewed' ? ' is-selected' : '' ?>"
                href="<?= h($diagUrl(['view' => 'results', 'status' => 'reviewed'])) ?>">
-                <span class="consult-kpi-kicker"><i class="consult-kpi-dot is-ok"></i>Approved Lab Files</span>
+                <span class="consult-kpi-kicker">Approved Lab Files</span>
                 <strong class="numeric"><?= $diagReviewedCount ?></strong>
                 <small><?= count($diagReports) ?> total laboratory uploads</small>
             </a>
             <a class="consult-kpi<?= $diagView === 'interpretation' ? ' is-selected' : '' ?>"
                href="<?= h($diagUrl(['view' => 'interpretation'])) ?>">
-                <span class="consult-kpi-kicker"><i class="consult-kpi-dot is-doc"></i>Interpretations</span>
+                <span class="consult-kpi-kicker">Interpretations</span>
                 <strong class="numeric"><?= $diagInterpretedCount ?></strong>
                 <small>With clinician impression</small>
             </a>
@@ -214,19 +213,19 @@ $panelLabelMap = [
             </a>
             <a class="consult-kpi is-gold-card<?= $diagStatus === 'needs_review' ? ' is-selected' : '' ?>"
                href="<?= h($diagUrl(['view' => 'results', 'status' => 'needs_review'])) ?>">
-                <span class="consult-kpi-kicker"><i class="consult-kpi-dot is-wait"></i>Pending review</span>
+                <span class="consult-kpi-kicker">Pending review</span>
                 <strong class="numeric"><?= $diagPendingCount ?></strong>
                 <small>Awaiting clinic confirmation</small>
             </a>
             <a class="consult-kpi<?= $diagStatus === 'reviewed' ? ' is-selected' : '' ?>"
                href="<?= h($diagUrl(['view' => 'results', 'status' => 'reviewed'])) ?>">
-                <span class="consult-kpi-kicker"><i class="consult-kpi-dot is-ok"></i>Submitted</span>
+                <span class="consult-kpi-kicker">Submitted</span>
                 <strong class="numeric"><?= $diagReviewedCount ?></strong>
                 <small>Verified by clinic staff</small>
             </a>
             <a class="consult-kpi<?= $diagView === 'interpretation' ? ' is-selected' : '' ?>"
                href="<?= h($diagUrl(['view' => 'interpretation'])) ?>">
-                <span class="consult-kpi-kicker"><i class="consult-kpi-dot is-doc"></i>Interpreted</span>
+                <span class="consult-kpi-kicker">Interpreted</span>
                 <strong class="numeric"><?= $diagInterpretedCount ?></strong>
                 <small>With doctor / nurse notes</small>
             </a>
@@ -243,18 +242,18 @@ $panelLabelMap = [
                 <small>Official clinic visits</small>
             </div>
             <div class="consult-kpi is-gold-card">
-                <span class="consult-kpi-kicker"><i class="consult-kpi-dot is-wait"></i>With prescriptions</span>
+                <span class="consult-kpi-kicker">With prescriptions</span>
                 <strong class="numeric"><?= $rxCount ?></strong>
                 <small>Prescribed medications logged</small>
             </div>
             <div class="consult-kpi">
-                <span class="consult-kpi-kicker"><i class="consult-kpi-dot is-ok"></i>Follow-ups</span>
+                <span class="consult-kpi-kicker">Follow-ups</span>
                 <strong class="numeric"><?= $fuCount ?></strong>
                 <small>Scheduled return visits</small>
             </div>
             <a class="consult-kpi<?= $diagView === 'interpretation' ? ' is-selected' : '' ?>"
                href="<?= h($diagUrl(['view' => 'interpretation'])) ?>">
-                <span class="consult-kpi-kicker"><i class="consult-kpi-dot is-doc"></i>Assessments &amp; Guidance</span>
+                <span class="consult-kpi-kicker">Assessments &amp; Guidance</span>
                 <strong class="numeric"><?= $guideCount ?></strong>
                 <small>Clinical interpretation notes</small>
             </a>
@@ -262,7 +261,8 @@ $panelLabelMap = [
     <?php endif; ?>
     <?php endif; ?>
 
-    <!-- Filter Console (Test/Keyword Search + Result Date From/To + Clinic Employee Filter + Clear) -->
+    <!-- Streamlined Swiss Filter Console (1-Row Search + Collapsible Date Drawer + Clean Panel Pills) -->
+    <?php $hasExtraFilter = $diagFrom !== '' || $diagTo !== '' || ($clinic && $diagEmployeeId > 0); ?>
     <section class="card diag-filter-card">
         <form method="get" class="diag-filter-form">
             <input type="hidden" name="page" value="diagnostics">
@@ -275,56 +275,66 @@ $panelLabelMap = [
                 <input type="hidden" name="status" value="<?= h($diagStatus) ?>">
             <?php endif; ?>
 
-            <label class="diag-filter-field diag-filter-grow">
-                <span><?= $diagCat === 'laboratory' ? 'Filter by Test / Keyword' : ($diagCat === 'treatment' ? 'Filter by Reason / Treatment' : 'Filter by Facility / Report') ?></span>
-                <div class="search-input">
-                    <?php ui_icon('search'); ?>
-                    <input class="search-field" type="search" name="q" maxlength="100"
-                           value="<?= h($search) ?>"
-                           placeholder="<?= $diagCat === 'laboratory' ? 'Test name, lab, or remark' : ($diagCat === 'treatment' ? 'Reason, medicine, or guidance' : 'Facility, report no., or impression') ?>">
-                </div>
-            </label>
-
-            <?php if ($clinic): ?>
-                <label class="diag-filter-field diag-filter-emp">
-                    <span>Employee</span>
-                    <select name="employee">
-                        <option value="">All employees</option>
-                        <?php foreach ($diagEmployees as $empOpt): ?>
-                            <option value="<?= (int)$empOpt['id'] ?>" <?= $diagEmployeeId === (int)$empOpt['id'] ? 'selected' : '' ?>>
-                                <?= h($empOpt['full_name'] . ' · ' . $empOpt['office']) ?>
-                            </option>
-                        <?php endforeach; ?>
-                    </select>
+            <div class="diag-filter-main-row">
+                <label class="diag-filter-field diag-filter-grow">
+                    <span class="sr-only"><?= $diagCat === 'laboratory' ? 'Filter by Test / Keyword' : ($diagCat === 'treatment' ? 'Filter by Reason / Treatment' : 'Filter by Facility / Report') ?></span>
+                    <div class="search-input">
+                        <?php ui_icon('search'); ?>
+                        <input class="search-field" type="search" name="q" maxlength="100"
+                               value="<?= h($search) ?>"
+                               placeholder="<?= $diagCat === 'laboratory' ? 'Search test name, lab, or remark' : ($diagCat === 'treatment' ? 'Search reason, medicine, or guidance' : 'Search facility, report no., or impression') ?>">
+                    </div>
                 </label>
-            <?php endif; ?>
 
-            <label class="diag-filter-field diag-filter-date">
-                <span>From date</span>
-                <input type="date" name="from" value="<?= h($diagFrom) ?>">
-            </label>
-
-            <label class="diag-filter-field diag-filter-date">
-                <span>To date</span>
-                <input type="date" name="to" value="<?= h($diagTo) ?>">
-            </label>
-
-            <div class="diag-filter-btns">
-                <button type="submit" class="button primary">Apply</button>
-                <?php if ($hasFilters): ?>
-                    <a class="button secondary" href="<?= h(url('diagnostics', ['cat' => $diagCat, 'view' => $diagView])) ?>">Clear filter</a>
-                <?php endif; ?>
+                <div class="diag-filter-btns">
+                    <button type="submit" class="button primary">Apply</button>
+                    <?php if ($hasFilters): ?>
+                        <a class="button secondary" href="<?= h(url('diagnostics', ['cat' => $diagCat, 'view' => $diagView])) ?>">Clear</a>
+                    <?php endif; ?>
+                </div>
             </div>
+
+            <details class="diag-extra-drawer" <?= $hasExtraFilter ? 'open' : '' ?>>
+                <summary class="diag-extra-summary">
+                    <?php ui_icon('calendar', 'diag-extra-ic'); ?>
+                    <span><?= $clinic ? 'Date range & employee filter' : 'Filter by date range' ?></span>
+                    <?php if ($hasExtraFilter): ?><em class="diag-extra-active">Active</em><?php endif; ?>
+                </summary>
+                <div class="diag-extra-grid">
+                    <?php if ($clinic): ?>
+                        <label class="diag-filter-field diag-filter-emp">
+                            <span>Employee</span>
+                            <select name="employee">
+                                <option value="">All employees</option>
+                                <?php foreach ($diagEmployees as $empOpt): ?>
+                                    <option value="<?= (int)$empOpt['id'] ?>" <?= $diagEmployeeId === (int)$empOpt['id'] ? 'selected' : '' ?>>
+                                        <?= h($empOpt['full_name'] . ' · ' . $empOpt['office']) ?>
+                                    </option>
+                                <?php endforeach; ?>
+                            </select>
+                        </label>
+                    <?php endif; ?>
+
+                    <label class="diag-filter-field diag-filter-date">
+                        <span>From date</span>
+                        <input type="date" name="from" value="<?= h($diagFrom) ?>">
+                    </label>
+
+                    <label class="diag-filter-field diag-filter-date">
+                        <span>To date</span>
+                        <input type="date" name="to" value="<?= h($diagTo) ?>">
+                    </label>
+                </div>
+            </details>
         </form>
 
         <?php if ($diagCat === 'laboratory' && $diagView === 'results'): ?>
-            <!-- Legacy-Matched 4-Panel Laboratory Sub-Category Tabs -->
+            <!-- Clean Swiss Laboratory Panel Tabs (Zero Decorative Colored Dots) -->
             <nav class="diag-panel-tabs" aria-label="Laboratory sub-categories">
                 <a class="diag-panel-tab is-all<?= $diagPanel === '' ? ' is-active' : '' ?>"
                    href="<?= h($diagUrl(['panel' => ''])) ?>">
-                    <span class="diag-panel-dot" aria-hidden="true"></span>
                     <span>All Panels</span>
-                    <strong><?= count($diagLabRowsAll) ?></strong>
+                    <strong class="numeric"><?= count($diagLabRowsAll) ?></strong>
                 </a>
                 <?php foreach (['Chemistry', 'Hematology', 'Urinalysis', 'Endocrinology/Tumor Markers'] as $pName):
                     $pSlug = $panelSlugMap[$pName];
@@ -332,17 +342,15 @@ $panelLabelMap = [
                 ?>
                     <a class="diag-panel-tab is-<?= h($pSlug) ?><?= $diagPanel === $pName ? ' is-active' : '' ?>"
                        href="<?= h($diagUrl(['panel' => $pName])) ?>">
-                        <span class="diag-panel-dot" aria-hidden="true"></span>
                         <span><?= h($panelLabelMap[$pName]) ?></span>
-                        <strong><?= $pCount ?></strong>
+                        <strong class="numeric"><?= $pCount ?></strong>
                     </a>
                 <?php endforeach; ?>
                 <?php if (($diagPanelCounts['Unclassified'] ?? 0) > 0): ?>
                     <a class="diag-panel-tab is-other<?= $diagPanel === 'Unclassified' ? ' is-active' : '' ?>"
                        href="<?= h($diagUrl(['panel' => 'Unclassified'])) ?>">
-                        <span class="diag-panel-dot" aria-hidden="true"></span>
                         <span>Other Tests</span>
-                        <strong><?= (int)$diagPanelCounts['Unclassified'] ?></strong>
+                        <strong class="numeric"><?= (int)$diagPanelCounts['Unclassified'] ?></strong>
                     </a>
                 <?php endif; ?>
             </nav>

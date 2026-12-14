@@ -1,12 +1,10 @@
 /* ==========================================================================
-   DepEd RO I Employee Health Portal — Gallery-Clean Health Records Dashboard
-   - Shared design system for Personnel ("My health") & Clinic ("Clinic overview").
-   - Adapts modern editorial bento layout, pill-capsule analytics bar charts,
-     overlapping translucent proportional bubbles, lollipop pin-dot trends, and
-     luminous clinical spotlight cards into DepEd Royal Blue (#1d51d4), Warm
-     DepEd Gold (#f7b32b), Mint-Teal (#189861), and Obsidian Ink (#141926).
-   - 100% CSP-compliant (zero inline styles; pure CSS tokens + SVG attributes).
-   ========================================================================== */
+ * DepEd RO I Employee Health Portal — Dashboard & SVG Chart Stylesheet
+ *
+ * Styles the Clinic Operations Dashboard (?page=clinic) and Personnel
+ * "My health" Dashboard (?page=health), including CSP-compliant inline SVG
+ * capsule bar charts, BP trend charts, APE checklists, and clinic calendar.
+ * ========================================================================== */
 
 /* ---------- Root Dashboard Stack ---------- */
 .hrd-dashboard {
@@ -317,11 +315,7 @@
 }
 
 .hrd-sq-dot {
-  display: inline-block;
-  width: 9px;
-  height: 9px;
-  border-radius: 3px;
-  flex: none;
+  display: none !important;
 }
 
 .hrd-sq-dot.is-gold { background: #f7b32b; box-shadow: 0 0 0 3px #f7b32b24; }

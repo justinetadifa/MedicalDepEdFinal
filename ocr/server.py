@@ -292,6 +292,9 @@ FACILITY_BANNER = re.compile(r"\b(?:laboratory|labor\.?tory|medisense|diagnostic
 SUBTITLE_SKIP = re.compile(r"\b(?:report|chemistry|hematology|urinalysis|fictional|synthetic|summary)\b", re.IGNORECASE)
 
 
+# --- 1. Value, Unit, Test-Name Normalization & Date Parsing ---
+
+
 def normalize_numeric_str(value):
     """Fix OCR comma-for-decimal (e.g. '9,63' -> '9.63') without altering thousands commas ('1,250')."""
     text = value.strip()
@@ -659,6 +662,9 @@ def urinalysis_rows(raw):
                 reading["result_value"] = ""
         found.extend(readings)
     return found
+
+
+# --- 2. Paired SI/Conventional Chemistry & Tabular Column Parsers ---
 
 
 def paired_chemistry_header(lines):
@@ -1098,6 +1104,9 @@ def paired_chemistry_rows(lines, header):
     return results
 
 
+# Separate laboratory results from their reference ranges and remarks using header column coordinates.
+
+
 def table_columns(line):
     """Recognize ordered Result, Unit, Reference, and Remarks columns or dual-unit headings."""
     columns = list(re.finditer(
@@ -1531,6 +1540,9 @@ def _restore_clinical_spaces(text):
     return re.sub(r"\s+", " ", res).strip()
 
 
+# --- 3. Imaging / ECG Narrative Extraction & Report Classification ---
+
+
 def parse_imaging_or_ecg_report(raw_lines, text, fields):
     """Extract structured Examination, Findings, and Impression from Chest X-Ray or ECG reports."""
     is_xray = bool(re.search(r"\b(?:x[\-\s]?ray\s*result|chest\s*pa|radiolog(?:ist|ic\s*technologist)|x[\-\s]?ray\s*no)\b", text, re.I))
@@ -1770,6 +1782,9 @@ def parse_ecg_parameters(text, fields):
     return rows
 
 
+# Return extracted fields, test rows, and uncertain-row review reasons for nurse/doctor verification.
+
+
 def parse_report(text, engine, token_confidences=None, doc_type=""):
     """Extract header fields, measurement rows, field-level review reasons, and review warnings.
 
@@ -1918,6 +1933,9 @@ def parse_report(text, engine, token_confidences=None, doc_type=""):
         if not context:
             results = []
     return {"fields": fields, "results": results, "warnings": warnings, "engine": engine, "document_check": check}
+
+
+# --- 4. Image Preprocessing, Quality Checks & Multi-Engine OCR Execution ---
 
 
 @lru_cache(maxsize=1)
@@ -2521,6 +2539,9 @@ def render_page(pdf_page, output, scale):
         bitmap.to_pil().save(output, format="PNG")
 
 
+# --- 5. Main PDF/Image Extraction Pipeline & Local HTTP Server ---
+
+
 def extract(data, mime, setting="auto", attachment=False, doc_type=""):
     """Main extraction pipeline:
     - Images (JPG/PNG): EXIF normalize -> quality check -> configured image OCR -> parse_report.
@@ -2556,12 +2577,14 @@ def extract(data, mime, setting="auto", attachment=False, doc_type=""):
         all_confidences = []
         engine = "pdf-text"
         image_pdf = None
+        # Read embedded PDF text before attempting image recognition.
         try:
             for index, page in enumerate(reader.pages):
                 text = page.extract_text(extraction_mode="layout") or ""
                 if len(text.strip()) >= 45:
                     text_parts.append(text)
                     continue
+                # Fall back to rasterized image OCR when a PDF page has little or no embedded text.
                 if image_pdf is None:
                     import pypdfium2 as pdfium
 
@@ -2591,7 +2614,10 @@ def extract(data, mime, setting="auto", attachment=False, doc_type=""):
 
 
 class Handler(BaseHTTPRequestHandler):
+    """Local HTTP handler serving /health, POST /extract (lab/imaging), and POST /extract-bp-sheet."""
+
     def write_json(self, status, payload):
+        # Send the extracted results or structured error payload back to the PHP application.
         content = json.dumps(payload).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json")

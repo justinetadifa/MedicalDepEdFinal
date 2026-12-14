@@ -1,3 +1,5 @@
+-- Additive migration adding document_type, document_check, panel, reference_range,
+-- remark, and chart lookup indexes to older deped_medical_v2 installations. Safe to rerun.
 USE deped_medical_v2;
 
 ALTER TABLE reports
