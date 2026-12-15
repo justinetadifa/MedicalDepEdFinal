@@ -27,6 +27,11 @@ if ($shell) {
     if ($workspaceMode === 'staff' && is_clinic($user) && isset($db)) {
         $cBadgeRow = row($db, "SELECT COUNT(*) AS c FROM consultations WHERE status <> 'resolved'");
         $clinicConsultBadge = (int)($cBadgeRow['c'] ?? 0);
+        $clinicFuBadge = 0;
+        if (function_exists('clinic_followup_queue')) {
+            $navFu = isset($clinicFollowups) && is_array($clinicFollowups) ? $clinicFollowups : clinic_followup_queue($db);
+            $clinicFuBadge = (int)($navFu['counts']['overdue'] ?? 0) + (int)($navFu['counts']['due_soon'] ?? 0);
+        }
     } elseif ($workspaceMode === 'employee' && !empty($user['employee_id']) && isset($db)) {
         $employeeConsultBadge = employee_consultation_attention_count($db, (int)$user['employee_id']);
     }
@@ -82,6 +87,7 @@ if ($shell) {
                 'label' => 'Treatment & Consults', 'short' => 'Treatment', 'icon' => 'visit', 'badge' => $clinicConsultBadge, 'badge_class' => '',
                 'items' => [
                     ['label' => 'Daily BP Rounds', 'sub' => 'Scan & review office BP round sheets', 'icon' => 'health', 'href' => url('bp_rounds')],
+                    ['label' => 'Follow-Ups & Recall', 'sub' => ($clinicFuBadge ?? 0) > 0 ? ($clinicFuBadge . ' overdue or due within 7 days') : 'Scheduled follow-ups & high-risk recalls', 'icon' => 'clock', 'href' => url('followups'), 'badge' => $clinicFuBadge ?? 0],
                     ['label' => 'Treatment Records', 'sub' => 'All clinic visits & prescriptions', 'icon' => 'visit', 'href' => url('visits')],
                     ['label' => 'Record Treatment / Visit', 'sub' => 'Log SOAP notes, Rx & disposition', 'icon' => 'upload', 'href' => url('visit_new')],
                     ['label' => 'Consultations Queue', 'sub' => $clinicConsultBadge > 0 ? $clinicConsultBadge . ' active employee check-ins' : 'Employee triage messages', 'icon' => 'message', 'href' => url('consults'), 'badge' => $clinicConsultBadge],
@@ -123,7 +129,7 @@ if ($shell) {
                 default => 'lab_menu',
             },
             'reports' => 'lab_menu',
-            'visit', 'visit_new', 'visits', 'bp_rounds', 'bp_round' => 'treatment_menu',
+            'visit', 'visit_new', 'visits', 'bp_rounds', 'bp_round', 'followups' => 'treatment_menu',
             'consults', 'consult', 'consult_new', 'checkin' => 'treatment_menu',
             'ape', 'summary' => 'exams_menu',
             'history', 'profile', 'chart' => 'employees',
@@ -271,7 +277,7 @@ if ($shell) {
     <?php
     $mobRecordsActive = in_array($page, ['diagnostics', 'reports', 'report', 'review', 'profile'], true)
         || ($workspaceMode === 'staff' && $page === 'intake');
-    $mobMoreActive = in_array($page, ['employees', 'ape', 'summary', 'chart', 'visit_new', 'bp_rounds', 'bp_round'], true);
+    $mobMoreActive = in_array($page, ['employees', 'ape', 'summary', 'chart', 'visit_new', 'bp_rounds', 'bp_round', 'followups'], true);
     ?>
     <div class="mobile-sheet-backdrop" data-mobile-sheet-backdrop hidden></div>
     <?php if ($workspaceMode === 'employee'): ?>
@@ -382,6 +388,7 @@ if ($shell) {
             </div>
             <div class="mobile-sheet-list">
                 <a class="nav-dd-item" href="<?= h(url('bp_rounds')) ?>"><span class="nav-dd-icon-box"><?php ui_icon('health', 'nav-dd-icon'); ?></span><span class="nav-dd-copy"><strong>Daily BP Rounds</strong><small>Scan paper BP sheets &amp; verify by division</small></span></a>
+                <a class="nav-dd-item" href="<?= h(url('followups')) ?>"><span class="nav-dd-icon-box"><?php ui_icon('clock', 'nav-dd-icon'); ?></span><span class="nav-dd-copy"><strong>Follow-Ups &amp; Recall</strong><small>Overdue check-ups, elevated BP &amp; flagged labs</small></span></a>
                 <a class="nav-dd-item" href="<?= h(url('employees')) ?>"><span class="nav-dd-icon-box"><?php ui_icon('users', 'nav-dd-icon'); ?></span><span class="nav-dd-copy"><strong>Employees Directory</strong><small>Search charts &amp; medical history</small></span></a>
                 <a class="nav-dd-item" href="<?= h(url('ape')) ?>"><span class="nav-dd-icon-box"><?php ui_icon('calendar', 'nav-dd-icon'); ?></span><span class="nav-dd-copy"><strong>Annual Physical Exams</strong><small>APE roster &amp; assessments</small></span></a>
                 <a class="nav-dd-item" href="<?= h(url('summary')) ?>"><span class="nav-dd-icon-box"><?php ui_icon('chart', 'nav-dd-icon'); ?></span><span class="nav-dd-copy"><strong>Clinic Summaries</strong><small>Monthly reports &amp; exports</small></span></a>
@@ -460,6 +467,7 @@ $screen = match ($page) {
     'chart' => 'chart',
     'visits', 'visit', 'visit_new', 'summary' => 'visits',
     'bp_rounds', 'bp_round' => 'bp-rounds',
+    'followups' => 'followups',
     'consults', 'consult', 'consult_new', 'checkin' => 'consults',
     'history' => 'history',
     'audit' => 'audit',
@@ -491,6 +499,7 @@ require __DIR__ . '/screens/' . $screen . '.php';
             </div>
             <div class="qj-shortcuts" aria-label="Clinic quick actions">
                 <a class="qj-sc-pill is-dark" href="<?= h(url('bp_rounds')) ?>">Scan BP sheet</a>
+                <a class="qj-sc-pill" href="<?= h(url('followups')) ?>">Follow-ups</a>
                 <a class="qj-sc-pill" href="<?= h(url('visit_new')) ?>">Record clinic visit</a>
                 <a class="qj-sc-pill" href="<?= h(url('reports', ['status' => 'needs_review'])) ?>">Pending labs</a>
                 <a class="qj-sc-pill" href="<?= h(url('consults')) ?>">Consultations</a>

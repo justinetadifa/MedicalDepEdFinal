@@ -931,59 +931,49 @@
                                                   placeholder="Document clinical impression, physical/lab synthesis, and triage reasoning (private to clinic staff)."><?= h($assTextVal) ?></textarea>
                                     </label>
 
-                                    <?php if ($isDoctor): ?>
-                                        <fieldset class="creq-hh-group cf-hh-card" data-diagnosis-scope>
-                                            <legend>Clinician diagnosis <span class="opt-tag">(Doctor role · can save assessment while Pending)</span></legend>
-                                            <div class="creq-pill-row cf-pill-group" role="radiogroup" aria-label="Diagnosis status">
-                                                <?php foreach (CONSULT_DIAGNOSIS_STATUS_LABELS as $dKey => $dLabel): ?>
-                                                    <label class="creq-pill-opt cf-pill-choice<?= $assDiagStatus === $dKey ? ' is-selected' : '' ?>">
-                                                        <input type="radio" name="diagnosis_status" value="<?= h($dKey) ?>"
-                                                               <?= $assDiagStatus === $dKey ? 'checked' : '' ?>
-                                                               data-diag-status-radio>
-                                                        <span><?= h($dLabel) ?></span>
-                                                    </label>
-                                                <?php endforeach; ?>
-                                            </div>
-                                            <div class="creq-other-wrap stack" data-diag-entry-wrap <?= $assDiagStatus === 'pending' ? 'hidden' : '' ?>>
-                                                <?php if (CLINIC_APPROVED_DIAGNOSES): ?>
-                                                    <label>Approved diagnosis list
-                                                        <select name="diagnosis_code" data-diag-select>
-                                                            <option value="">Choose a diagnosis…</option>
-                                                            <?php foreach (CLINIC_APPROVED_DIAGNOSES as $dcKey => $dcLbl): ?>
-                                                                <option value="<?= h($dcKey) ?>" <?= $assDiagCode === $dcKey ? 'selected' : '' ?>><?= h($dcLbl) ?></option>
-                                                            <?php endforeach; ?>
-                                                            <option value="other" <?= $assDiagCode === 'other' ? 'selected' : '' ?>>Other (specify)</option>
-                                                        </select>
-                                                    </label>
-                                                <?php else: ?>
-                                                    <small class="creq-hint">No clinic-approved diagnosis catalog is configured yet — enter clinician diagnosis directly below.</small>
-                                                <?php endif; ?>
-                                                <label for="clinic-diagnosis-text">Clinician-entered diagnosis <span class="req-star" aria-hidden="true">*</span></label>
-                                                <input id="clinic-diagnosis-text" type="text" name="diagnosis_text" maxlength="500"
-                                                       value="<?= h($assDiagText) ?>"
-                                                       placeholder="e.g., Essential hypertension, Stage 1; Upper respiratory tract infection"
-                                                       data-clear-when-hidden>
-                                            </div>
-                                        </fieldset>
-                                    <?php else: ?>
-                                        <div class="creq-role-lock cf-hh-card">
-                                            <strong>Diagnosis:</strong>
-                                            <span><?= h(!empty($consult['diagnosis_text']) ? $consult['diagnosis_text'] . ' (' . (CONSULT_DIAGNOSIS_STATUS_LABELS[$consult['diagnosis_status']] ?? '') . ')' : 'Diagnosis pending') ?></span>
-                                            <small>Entering a medical diagnosis and prescribing medicines are restricted to the Clinic Doctor. You can save nursing assessment and plan while diagnosis stays pending.</small>
+                                    <fieldset class="creq-hh-group cf-hh-card" data-diagnosis-scope>
+                                        <legend>Clinician diagnosis <span class="opt-tag">(Optional · can save assessment while Pending)</span></legend>
+                                        <div class="creq-pill-row cf-pill-group" role="radiogroup" aria-label="Diagnosis status">
+                                            <?php foreach (CONSULT_DIAGNOSIS_STATUS_LABELS as $dKey => $dLabel): ?>
+                                                <label class="creq-pill-opt cf-pill-choice<?= $assDiagStatus === $dKey ? ' is-selected' : '' ?>">
+                                                    <input type="radio" name="diagnosis_status" value="<?= h($dKey) ?>"
+                                                           <?= $assDiagStatus === $dKey ? 'checked' : '' ?>
+                                                           data-diag-status-radio>
+                                                    <span><?= h($dLabel) ?></span>
+                                                </label>
+                                            <?php endforeach; ?>
                                         </div>
-                                    <?php endif; ?>
+                                        <div class="creq-other-wrap stack" data-diag-entry-wrap <?= $assDiagStatus === 'pending' ? 'hidden' : '' ?>>
+                                            <?php if (CLINIC_APPROVED_DIAGNOSES): ?>
+                                                <label>Approved diagnosis list
+                                                    <select name="diagnosis_code" data-diag-select>
+                                                        <option value="">Choose a diagnosis…</option>
+                                                        <?php foreach (CLINIC_APPROVED_DIAGNOSES as $dcKey => $dcLbl): ?>
+                                                            <option value="<?= h($dcKey) ?>" <?= $assDiagCode === $dcKey ? 'selected' : '' ?>><?= h($dcLbl) ?></option>
+                                                        <?php endforeach; ?>
+                                                        <option value="other" <?= $assDiagCode === 'other' ? 'selected' : '' ?>>Other (specify)</option>
+                                                    </select>
+                                                </label>
+                                            <?php else: ?>
+                                                <small class="creq-hint">No clinic-approved diagnosis catalog is configured yet — enter clinician diagnosis directly below.</small>
+                                            <?php endif; ?>
+                                            <label for="clinic-diagnosis-text">Clinician-entered diagnosis <span class="req-star" aria-hidden="true">*</span></label>
+                                            <input id="clinic-diagnosis-text" type="text" name="diagnosis_text" maxlength="500"
+                                                   value="<?= h($assDiagText) ?>"
+                                                   placeholder="e.g., Essential hypertension, Stage 1; Upper respiratory tract infection"
+                                                   data-clear-when-hidden>
+                                        </div>
+                                    </fieldset>
 
                                     <label class="cf-field">Plan or clinical advice
                                         <textarea name="clinical_plan" rows="3" maxlength="3000" data-assess-plan
                                                   placeholder="Follow-up labs, home monitoring, lifestyle counseling, or referral plan."><?= h($assPlanVal) ?></textarea>
                                     </label>
 
-                                    <?php if ($isDoctor): ?>
-                                        <label class="cf-field">Prescribed medicines <span class="opt-tag">(Doctor only · optional)</span>
-                                            <textarea name="clinical_prescription" rows="2" maxlength="1000"
-                                                      placeholder="Medication name, strength, dosage instructions (or record officially in the linked SOAP visit)."><?= h($assRxVal) ?></textarea>
-                                        </label>
-                                    <?php endif; ?>
+                                    <label class="cf-field">Prescribed medicines <span class="opt-tag">(Optional)</span>
+                                        <textarea name="clinical_prescription" rows="2" maxlength="1000"
+                                                  placeholder="Medication name, strength, dosage instructions (or record officially in the linked SOAP visit)."><?= h($assRxVal) ?></textarea>
+                                    </label>
 
                                     <div class="field-grid">
                                         <label class="cf-field">Optional follow-up date
@@ -1059,38 +1049,36 @@
                         </form>
                     </details>
 
-                    <!-- Doctor-Only Resolution & Prefilled SOAP Visit Trigger -->
-                    <?php if ($isDoctor): ?>
-                        <section class="cf-folder-card cf-form-card consult-doctor-card">
-                            <div class="cf-folder-top">
-                                <div class="cf-folder-tab">
-                                    <span class="cf-status-pill"><span>Disposition</span></span>
-                                    <span class="cf-prio-orb" aria-hidden="true"><?= $cfDocSvg ?></span>
-                                </div>
-                                <?= $cfCurveSvg ?>
-                                <div class="cf-folder-notch">
-                                    <span class="cf-notch-meta">Doctor only</span>
-                                </div>
+                    <!-- Clinic Resolution & Prefilled SOAP Visit Trigger (Shared Clinic Workspace: Doctor & Nurse) -->
+                    <section class="cf-folder-card cf-form-card consult-doctor-card">
+                        <div class="cf-folder-top">
+                            <div class="cf-folder-tab">
+                                <span class="cf-status-pill"><span>Disposition</span></span>
+                                <span class="cf-prio-orb" aria-hidden="true"><?= $cfDocSvg ?></span>
                             </div>
-                            <div class="cf-form-body stack">
-                                <p class="consult-helper">Open a prefilled SOAP visit to record an official clinic examination (updates the chart, activity history, and F023/F010 printouts), or close without a visit.</p>
-                                <?php if (empty($consult['linked_visit_id'])): ?>
-                                    <div>
-                                        <a class="cf-primary-cta is-sm" href="<?= h(url('visit_new', ['employee' => $consult['employee_id'], 'consultation' => $consult['id']])) ?>">Open prefilled SOAP visit</a>
-                                    </div>
-                                <?php endif; ?>
-                                <form method="post" class="stack cf-inner-form" data-once-form>
-                                    <?= form_action('consult_action', ['consultation_id' => $consult['id'], 'consult_op' => 'resolve']) ?>
-                                    <label class="cf-field">Optional closing summary visible to employee
-                                        <textarea name="closing_note" maxlength="2000" rows="2" placeholder="Optional final advice before closing this thread."></textarea>
-                                    </label>
-                                    <div>
-                                        <button type="submit" class="cf-outline-cta is-sm">Close consultation</button>
-                                    </div>
-                                </form>
+                            <?= $cfCurveSvg ?>
+                            <div class="cf-folder-notch">
+                                <span class="cf-notch-meta">Clinic team</span>
                             </div>
-                        </section>
-                    <?php endif; ?>
+                        </div>
+                        <div class="cf-form-body stack">
+                            <p class="consult-helper">Open a prefilled SOAP visit to record an official clinic examination (updates the chart, activity history, and F023/F010 printouts), or close without a visit.</p>
+                            <?php if (empty($consult['linked_visit_id'])): ?>
+                                <div>
+                                    <a class="cf-primary-cta is-sm" href="<?= h(url('visit_new', ['employee' => $consult['employee_id'], 'consultation' => $consult['id']])) ?>">Open prefilled SOAP visit</a>
+                                </div>
+                            <?php endif; ?>
+                            <form method="post" class="stack cf-inner-form" data-once-form>
+                                <?= form_action('consult_action', ['consultation_id' => $consult['id'], 'consult_op' => 'resolve']) ?>
+                                <label class="cf-field">Optional closing summary visible to employee
+                                    <textarea name="closing_note" maxlength="2000" rows="2" placeholder="Optional final advice before closing this thread."></textarea>
+                                </label>
+                                <div>
+                                    <button type="submit" class="cf-outline-cta is-sm">Close consultation</button>
+                                </div>
+                            </form>
+                        </div>
+                    </section>
                 <?php endif; ?>
             </section>
         </div>

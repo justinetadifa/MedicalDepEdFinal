@@ -222,7 +222,7 @@ function save_visit(PDO $db, array $employee, array $account, ?int $consultation
     if (!in_array($data['disposition'], DISPOSITIONS, true)) {
         throw new DomainException('Choose how the visit was resolved.');
     }
-    if ($account['role'] === 'doctor') {
+    if (is_clinic($account)) {
         $data['prescription'] = field('prescription', 1000);
         $data['license_no'] = field('license_no', 40);
         $data['ptr_no'] = field('ptr_no', 40);
@@ -234,8 +234,8 @@ function save_visit(PDO $db, array $employee, array $account, ?int $consultation
     $db->beginTransaction();
     try {
         if ($consultationId) {
-            if ($account['role'] !== 'doctor') {
-                throw new DomainException('Only a clinic doctor can link an official visit to a consultation.');
+            if (!is_clinic($account)) {
+                throw new DomainException('Only authorized clinic staff can link an official visit to a consultation.');
             }
             $lockedConsult = row($db, 'SELECT * FROM consultations WHERE id = ? FOR UPDATE', [$consultationId]);
             if (!$lockedConsult || (int)$lockedConsult['employee_id'] !== (int)$employee['id']) {
@@ -257,9 +257,9 @@ function save_visit(PDO $db, array $employee, array $account, ?int $consultation
         record_event($db, (int)$account['id'], 'visit', $id, 'recorded');
         if ($consultationId) {
             $now = date('Y-m-d H:i:s');
-            execute($db, "UPDATE consultations SET linked_visit_id = ?, status = 'resolved', assigned_role = 'doctor',
+            execute($db, "UPDATE consultations SET linked_visit_id = ?, status = 'resolved', assigned_role = ?,
                 assigned_account_id = ?, resolved_at = COALESCE(resolved_at, ?), last_activity_at = ?
-                WHERE id = ? AND linked_visit_id IS NULL", [$id, (int)$account['id'], $now, $now, $consultationId]);
+                WHERE id = ? AND linked_visit_id IS NULL", [$id, $account['role'], (int)$account['id'], $now, $now, $consultationId]);
             record_event($db, (int)$account['id'], 'consultation', $consultationId, 'visit_linked');
         }
         $db->commit();

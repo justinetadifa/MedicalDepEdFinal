@@ -2773,16 +2773,19 @@ document.querySelectorAll("[data-email-local-input]").forEach(input => {
     window.setTimeout(syncDomainBadge, 260);
 });
 
-// --- 20. Account Created Success Celebration -> Cinematic Welcome Rack-Focus Reveal ---
+// --- 20. Post-Login Celebration -> RA 10173 Privacy Consent -> Cinematic Welcome Rack-Focus Reveal ---
 const welcomeSuccess = document.querySelector("[data-welcome-success]");
 const welcomeStage = document.querySelector("[data-welcome-stage]");
 if (welcomeSuccess && welcomeStage) {
-    const doneBtn = welcomeSuccess.querySelector("[data-welcome-success-done]");
-    let dismissed = false;
+    const loginCard = welcomeSuccess.querySelector("[data-ws-login-card]");
+    const privacyCard = welcomeSuccess.querySelector("[data-privacy-consent]");
+    const doneBtns = Array.from(welcomeSuccess.querySelectorAll("[data-welcome-success-done]"));
+    let stage = "login"; // "login" | "privacy" | "done"
+    let afterConsentHref = "";
 
-    const revealWelcome = () => {
-        if (dismissed) return;
-        dismissed = true;
+    const revealWelcomeStage = () => {
+        if (stage === "done") return;
+        stage = "done";
         welcomeSuccess.classList.add("is-dismissing");
         // Begin rack-focus unblur & staggered cinema reveal immediately as the frosted overlay lifts
         window.requestAnimationFrame(() => {
@@ -2794,17 +2797,119 @@ if (welcomeSuccess && welcomeStage) {
         }, 440);
     };
 
-    if (doneBtn) {
-        doneBtn.addEventListener("click", revealWelcome);
+    const advanceFromLoginCard = (redirectHref = "") => {
+        if (stage !== "login") return;
+        if (privacyCard) {
+            stage = "privacy";
+            afterConsentHref = redirectHref || "";
+            if (loginCard) loginCard.classList.add("is-exiting");
+            window.setTimeout(() => {
+                if (loginCard) loginCard.hidden = true;
+                privacyCard.hidden = false;
+                welcomeSuccess.setAttribute("aria-labelledby", "privacy-consent-title");
+                window.requestAnimationFrame(() => {
+                    privacyCard.classList.add("is-entering");
+                });
+            }, 260);
+            return;
+        }
+        if (redirectHref) {
+            window.location.href = redirectHref;
+            return;
+        }
+        revealWelcomeStage();
+    };
+
+    doneBtns.forEach(btn => {
+        btn.addEventListener("click", () => {
+            advanceFromLoginCard(btn.getAttribute("data-after-consent-href") || "");
+        });
+    });
+
+    if (privacyCard) {
+        const noticeToggle = privacyCard.querySelector("[data-pc-notice-toggle]");
+        const noticeDrawer = privacyCard.querySelector("[data-pc-notice-drawer]");
+        const pcForm = privacyCard.querySelector("[data-pc-form]");
+        const pcCheckbox = privacyCard.querySelector("[data-pc-checkbox]");
+        const pcSubmit = privacyCard.querySelector("[data-pc-submit]");
+        const pcSubmitLbl = privacyCard.querySelector("[data-pc-submit-label]");
+        const pcError = privacyCard.querySelector("[data-pc-error]");
+
+        if (noticeToggle && noticeDrawer) {
+            noticeToggle.addEventListener("click", () => {
+                const open = noticeDrawer.classList.toggle("is-open");
+                noticeToggle.setAttribute("aria-expanded", open ? "true" : "false");
+            });
+        }
+
+        const syncAgreeState = () => {
+            if (!pcCheckbox || !pcSubmit) return;
+            pcSubmit.disabled = !pcCheckbox.checked;
+            if (pcCheckbox.checked && pcError) {
+                pcError.hidden = true;
+                pcError.textContent = "";
+            }
+        };
+        if (pcCheckbox) {
+            pcCheckbox.addEventListener("change", syncAgreeState);
+            syncAgreeState();
+        }
+
+        if (pcForm && pcCheckbox && pcSubmit) {
+            pcForm.addEventListener("submit", async event => {
+                event.preventDefault();
+                if (!pcCheckbox.checked) {
+                    if (pcError) {
+                        pcError.textContent = "Please check the consent box to proceed.";
+                        pcError.hidden = false;
+                    }
+                    return;
+                }
+                pcSubmit.disabled = true;
+                if (pcSubmitLbl) pcSubmitLbl.textContent = "Saving…";
+                if (pcError) pcError.hidden = true;
+
+                try {
+                    const body = new FormData(pcForm);
+                    body.set("response_mode", "json");
+                    const resp = await fetch(window.location.href, {
+                        method: "POST",
+                        body,
+                        credentials: "same-origin",
+                        headers: { "X-Requested-With": "XMLHttpRequest" },
+                    });
+                    const data = await resp.json().catch(() => ({}));
+                    if (!resp.ok || !data.ok) {
+                        throw new Error(data.message || "Could not record consent right now. Please try again.");
+                    }
+                    if (afterConsentHref) {
+                        welcomeSuccess.classList.add("is-dismissing");
+                        window.setTimeout(() => {
+                            window.location.href = afterConsentHref;
+                        }, 240);
+                        return;
+                    }
+                    revealWelcomeStage();
+                } catch (err) {
+                    pcSubmit.disabled = false;
+                    if (pcSubmitLbl) pcSubmitLbl.textContent = "Agree & continue";
+                    if (pcError) {
+                        pcError.textContent = err instanceof Error ? err.message : "Could not record consent right now.";
+                        pcError.hidden = false;
+                    }
+                }
+            });
+        }
     }
+
     document.addEventListener("keydown", event => {
-        if (dismissed) return;
+        if (stage !== "login") return;
         if (event.key === "Escape") {
             event.preventDefault();
-            revealWelcome();
+            advanceFromLoginCard("");
         } else if (event.key === "Enter" && !(document.activeElement && document.activeElement.tagName === "A")) {
             event.preventDefault();
-            revealWelcome();
+            advanceFromLoginCard("");
         }
     });
 }

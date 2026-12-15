@@ -224,12 +224,12 @@ try {
     ok($cWait['status'] === 'waiting_employee' && $cWait['priority'] === 'elevated' && $cWait['assigned_role'] === 'nurse',
         'Nurse sets waiting_employee while preserving independent priority & assignment');
 
-    // Ownership: Nico cannot reply to Mara's consultation; ICT cannot touch consultations
-    $nicoBlocked = $ictBlocked = $nurseResolveBlocked = false;
+    // Ownership: Nico cannot reply to Mara's consultation; ICT cannot touch or resolve consultations
+    $nicoBlocked = $ictBlocked = $ictResolveBlocked = false;
     try { perform_consultation_action($db, $consultId, $nicoAcc, 'employee_reply', ['body' => 'Hijack'], false); } catch (RuntimeException $e) { $nicoBlocked = str_starts_with($e->getMessage(), '403:'); }
     try { perform_consultation_action($db, $consultId, $ictAcc, 'clinic_reply', ['body' => 'ICT peek'], true); } catch (RuntimeException $e) { $ictBlocked = str_starts_with($e->getMessage(), '403:'); }
-    try { perform_consultation_action($db, $consultId, $nurseAcc, 'resolve', [], true); } catch (RuntimeException $e) { $nurseResolveBlocked = str_starts_with($e->getMessage(), '403:'); }
-    ok($nicoBlocked && $ictBlocked && $nurseResolveBlocked, 'Strict RBAC: wrong employee denied, ICT denied, Nurse denied doctor-only resolve');
+    try { perform_consultation_action($db, $consultId, $ictAcc, 'resolve', [], true); } catch (RuntimeException $e) { $ictResolveBlocked = str_starts_with($e->getMessage(), '403:'); }
+    ok($nicoBlocked && $ictBlocked && $ictResolveBlocked, 'Strict RBAC: wrong employee denied, ICT denied clinical reply and resolve');
 
     // Employee replies -> returns waiting case to clinic attention while retaining priority & assignment!
     perform_consultation_action($db, $consultId, $maraAcc, 'employee_reply', ['body' => 'Yes, I fasted for 10 hours before the draw.'], false);
@@ -531,22 +531,19 @@ try {
         && $afterNurseAss['followup_date'] === '2026-12-10',
         'Nurse can save private clinical assessment and plan while diagnosis stays pending');
 
-    // Nurse blocked from entering medical diagnosis or prescription; ICT blocked completely
-    $nurseDiagBlocked = $nurseRxBlocked = $ictAssessBlocked = false;
-    try {
-        perform_consultation_action($db, $genId, $nurseAcc, 'save_assessment', [
-            'clinical_assessment' => 'Attempt diag', 'diagnosis_status' => 'working', 'diagnosis_text' => 'Migraine',
-        ], true);
-    } catch (RuntimeException $e) {
-        $nurseDiagBlocked = str_starts_with($e->getMessage(), '403:');
-    }
-    try {
-        perform_consultation_action($db, $genId, $nurseAcc, 'save_assessment', [
-            'clinical_assessment' => 'Attempt rx', 'clinical_prescription' => 'Paracetamol 500mg',
-        ], true);
-    } catch (RuntimeException $e) {
-        $nurseRxBlocked = str_starts_with($e->getMessage(), '403:');
-    }
+    // Unified Clinic Workspace: Nurse shares full clinical diagnosis & prescription capabilities with Doctor; ICT stays strictly blocked (403)
+    $nurseSharedOk = false;
+    $ictAssessBlocked = false;
+    perform_consultation_action($db, $genId, $nurseAcc, 'save_assessment', [
+        'clinical_assessment' => 'PRIVATE_NURSE_FULL: Shared clinic team assessment.',
+        'diagnosis_status' => 'working',
+        'diagnosis_text' => 'Tension-type headache (clinic team)',
+        'clinical_prescription' => 'Paracetamol 500mg PRN',
+    ], true);
+    $afterNurseFull = consultation_by_id($db, $genId, true);
+    $nurseSharedOk = $afterNurseFull['diagnosis_status'] === 'working'
+        && str_contains((string)$afterNurseFull['diagnosis_text'], 'Tension-type headache')
+        && str_contains((string)$afterNurseFull['clinical_prescription'], 'Paracetamol 500mg');
     try {
         perform_consultation_action($db, $genId, $ictAcc, 'save_assessment', [
             'clinical_assessment' => 'ICT attempt',
@@ -554,8 +551,8 @@ try {
     } catch (RuntimeException $e) {
         $ictAssessBlocked = str_starts_with($e->getMessage(), '403:');
     }
-    ok($nurseDiagBlocked && $nurseRxBlocked && $ictAssessBlocked,
-        'Server RBAC blocks Nurse from entering diagnosis/prescriptions and blocks ICT from all clinic assessments');
+    ok($nurseSharedOk && $ictAssessBlocked,
+        'Unified Clinic Workspace grants Nurse & Doctor full shared assessment/diagnosis/prescription access while blocking ICT (403)');
 
     // Doctor enters clinician diagnosis + prescription + plan privately, then sends separate public guidance
     perform_consultation_action($db, $genId, $doctorAcc, 'save_assessment', [

@@ -34,10 +34,12 @@ function audit_action_meta(string $actionName, string $resourceKind): array
         'view_bp_round' => ['label' => 'Opened Daily BP Round sheet', 'category' => 'review', 'tone' => 'blue'],
         'view_bp_sheet' => ['label' => 'Viewed scanned BP round sheet', 'category' => 'file', 'tone' => 'blue'],
         'download_bp_sheet' => ['label' => 'Downloaded scanned BP round sheet', 'category' => 'file', 'tone' => 'amber'],
+        'view_followups' => ['label' => 'Opened clinic follow-up & recall queue', 'category' => 'view', 'tone' => 'neutral'],
         'export_csv' => ['label' => match ($kind) {
             'export_ape' => 'Exported APE roster CSV',
             'export_summary' => 'Exported clinic summary CSV',
             'export_consults' => 'Exported consultations queue CSV',
+            'export_followups' => 'Exported follow-up & recall CSV',
             'export_audit' => 'Exported RA 10173 audit log CSV',
             default => 'Exported CSV report',
         }, 'category' => 'export', 'tone' => 'amber'],
@@ -192,7 +194,7 @@ function ict_audit_log_entries(PDO $db, array $filters = [], int $limit = 150): 
     } elseif ($category === 'print') {
         $where[] = "l.action_name IN ('view_print_result', 'view_print_visit', 'view_print_ape')";
     } elseif ($category === 'view') {
-        $where[] = "l.action_name IN ('view_chart', 'view_history', 'view_report', 'view_review', 'view_consult', 'view_visit', 'view_bp_round')";
+        $where[] = "l.action_name IN ('view_chart', 'view_history', 'view_report', 'view_review', 'view_consult', 'view_visit', 'view_bp_round', 'view_followups')";
     }
 
     $from = trim((string)($filters['from'] ?? ''));

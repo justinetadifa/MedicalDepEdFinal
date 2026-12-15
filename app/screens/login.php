@@ -48,6 +48,7 @@
         $welcomeGreeting = registration_greeting_name($fallbackFirst, $empSex);
     }
     $mustChangePw = !empty($user['must_change_password']);
+    $needsPrivacyConsent = account_needs_privacy_consent($user);
     $welcomeActions = match ($user['role']) {
         'personnel' => [
             ['calendar', 'Complete APE profile', 'Update annual exam details', url('profile')],
@@ -57,7 +58,7 @@
         ],
         'ict' => [
             ['account', 'Open user directory', 'Manage provisioned DepEd accounts', url('accounts')],
-            ['users', 'Add DepEd employee email', 'Provision Permanent, COS, or JO staff', url('accounts') . '#provision-account'],
+            ['shield', 'Security & audit console', 'Lockouts, mail ledger & RA 10173 log', url('audit')],
         ],
         default => [
             ['report', 'Review lab reports', 'Division-categorized triage queue', url('reports')],
@@ -66,11 +67,14 @@
             ['calendar', 'Track APE status', 'Annual examination roster', url('ape')],
         ],
     };
+    $changePwHref = url('security', ['prompt' => 'password']) . '#update-password';
     ?>
-    <!-- Stage 1: Animated Lime-Green "You Are Now Logged In!" Celebration Modal with Bokeh Blur Veil -->
+    <!-- Stage 1 & 1.5: Animated Lime-Green "You Are Now Logged In!" Modal -> RA 10173 Privacy Consent Modal -->
     <div class="welcome-success-overlay" data-welcome-success role="dialog" aria-modal="true" aria-labelledby="welcome-success-title">
         <div class="welcome-success-veil" aria-hidden="true"></div>
-        <div class="welcome-success-card">
+
+        <!-- Stage 1 Card: Login Celebration -->
+        <div class="welcome-success-card" data-ws-login-card>
             <div class="ws-badge-stage" aria-hidden="true">
                 <span class="ws-badge-glow"></span>
                 <span class="ws-ring ws-ring-1"></span>
@@ -101,13 +105,75 @@
             <?php if ($mustChangePw): ?>
                 <p class="ws-pw-note"><span class="ws-pw-mark" aria-hidden="true">*</span> Still using the temporary ICT password.</p>
                 <div class="ws-action-stack">
-                    <a class="ws-done-btn ws-change-now-btn" href="<?= h(url('security', ['prompt' => 'password'])) ?>#update-password">Change password</a>
+                    <?php if ($needsPrivacyConsent): ?>
+                        <button type="button" class="ws-done-btn ws-change-now-btn" data-welcome-success-done data-after-consent-href="<?= h($changePwHref) ?>">Change password</button>
+                    <?php else: ?>
+                        <a class="ws-done-btn ws-change-now-btn" href="<?= h($changePwHref) ?>">Change password</a>
+                    <?php endif; ?>
                     <button type="button" class="ws-later-btn" data-welcome-success-done>Change later</button>
                 </div>
             <?php else: ?>
                 <button type="button" class="ws-done-btn" data-welcome-success-done>Done</button>
             <?php endif; ?>
         </div>
+
+        <?php if ($needsPrivacyConsent): ?>
+            <!-- Stage 1.5 Card: RA 10173 Data Privacy Consent ("SECURITY & TRUST — Your privacy matters.") -->
+            <div class="privacy-consent-card" data-privacy-consent hidden>
+                <div class="pc-shield-stage" aria-hidden="true">
+                    <span class="pc-shield-glow"></span>
+                    <svg class="pc-shield-svg" viewBox="0 0 64 64" width="60" height="60" fill="none">
+                        <path class="pc-shield-outer" d="M32 5 11 13.5V30c0 13.4 8.9 24.4 21 28.5 12.1-4.1 21-15.1 21-28.5V13.5L32 5Z" fill="#eef4ff" stroke="#1440c6" stroke-width="3" stroke-linejoin="round" />
+                        <path class="pc-shield-inner" d="M32 10.5 16 17v13c0 10.3 6.8 18.9 16 22.4 9.2-3.5 16-12.1 16-22.4V17l-16-6.5Z" stroke="rgba(20, 64, 198, 0.22)" stroke-width="1.5" stroke-linejoin="round" />
+                        <path class="pc-shield-check" d="M23.5 32.5 29.5 38.5 41.5 25.5" stroke="#1440c6" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" />
+                    </svg>
+                </div>
+
+                <span class="pc-kicker pc-fx pc-fx-1">Security &amp; trust</span>
+                <h2 class="pc-title pc-fx pc-fx-2" id="privacy-consent-title">Your privacy matters.</h2>
+                <p class="pc-body pc-fx pc-fx-3">
+                    To proceed, we need your consent to collect and process your personal and health data for the
+                    <strong>Department of Education — Regional Office&nbsp;I</strong>, in accordance with the
+                    <strong>Data Privacy Act of 2012 (RA&nbsp;10173)</strong>.
+                </p>
+
+                <div class="pc-notice-wrap pc-fx pc-fx-4">
+                    <button type="button" class="pc-notice-toggle" data-pc-notice-toggle aria-expanded="false" aria-controls="pc-notice-panel">
+                        <span>Read our Privacy Notice</span>
+                        <span class="pc-notice-arrow" aria-hidden="true">→</span>
+                    </button>
+                    <div class="pc-notice-drawer" id="pc-notice-panel" data-pc-notice-drawer>
+                        <div class="pc-notice-inner">
+                            <div class="pc-notice-scroll">
+                                <p><strong>1. Data Collected:</strong> Your DepEd employee profile, office assignment, Annual Physical Examination (APE) details, uploaded laboratory/ECG/X-Ray reports, vitals, and clinic consultation records.</p>
+                                <p><strong>2. Security &amp; Access Controls:</strong> Uploaded clinical scans are encrypted at rest with AES-256-GCM. Only authorized DepEd RO&nbsp;I clinic personnel may review clinical records; ICT administrators have zero access to medical contents. Every staff view is logged in your RA&nbsp;10173 Record Access Log.</p>
+                                <p><strong>3. Your Rights:</strong> Under RA&nbsp;10173, you may inspect your records and access history anytime, request corrections through the Medical &amp; Dental Unit, or contact the DepEd RO&nbsp;I Data Protection Officer.</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <form method="post" class="pc-form pc-fx pc-fx-5" data-pc-form>
+                    <?= form_action('accept_privacy_consent') ?>
+                    <label class="pc-check-row" for="pc-agree-checkbox">
+                        <input id="pc-agree-checkbox" type="checkbox" name="privacy_agree" value="1" class="pc-checkbox" data-pc-checkbox required>
+                        <span>I agree to the collection and processing of my data.</span>
+                    </label>
+                    <p class="pc-error" data-pc-error role="alert" hidden></p>
+
+                    <div class="pc-actions">
+                        <button type="submit" class="pc-btn-agree" data-pc-submit disabled>
+                            <span data-pc-submit-label>Agree &amp; continue</span>
+                        </button>
+                        <button type="submit" form="pc-decline-logout-form" class="pc-btn-decline">Sign out</button>
+                    </div>
+                </form>
+
+                <form method="post" id="pc-decline-logout-form" hidden>
+                    <?= form_action('logout') ?>
+                </form>
+            </div>
+        <?php endif; ?>
     </div>
 
     <!-- Stage 2: Rack-Focus Unblur Quick-Jump Sheet (starts in soft cinema bokeh behind modal) -->

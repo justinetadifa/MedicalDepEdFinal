@@ -9,6 +9,14 @@ declare(strict_types=1);
 // --- 1. Roles, Employment Classifications & Official DepEd RO I Offices ---
 
 const DEMO_DOMAIN = 'example.test';
+const PRIVACY_NOTICE_VERSION = '2026-RA10173-v1';
+
+/** Return true when the signed-in account has not yet accepted the active RA 10173 privacy notice version. */
+function account_needs_privacy_consent(array $account): bool
+{
+    return empty($account['privacy_consent_at'])
+        || (string)($account['privacy_consent_version'] ?? '') !== PRIVACY_NOTICE_VERSION;
+}
 // All portal users are DepEd employees; operational workspace privileges are assigned by ICT.
 const ROLE_LABELS = [
     'personnel' => 'DepEd Employee',

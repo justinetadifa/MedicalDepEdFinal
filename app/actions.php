@@ -32,12 +32,12 @@ if ($action === 'switch_workspace') {
 
 // Server-side action allowlist per active workspace: ICT staff view has zero clinical actions.
 if ($workspaceMode === 'employee') {
-    $permitted = ['upload', 'upload_batch_item', 'sample', 'save_profile', 'submit_checkin', 'create_consultation', 'consult_action', 'change_password', 'revoke_other_sessions', 'upload_avatar', 'remove_avatar'];
+    $permitted = ['upload', 'upload_batch_item', 'sample', 'save_profile', 'submit_checkin', 'create_consultation', 'consult_action', 'change_password', 'revoke_other_sessions', 'accept_privacy_consent', 'upload_avatar', 'remove_avatar'];
 } elseif ($user['role'] === 'ict') {
-    $permitted = ['ict_provision_account', 'ict_update_employment', 'ict_reset_general_password', 'ict_unlock_login', 'assign_access', 'toggle_account_status', 'link_account_employee', 'change_password', 'revoke_other_sessions', 'upload_avatar', 'remove_avatar'];
+    $permitted = ['ict_provision_account', 'ict_update_employment', 'ict_reset_general_password', 'ict_unlock_login', 'assign_access', 'toggle_account_status', 'link_account_employee', 'change_password', 'revoke_other_sessions', 'accept_privacy_consent', 'upload_avatar', 'remove_avatar'];
 } else {
     $permitted = ['upload', 'upload_batch_item', 'sample', 'new_manual', 'save_report', 'save_interpretation', 'retry_ocr', 'receive_paper', 'save_profile',
-        'assess_ape', 'save_visit', 'add_employee', 'consult_action', 'change_password', 'revoke_other_sessions', 'upload_avatar', 'remove_avatar',
+        'assess_ape', 'save_visit', 'add_employee', 'consult_action', 'change_password', 'revoke_other_sessions', 'accept_privacy_consent', 'upload_avatar', 'remove_avatar',
         'bp_scan_upload', 'bp_manual_create', 'bp_save_draft', 'bp_toggle_review', 'bp_add_division', 'bp_save_reviewed'];
 }
 if (!in_array($action, $permitted, true)) {
@@ -47,6 +47,46 @@ if (!in_array($action, $permitted, true)) {
 $actor = (int)$user['id'];
 // Personnel actions are always pinned to their own linked employee_id; POSTed employee_id is ignored.
 $targetEmployee = $ownId ?? (int)post('employee_id');
+
+// Record explicit RA 10173 Data Privacy consent for the authenticated account.
+if ($action === 'accept_privacy_consent') {
+    $wantsJson = post('response_mode') === 'json';
+    $agreed = post('privacy_agree') === '1';
+    if (!$agreed) {
+        if ($wantsJson) {
+            http_response_code(422);
+            header('Content-Type: application/json; charset=utf-8');
+            echo json_encode(['ok' => false, 'message' => 'Please confirm that you agree to the Data Privacy Notice before continuing.']);
+            exit;
+        }
+        flash('Please check the consent box to proceed.', 'error');
+        redirect('welcome');
+    }
+    try {
+        execute(
+            $db,
+            'UPDATE accounts SET privacy_consent_at = NOW(), privacy_consent_version = ? WHERE id = ? AND enabled = 1',
+            [PRIVACY_NOTICE_VERSION, $actor]
+        );
+        record_event($db, $actor, 'account', $actor, 'privacy_consent_accepted');
+        $savedAt = (string)(row($db, 'SELECT privacy_consent_at FROM accounts WHERE id = ?', [$actor])['privacy_consent_at'] ?? date('Y-m-d H:i:s'));
+        if ($wantsJson) {
+            header('Content-Type: application/json; charset=utf-8');
+            echo json_encode(['ok' => true, 'version' => PRIVACY_NOTICE_VERSION, 'consented_at' => $savedAt]);
+            exit;
+        }
+        flash('Thank you. Your RA 10173 privacy consent has been recorded.');
+    } catch (Throwable) {
+        if ($wantsJson) {
+            http_response_code(500);
+            header('Content-Type: application/json; charset=utf-8');
+            echo json_encode(['ok' => false, 'message' => 'Could not record privacy consent right now. Please try again.']);
+            exit;
+        }
+        flash('Could not record privacy consent right now. Please try again.', 'error');
+    }
+    redirect('welcome');
+}
 
 // --- 2. Laboratory / Imaging / ECG Scan Intake (Async Batch JSON & Standard Form Fallback) ---
 

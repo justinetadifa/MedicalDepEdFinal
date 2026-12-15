@@ -11,8 +11,7 @@ All users are DepEd employees linked to a single roster (`employees`), with oper
 | Role | Workspace | Capabilities |
 |---|---|---|
 | **DepEd Employee** (`personnel`) | My Health | View own APE profile, approved lab/ECG/X-Ray results, blood pressure trends, Past Medical History, and clinic guidance; upload scans; submit and reply to consultations. Strictly scoped to own record. |
-| **Clinic Nurse** (`nurse`) | Clinic | Review and approve pending reports, retry OCR, track paper originals, manage APE profiles and clinic visits, triage/escalate consultations, run Daily BP Rounds, and export clinic CSVs. |
-| **Clinic Doctor** (`doctor`) | Clinic | All clinic nurse capabilities plus prescriptions, license/PTR entry, working/confirmed consultation diagnoses, consultation closure, and linked official SOAP visits. |
+| **Clinic Nurse & Clinic Doctor** (`nurse`, `doctor`) | Clinic (Shared) | Identical full Clinic Workspace for the DepEd RO I medical team (1 Doctor + 2 Nurses): review/approve lab/ECG/X-Ray reports, retry OCR, track paper originals, run Daily BP Rounds, manage APE profiles/assessments, record official SOAP visits (with prescriptions & license/PTR), manage consultations (diagnosis, prescriptions, linked SOAP visits, closure), manage the follow-up & preventive recall queue, and export clinic CSVs. Staff name and role are attributed on every record. |
 | **ICT Admin** (`ict`) | User Directory & Audit | Provision DepEd email accounts, classify Permanent / COS / JO staff, assign workspace roles, link employee records, issue temporary passwords, enable/disable accounts, clear password lockouts, and review/export metadata-only RA 10173 audit and mail delivery logs. Zero access to clinical records. |
 
 Linked Clinic and ICT staff can switch between their operational workspace and their personal **My Health** view. Self-approval of personal lab reports and self-triage of personal consultations are blocked on the server.
@@ -35,6 +34,8 @@ Linked Clinic and ICT staff can switch between their operational workspace and t
   - Records official SOAP clinic visits with printable **F010** treatment register, **F023** health examination record, **APE health profile & assessment** (`?page=print_ape`), and approved laboratory result views (`Print / Save as PDF`).
 - **Online Employee Consultations (`?page=consult_new`, `?page=consults`, `?page=consult`)**
   - Supports general requests and result-linked check-ins with APE-prefilled health history, urgent red-flag warnings, urgency-sorted clinic triage, and SQL-level exclusion of private clinic internal notes and unshared diagnoses from employee views.
+- **Clinic Follow-Ups & Preventive Recall (`?page=followups`, `?page=export_followups`)**
+  - Aggregates overdue/upcoming scheduled follow-ups (from visits and consultations) alongside 90-day preventive recalls for elevated BP (≥ 140/90 mmHg) and approved out-of-range lab findings, auto-clearing items once a subsequent visit or normal BP reading is recorded.
 - **Traceable Clinical Findings (`app/clinical_flags.php`, `app/clinical_policy.php`)**
   - Compares approved laboratory results strictly against clinician-confirmed printed reference ranges. Pending clinic-wide threshold policies (`bp_classification`, `bmi_classification`, fallback adult lab ranges, and symptom escalation rules) remain marked `pending_clinic_signoff` and fall back conservatively to `Needs clinician review`.
 
@@ -127,6 +128,7 @@ Run the automated PHP integration suites and Python OCR unit tests from the proj
 ```bat
 C:\xampp\php\php.exe tools\test-security-hardening.php
 C:\xampp\php\php.exe tools\test-privacy-operations.php
+C:\xampp\php\php.exe tools\test-followups.php
 C:\xampp\php\php.exe tools\test-next-phase.php
 C:\xampp\php\php.exe tools\test-bp-rounds.php
 python -m unittest ocr\test_server.py
@@ -135,6 +137,7 @@ python -m unittest ocr\test_server.py
 Current test coverage:
 - `tools/test-security-hardening.php` — 27 security & reliability checks (versioned migrations, unique temp passwords, persistent MariaDB login lockouts surviving session wipes, cross-IP lockouts, `session_version` revocation, idle/absolute timeouts, AES-256-GCM encryption/tamper/wrong-key/legacy fallback, RA 10173 read-access audits, TLS SMTP client + header-injection guard + dot-stuffing, OCR `X-OCR-Secret` auth & encrypted scan round-trip).
 - `tools/test-privacy-operations.php` — 15 privacy & operations checks (Daily BP Round vs. Visit BP findings superseding fix, ICT lockout detection/unlock, metadata-only ICT audit filtering, RA 10173 employee access-log isolation, mail delivery ledger KPIs).
+- `tools/test-followups.php` — 11 follow-up & preventive recall checks (overdue/due-soon/upcoming classification, auto-clear on subsequent visit, elevated BP recall + auto-clear on normal BP, approved flagged lab recall excluding pending drafts, priority sorting, and bucket filtering).
 - `tools/test-next-phase.php` — 65 integration checks (reference-range boundary rules, clinical policy sign-off guards, consultations, internal-note SQL isolation, SOAP visit linking, RBAC, CSV formula protection, login lockout).
 - `tools/test-bp-rounds.php` — 38 end-to-end checks (multi-office parsing, office alias mapping, ID/name conflict flags, duplicate scan alerts, repeat-reading guards, idempotent commits, RBAC).
 - `ocr/test_server.py` — 7 OCR parser unit tests.
@@ -143,6 +146,7 @@ Current test coverage:
 
 ## Documentation and Deployment
 
+- **[USER_MANUAL.md](USER_MANUAL.md)** — Official step-by-step operational guide for DepEd Employees, the shared Clinic Team (Doctor & Nurses), and ICT Administrators, including sign-in, RA 10173 consent, scanning, Daily BP Rounds, printing, and troubleshooting.
 - **[DEVELOPER_GUIDE.md](DEVELOPER_GUIDE.md)** — Full technical handover: architecture, directory layout, PHP-to-Python OCR contracts, database relationships, RBAC rules, cPanel deployment checklist, troubleshooting, extension guide, and pending institutional items.
 - **[DEPLOY.md](DEPLOY.md)** — HTTPS mobile camera testing via Cloudflare Quick Tunnel and container deployment (Railway / Docker).
 - **[evaluation/README.md](evaluation/README.md)** — Fictional OCR benchmark corpus and accuracy evaluation harness.

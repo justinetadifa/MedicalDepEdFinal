@@ -38,7 +38,7 @@ session_start([
 // --- 2. Module Loading, Configuration Overlay & Database Health Check ---
 
 $app = dirname(__DIR__) . '/app';
-foreach (['Database', 'security', 'crypto', 'mailer', 'records', 'audit', 'clinical', 'clinical_policy', 'clinical_flags', 'consultations', 'auth', 'scans', 'bp_rounds', 'ecg_view', 'xray_view', 'swiss_widgets', 'ui'] as $module) {
+foreach (['Database', 'security', 'crypto', 'mailer', 'records', 'audit', 'clinical', 'clinical_policy', 'clinical_flags', 'consultations', 'followups', 'auth', 'scans', 'bp_rounds', 'ecg_view', 'xray_view', 'swiss_widgets', 'ui'] as $module) {
     require $app . '/' . $module . '.php';
 }
 $config = require $app . '/config.php';
@@ -142,9 +142,9 @@ if ($workspaceMode === 'employee') {
     $available = ['welcome', 'accounts', 'audit', 'export_audit', 'security', 'avatar'];
 } else {
     $available = ['welcome', 'clinic', 'ape', 'history', 'diagnostics', 'profile', 'chart', 'reports', 'report', 'review', 'intake', 'source', 'avatar', 'employees',
-        'visits', 'visit', 'visit_new', 'summary', 'print_result', 'print_visit', 'print_register', 'print_ape', 'consults', 'consult', 'security',
+        'visits', 'visit', 'visit_new', 'summary', 'print_result', 'print_visit', 'print_register', 'print_ape', 'consults', 'consult', 'followups', 'security',
         'bp_rounds', 'bp_round', 'bp_round_source', 'employee_quick_search',
-        'export_ape', 'export_summary', 'export_consults'];
+        'export_ape', 'export_summary', 'export_consults', 'export_followups'];
 }
 if (!in_array($page, $available, true)) {
     problem(403, 'This page is unavailable in your workspace.');
@@ -470,8 +470,8 @@ if ($page === 'visit_new' && $clinic) {
     $prefillVisit = null;
     $prefillConsult = null;
     if ($prefillConsultId > 0) {
-        if ($user['role'] !== 'doctor') {
-            problem(403, 'Only a clinic doctor can initiate an official visit from a consultation.');
+        if (!is_clinic($user)) {
+            problem(403, 'Only authorized clinic staff can initiate an official visit from a consultation.');
         }
         $prefillConsult = consultation_by_id($db, $prefillConsultId, true);
         if (!$prefillConsult) {
@@ -590,7 +590,42 @@ if (in_array($page, ['reports', 'clinic'], true)) {
             GROUP BY ym ORDER BY ym", [$trendStart, $before]);
         $apeRoster = ape_list($db, $year, '');
         $assessed = count(array_filter($apeRoster, static fn(array $employee) => $employee['assessed_at'] !== null));
+        $clinicFollowups = clinic_followup_queue($db);
+        $fuAttentionCount = (int)($clinicFollowups['counts']['overdue'] ?? 0) + (int)($clinicFollowups['counts']['due_soon'] ?? 0) + (int)($clinicFollowups['counts']['recall'] ?? 0);
     }
+}
+if (($page === 'followups' || $page === 'export_followups') && $clinic) {
+    $rawFuBucket = query('bucket', 'all');
+    $fuBucket = in_array($rawFuBucket, ['all', 'overdue', 'due_soon', 'recall', 'upcoming'], true) ? $rawFuBucket : 'all';
+    $qFuDiv = query('division');
+    $fuDivision = isset(DEPED_DIVISIONS[$qFuDiv]) ? $qFuDiv : '';
+    $clinicFollowups = clinic_followup_queue($db, [
+        'bucket' => $fuBucket,
+        'division' => $fuDivision,
+        'q' => $search,
+    ]);
+    if ($page === 'export_followups') {
+        record_event($db, (int)$user['id'], 'export', 0, 'csv_followups');
+        record_access_audit($db, $user, $config, 'export_csv', 'export_followups', 0, null);
+        $csvRows = [];
+        foreach ($clinicFollowups['items'] as $it) {
+            $csvRows[] = [
+                $it['status_label'],
+                $it['due_date'],
+                $it['employee_no'],
+                $it['full_name'],
+                $it['office'],
+                $it['contact_no'],
+                $it['source_label'],
+                $it['summary'],
+                $it['detail'],
+            ];
+        }
+        deliver_csv('deped_ro1_clinic_followups_' . date('Ymd') . '.csv', [
+            'Status', 'Due / Event Date', 'Employee ID', 'Full Name', 'Office', 'Contact', 'Source', 'Summary', 'Details',
+        ], $csvRows);
+    }
+    record_access_audit($db, $user, $config, 'view_followups', 'followups', 0, null);
 }
 if ($page === 'ape' || $page === 'summary') {
     $apeRoster = ape_list($db, $year, $page === 'ape' ? $search : '');

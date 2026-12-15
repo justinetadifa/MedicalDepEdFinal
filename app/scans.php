@@ -385,7 +385,7 @@ function deliver_scan(array $config, array $report, bool $preview, bool $inline 
 
 // --- 4. Private Profile Photo (Avatar) Storage & Processing ---
 
-const MAX_AVATAR_BYTES = 2 * 1024 * 1024;
+const MAX_AVATAR_BYTES = 10 * 1024 * 1024;
 const AVATAR_MIMES = ['image/jpeg', 'image/png', 'image/webp'];
 
 /** Resolve the private avatars directory inside storage_dir (outside Apache htdocs). */
@@ -447,7 +447,7 @@ function save_avatar_upload(array $config, ?array $file, bool $allowNonUploaded 
     }
     $err = $file['error'] ?? UPLOAD_ERR_NO_FILE;
     if ($err === UPLOAD_ERR_INI_SIZE || $err === UPLOAD_ERR_FORM_SIZE) {
-        throw new DomainException('Profile photo exceeds the 2 MB limit. Choose a smaller image.');
+        throw new DomainException('Profile photo exceeds the 10 MB limit. Choose a smaller image.');
     }
     if ($err === UPLOAD_ERR_NO_FILE) {
         throw new DomainException('Choose a JPG, PNG, or WebP photo first.');
@@ -461,7 +461,7 @@ function save_avatar_upload(array $config, ?array $file, bool $allowNonUploaded 
         throw new DomainException('The selected image file is empty.');
     }
     if ($size > MAX_AVATAR_BYTES) {
-        throw new DomainException('Profile photo must be 2 MB or smaller.');
+        throw new DomainException('Profile photo must be 10 MB or smaller.');
     }
     $finfo = new finfo(FILEINFO_MIME_TYPE);
     $mime = (string)$finfo->file($tmp);
@@ -469,8 +469,8 @@ function save_avatar_upload(array $config, ?array $file, bool $allowNonUploaded 
         throw new DomainException('Upload a JPG, PNG, or WebP image.');
     }
     $info = @getimagesize($tmp);
-    if (!is_array($info) || $info[0] < 40 || $info[1] < 40 || $info[0] > 6000 || $info[1] > 6000) {
-        throw new DomainException('Image dimensions must be between 40×40 and 6000×6000 pixels.');
+    if (!is_array($info) || $info[0] < 40 || $info[1] < 40 || $info[0] > 10000 || $info[1] > 10000 || ($info[0] * $info[1]) > 64000000) {
+        throw new DomainException('Image dimensions must be between 40×40 and 10000×10000 pixels (up to 64 MP).');
     }
 
     $src = match ($mime) {

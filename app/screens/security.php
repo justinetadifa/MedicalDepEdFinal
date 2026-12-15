@@ -86,7 +86,7 @@ $workspaceAccessLabel = can_switch_workspace($user)
                         <button type="button" class="sec-avatar-cancel-btn" data-avatar-cancel>Cancel</button>
                     </div>
                 </div>
-                <small class="sec-photo-hint">JPG, PNG, or WebP · up to 2 MB</small>
+                <small class="sec-photo-hint">JPG, PNG, or WebP · up to 10 MB</small>
             </form>
             <?php if ($currentAvatarUrl): ?>
                 <form id="sec-remove-avatar-form" method="post" class="sec-avatar-remove-form" data-once-form>
@@ -142,6 +142,18 @@ $workspaceAccessLabel = can_switch_workspace($user)
                     <?= form_action('revoke_other_sessions') ?>
                     <button type="submit" class="sec-revoke-btn">Sign out others</button>
                 </form>
+            </div>
+
+            <div class="sec-info-row" role="listitem">
+                <span class="sec-row-ic <?= !empty($user['privacy_consent_at']) ? 'is-emerald' : 'is-amber' ?>" aria-hidden="true"><?php ui_icon('shield'); ?></span>
+                <div class="sec-row-body">
+                    <span class="sec-row-kicker">Data privacy consent</span>
+                    <strong><?= !empty($user['privacy_consent_at']) ? 'RA 10173 consent recorded' : 'Pending confirmation' ?></strong>
+                    <small class="numeric"><?= !empty($user['privacy_consent_at']) ? 'Agreed ' . h(date_label((string)$user['privacy_consent_at'])) . ' · ' . h((string)($user['privacy_consent_version'] ?: PRIVACY_NOTICE_VERSION)) : 'Confirmed on next sign-in' ?></small>
+                </div>
+                <span class="sec-status-pill <?= !empty($user['privacy_consent_at']) ? 'is-emerald' : 'is-amber' ?>">
+                    <?= !empty($user['privacy_consent_at']) ? 'Verified' : 'Pending' ?>
+                </span>
             </div>
         </div>
     </aside>

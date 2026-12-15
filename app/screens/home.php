@@ -499,6 +499,17 @@ if (!function_exists('hrd_render_lollipop')) {
                 </div>
                 <ul class="hrd-checklist">
                     <li>
+                        <a href="<?= h(url('followups')) ?>" class="hrd-check-row <?= ($fuAttentionCount ?? 0) > 0 ? 'is-focus' : 'is-done' ?>">
+                            <span class="hrd-check-circle <?= ($fuAttentionCount ?? 0) === 0 ? 'is-checked' : '' ?>"><?= ($fuAttentionCount ?? 0) === 0 ? '✓' : '' ?></span>
+                            <span class="hrd-check-label">Follow-ups &amp; recall</span>
+                            <span class="hrd-check-meta <?= ($clinicFollowups['counts']['overdue'] ?? 0) > 0 ? 'is-gold' : (($fuAttentionCount ?? 0) > 0 ? 'is-blue' : 'is-mint') ?>">
+                                <?= ($clinicFollowups['counts']['overdue'] ?? 0) > 0
+                                    ? (int)$clinicFollowups['counts']['overdue'] . ' overdue'
+                                    : (($fuAttentionCount ?? 0) > 0 ? (int)$fuAttentionCount . ' due' : 'Clear') ?>
+                            </span>
+                        </a>
+                    </li>
+                    <li>
                         <a href="<?= h(url('consults')) ?>" class="hrd-check-row <?= ($consultCounts['active'] ?? 0) > 0 ? 'is-focus' : 'is-done' ?>">
                             <span class="hrd-check-circle <?= ($consultCounts['active'] ?? 0) === 0 ? 'is-checked' : '' ?>"><?= ($consultCounts['active'] ?? 0) === 0 ? '✓' : '' ?></span>
                             <span class="hrd-check-label">Online consultations</span>
@@ -629,6 +640,63 @@ if (!function_exists('hrd_render_lollipop')) {
                 </div>
             </section>
         </div>
+
+        <!-- ==================== ROW 2.5: FOLLOW-UP & PREVENTIVE RECALL QUEUE ==================== -->
+        <?php
+        $dashFuItems = array_slice($clinicFollowups['items'] ?? [], 0, 6);
+        $dashFuCounts = $clinicFollowups['counts'] ?? ['all' => 0, 'overdue' => 0, 'due_soon' => 0, 'recall' => 0, 'upcoming' => 0];
+        ?>
+        <section class="hrd-card hrd-table-wrap fu-dash-card" aria-label="Due clinic follow-ups and preventive recall">
+            <div class="panel-title">
+                <div>
+                    <div class="fu-dash-title-row">
+                        <h2>Follow-ups &amp; preventive recall</h2>
+                        <?php if ((int)$dashFuCounts['overdue'] > 0): ?>
+                            <span class="fu-badge is-danger numeric"><?= (int)$dashFuCounts['overdue'] ?> overdue</span>
+                        <?php endif; ?>
+                        <?php if ((int)$dashFuCounts['due_soon'] > 0): ?>
+                            <span class="fu-badge is-amber numeric"><?= (int)$dashFuCounts['due_soon'] ?> due within 7d</span>
+                        <?php endif; ?>
+                        <?php if ((int)$dashFuCounts['recall'] > 0): ?>
+                            <span class="fu-badge is-blue numeric"><?= (int)$dashFuCounts['recall'] ?> recall</span>
+                        <?php endif; ?>
+                    </div>
+                    <small>Scheduled clinic follow-ups plus employees with recent elevated BP (≥140/90) or flagged approved labs.</small>
+                </div>
+                <a class="hrd-outline-btn" href="<?= h(url('followups')) ?>">Open full queue (<?= (int)$dashFuCounts['all'] ?>)</a>
+            </div>
+            <?php if (!$dashFuItems): ?>
+                <div class="audit-empty-strip">
+                    <span class="audit-empty-ic" aria-hidden="true"><?php ui_icon('check'); ?></span>
+                    <div>
+                        <strong>No overdue follow-ups or pending recalls</strong>
+                        <small>Scheduled clinic follow-ups and recent elevated BP or flagged lab alerts will appear here automatically.</small>
+                    </div>
+                </div>
+            <?php else: ?>
+                <div class="fu-dash-list">
+                    <?php foreach ($dashFuItems as $fItem): ?>
+                        <div class="fu-dash-row">
+                            <div class="fu-dash-left">
+                                <span class="fu-badge is-<?= h($fItem['tone']) ?>"><?= h($fItem['status_label']) ?></span>
+                                <div class="fu-dash-person">
+                                    <strong><?= h($fItem['full_name']) ?></strong>
+                                    <small class="numeric"><?= h($fItem['employee_no']) ?> · <?= h($fItem['office']) ?></small>
+                                </div>
+                            </div>
+                            <div class="fu-dash-mid">
+                                <strong><?= h($fItem['summary']) ?></strong>
+                                <small><?= h($fItem['source_label']) ?> · <?= h(display_date((string)$fItem['due_date'])) ?></small>
+                            </div>
+                            <div class="fu-dash-acts">
+                                <a class="button secondary fu-act-btn" href="<?= h($fItem['record_visit_url']) ?>">Record visit</a>
+                                <a class="table-link" href="<?= h($fItem['source_url']) ?>"><?= h($fItem['source_cta']) ?></a>
+                            </div>
+                        </div>
+                    <?php endforeach; ?>
+                </div>
+            <?php endif; ?>
+        </section>
 
         <!-- ==================== ROW 3: LAB REPORTS AWAITING REVIEW QUEUE ==================== -->
         <section class="hrd-card hrd-table-wrap">

@@ -76,6 +76,7 @@ deped-medical-v2/
 |   |-- clinical_policy.php        # Versioned clinical policy registry (sign-off governance)
 |   |-- clinical_flags.php         # Server-side traceable reference-range findings evaluator
 |   |-- consultations.php          # Employee check-ins, triage queue, internal-note separation
+|   |-- followups.php              # Clinic follow-up & preventive recall queue aggregator
 |   |-- bp_rounds.php              # Daily BP Rounds matching, review workflow, vital commits
 |   |-- ecg_view.php               # Digital ECG metrics, companion summary, waveform renderer
 |   |-- xray_view.php              # Chest X-Ray parser, anatomical summary, lightbox markup
@@ -91,7 +92,8 @@ deped-medical-v2/
 |-- database/                      # MariaDB/MySQL schema, migrations, and practice seed
 |   |-- install.sql                # Complete fresh-install schema (18 InnoDB tables)
 |   |-- migrations/                # Versioned SQL migrations tracked by schema_migrations
-|   |   +-- 001_security_hardening.sql # session_version, login_attempts, access_audit_log, mail_outbox_log
+|   |   |-- 001_security_hardening.sql # session_version, login_attempts, access_audit_log, mail_outbox_log
+|   |   +-- 002_privacy_consent.sql    # accounts.privacy_consent_at & privacy_consent_version (RA 10173)
 |   |-- upgrade-employee-chart.sql # Additive migration for report types, panels, remarks
 |   |-- upgrade-next-phase.sql     # Additive migration for consultations & review_reasons
 |   |-- upgrade-consult-intake.sql # Additive migration for structured health history & diagnosis
@@ -129,6 +131,7 @@ deped-medical-v2/
 | `app/clinical_policy.php` | Registry of versioned clinical evaluation policies. Only clinician-confirmed printed lab ranges are `approved`; BP, BMI, fallback lab ranges, and symptom escalation rules remain `pending_clinic_signoff`. |
 | `app/clinical_flags.php` | Evaluates approved lab results and clinician-recorded vitals into traceable findings (`within_range`, `above_range`, `below_range`, `needs_clinician_review`), keeping printed lab flags, range comparisons, and urgency strictly separate. |
 | `app/consultations.php` | APE-prefilled employee consultation intake, server-side validation, idempotent creation, clinic urgency-sorted triage queue, SQL-layer internal-note separation (`is_internal_note = 0`), role-enforced triage actions, and SOAP visit prefill. |
+| `app/followups.php` | Clinic-only aggregator for overdue/due-soon/upcoming visit and consultation follow-ups plus 90-day preventive recalls (elevated BP ≥ 140/90 mmHg and approved out-of-range labs), with automatic clearing on newer clinic visits or normal BP readings. |
 | `app/bp_rounds.php` | Office alias resolution, hierarchical employee matching (exact ID -> conflict check -> office-scoped name match), Python `/extract-bp-sheet` bridge, duplicate-scan and same-day repeat detection, draft editing with review reopen-on-edit, and atomic commit to `vital_readings`. |
 | `app/ui.php` & `app/view.php` | Shared HTML shell, navigation menus, icon helper, mobile lab grouping, scan progress overlay markup, and standardized HTTP error pages (`problem()`). |
 
@@ -146,6 +149,7 @@ deped-medical-v2/
 | `ape.php` | `ape` (Clinic annual APE roster), `profile` (Employee/clinic APE form & clinician assessment) |
 | `visits.php` | `visit_new`, `visits`, `visit`, `employees`, `summary` |
 | `consults.php` / `consult-request-form.php` | `consults`, `consult`, `consult_new`, `checkin` |
+| `followups.php` | `followups` (Clinic follow-up & preventive recall queue + CSV export link) |
 | `audit.php` | `audit` (ICT Security & RA 10173 Audit Console: lockouts, access trail, mail ledger) |
 | `security.php` | `security` (Profile photo, password, device session revocation, and employee RA 10173 access log) |
 | `print.php` | `print_result`, `print_visit` (F023), `print_register` (F010), `print_ape` (APE Profile & Assessment) |
@@ -221,8 +225,7 @@ Access control is enforced strictly on the server in `public/index.php` (route a
 | Role | Default Workspace | Permitted Capabilities | Strict Restrictions |
 |---|---|---|---|
 | `personnel` (DepEd Employee) | `employee` ("My health") | View own dashboard, APE profile, approved labs, ECG/X-Ray results, Past Medical History, confirmed `vital_readings`, upload own reports, submit/reply to own consultations, update own password/avatar. | Cannot view other employees' records (`$ownId` pinned on server). Cannot access pending clinic-uploaded source files, private consultation internal notes/diagnosis/plan/prescriptions, clinic visits SOAP notes (sees only `share_guidance` and `followup_date`), `bp_rounds*`, or CSV exports. |
-| `nurse` (Clinic Nurse) | `staff` (Clinic) | Full clinic operations: review/approve lab/ECG/X-Ray reports, retry OCR, mark paper originals received, manage APE profiles/assessments, record visits, triage/reply/escalate consultations, add internal notes, scan/review/save Daily BP Rounds, run clinic CSV exports. | Cannot enter visit prescriptions/license/PTR, cannot enter confirmed consultation diagnoses/prescriptions, cannot initiate consultation-linked official doctor visits, cannot resolve/close consultations (doctor-only), cannot approve own lab report or clinically triage own personal consultation. |
-| `doctor` (Clinic Doctor) | `staff` (Clinic) | All Nurse clinic capabilities, plus: record visit prescriptions/license/PTR, enter consultation working/confirmed diagnosis and prescriptions, resolve consultations, and initiate transactional prefilled official SOAP visits from consultations. | Cannot approve own personal lab report or clinically triage/link visits for own personal consultation (self-triage guard). Cannot manage ICT user provisioning. |
+| `nurse` / `doctor` (Clinic Team) | `staff` (Shared Clinic) | Identical full Clinic Workspace capabilities tailored to DepEd RO I's 3-person Medical & Dental Unit (1 Doctor + 2 Nurses): review/approve lab/ECG/X-Ray reports, retry OCR, mark paper originals received, manage APE profiles/assessments, record official SOAP visits (including prescriptions and license/PTR), triage/diagnose/prescribe/reply/escalate/resolve consultations, open consultation-linked SOAP visits, run Daily BP Rounds, and export clinic CSVs. Every record records the exact actor name and role. | Cannot approve own personal lab report or clinically triage/link visits for own personal consultation (self-triage guard). Cannot manage ICT user provisioning or ICT security/audit administration. |
 | `ict` (ICT Admin) | `staff` (ICT Directory) | Provision DepEd employee accounts, assign employment classification (Permanent / COS / JO), issue temporary passwords, assign workspace roles, link/unlink employee records, enable/disable accounts (with last-active-ICT-admin guard). | **Zero clinical access**: blocked from all clinical routes, actions, scans, reports, visits, consultations, BP rounds, and clinical exports. |
 
 **Dual-Access Workspace Switching**: Any `nurse`, `doctor`, or `ict` account linked to an `employees.id` row can switch between their operational `staff` workspace and their personal `employee` ("My health") view via `action=switch_workspace`. In `employee` mode, all clinic/ICT actions are disabled and queries are scoped strictly to `$ownId`.
@@ -314,6 +317,8 @@ Copy `app/config.local.example.php` to `app/config.local.php` (never commit `con
 C:\xampp\php\php.exe tools\migrate.php --status
 C:\xampp\php\php.exe tools\security-check.php
 C:\xampp\php\php.exe tools\test-security-hardening.php
+C:\xampp\php\php.exe tools\test-privacy-operations.php
+C:\xampp\php\php.exe tools\test-followups.php
 C:\xampp\php\php.exe tools\test-next-phase.php
 C:\xampp\php\php.exe tools\test-bp-rounds.php
 python -m unittest ocr\test_server.py

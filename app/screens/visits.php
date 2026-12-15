@@ -44,14 +44,14 @@
             <h2>Clinical notes and disposition</h2>
             <div class="field-grid">
             <?php foreach (['subjective_findings', 'objective_findings', 'assessment', 'plan', 'treatment'] as $key) textarea_field(VISIT_FIELDS[$key], $key, $form, 2000); ?>
-            <?php if ($user['role'] === 'doctor') textarea_field('Prescribed medicines', 'prescription', $form); ?>
+            <?php if ($clinic) textarea_field('Prescribed medicines', 'prescription', $form); ?>
             </div>
             <div class="field-grid">
                 <label>Disposition<select name="disposition" required><option value="">Select an outcome</option>
                     <?php foreach (DISPOSITIONS as $name): ?><option <?= ($form['disposition'] ?? '') === $name ? 'selected' : '' ?>><?= h($name) ?></option><?php endforeach; ?>
                 </select></label>
                 <?php input_field('Follow-up date (visible to employee)', 'followup_date', $form['followup_date'] ?? '', 'date'); ?>
-                <?php if ($user['role'] === 'doctor'):
+                <?php if ($clinic):
                     input_field('Physician license no. (for printed record)', 'license_no', $form['license_no'] ?? '', 'text', 40);
                     input_field('PTR no. (for printed record)', 'ptr_no', $form['ptr_no'] ?? '', 'text', 40);
                 endif; ?>

@@ -1555,75 +1555,54 @@ function perform_consultation_action(PDO $db, int $consultId, array $account, st
                 throw new DomainException('Enter a valid follow-up date.');
             }
 
-            if ($role !== 'doctor') {
-                // Enforce portal clinician roles: only Clinic Doctor may enter/confirm diagnosis or prescribe.
-                if ($diagStatus !== 'pending' || $diagText !== '' || $diagOther !== '' || $diagCode !== '' || $prescription !== '') {
-                    throw new RuntimeException('403:Only a clinic doctor can enter a medical diagnosis or prescribe medicines.');
-                }
-                if ($assessment === '' && $plan === '' && $followup === '') {
-                    throw new DomainException('Enter a clinical assessment, plan, or follow-up date before saving.');
-                }
-                execute($db, 'UPDATE consultations
-                    SET clinical_assessment = ?, clinical_plan = ?, followup_date = ?,
-                        assessed_by = ?, assessed_at = ?
-                    WHERE id = ?', [
-                    $assessment !== '' ? $assessment : null,
-                    $plan !== '' ? $plan : null,
-                    $followup !== '' ? $followup : null,
-                    $actorId,
-                    $now,
-                    $consultId,
-                ]);
-            } else {
-                if (!in_array($diagStatus, ['pending', 'working', 'confirmed'], true)) {
-                    $diagStatus = 'pending';
-                }
-                if (strlen($prescription) > 1000) {
-                    throw new DomainException('Keep prescribed medicines within 1,000 characters.');
-                }
-                $resolvedDiagCode = '';
-                $resolvedDiagText = '';
-                if ($diagStatus !== 'pending') {
-                    if (CLINIC_APPROVED_DIAGNOSES && $diagCode !== '' && $diagCode !== 'other') {
-                        if (!isset(CLINIC_APPROVED_DIAGNOSES[$diagCode])) {
-                            throw new DomainException('Choose a diagnosis from the list or select Other.');
-                        }
-                        $resolvedDiagCode = $diagCode;
-                        $resolvedDiagText = CLINIC_APPROVED_DIAGNOSES[$diagCode];
-                    } else {
-                        $resolvedDiagCode = $diagCode === 'other' ? 'other' : 'clinician_entered';
-                        $resolvedDiagText = $diagCode === 'other' ? $diagOther : $diagText;
-                        if ($resolvedDiagText === '' && $diagOther !== '') {
-                            $resolvedDiagText = $diagOther;
-                        }
-                        if ($resolvedDiagText === '') {
-                            throw new DomainException('Enter a clinician diagnosis, or leave Diagnosis set to Pending.');
-                        }
-                        if (strlen($resolvedDiagText) > 500) {
-                            throw new DomainException('Keep the diagnosis within 500 characters.');
-                        }
+            if (!in_array($diagStatus, ['pending', 'working', 'confirmed'], true)) {
+                $diagStatus = 'pending';
+            }
+            if (strlen($prescription) > 1000) {
+                throw new DomainException('Keep prescribed medicines within 1,000 characters.');
+            }
+            $resolvedDiagCode = '';
+            $resolvedDiagText = '';
+            if ($diagStatus !== 'pending') {
+                if (CLINIC_APPROVED_DIAGNOSES && $diagCode !== '' && $diagCode !== 'other') {
+                    if (!isset(CLINIC_APPROVED_DIAGNOSES[$diagCode])) {
+                        throw new DomainException('Choose a diagnosis from the list or select Other.');
+                    }
+                    $resolvedDiagCode = $diagCode;
+                    $resolvedDiagText = CLINIC_APPROVED_DIAGNOSES[$diagCode];
+                } else {
+                    $resolvedDiagCode = $diagCode === 'other' ? 'other' : 'clinician_entered';
+                    $resolvedDiagText = $diagCode === 'other' ? $diagOther : $diagText;
+                    if ($resolvedDiagText === '' && $diagOther !== '') {
+                        $resolvedDiagText = $diagOther;
+                    }
+                    if ($resolvedDiagText === '') {
+                        throw new DomainException('Enter a clinician diagnosis, or leave Diagnosis set to Pending.');
+                    }
+                    if (strlen($resolvedDiagText) > 500) {
+                        throw new DomainException('Keep the diagnosis within 500 characters.');
                     }
                 }
-                if ($assessment === '' && $plan === '' && $resolvedDiagText === '' && $prescription === '' && $followup === '') {
-                    throw new DomainException('Enter an assessment, diagnosis, plan, prescription, or follow-up date before saving.');
-                }
-                execute($db, 'UPDATE consultations
-                    SET clinical_assessment = ?, diagnosis_status = ?, diagnosis_code = ?, diagnosis_text = ?,
-                        clinical_plan = ?, clinical_prescription = ?, followup_date = ?,
-                        assessed_by = ?, assessed_at = ?
-                    WHERE id = ?', [
-                    $assessment !== '' ? $assessment : null,
-                    $diagStatus,
-                    substr($resolvedDiagCode, 0, 120),
-                    substr($resolvedDiagText, 0, 500),
-                    $plan !== '' ? $plan : null,
-                    $prescription,
-                    $followup !== '' ? $followup : null,
-                    $actorId,
-                    $now,
-                    $consultId,
-                ]);
             }
+            if ($assessment === '' && $plan === '' && $resolvedDiagText === '' && $prescription === '' && $followup === '') {
+                throw new DomainException('Enter an assessment, diagnosis, plan, prescription, or follow-up date before saving.');
+            }
+            execute($db, 'UPDATE consultations
+                SET clinical_assessment = ?, diagnosis_status = ?, diagnosis_code = ?, diagnosis_text = ?,
+                    clinical_plan = ?, clinical_prescription = ?, followup_date = ?,
+                    assessed_by = ?, assessed_at = ?
+                WHERE id = ?', [
+                $assessment !== '' ? $assessment : null,
+                $diagStatus,
+                substr($resolvedDiagCode, 0, 120),
+                substr($resolvedDiagText, 0, 500),
+                $plan !== '' ? $plan : null,
+                $prescription,
+                $followup !== '' ? $followup : null,
+                $actorId,
+                $now,
+                $consultId,
+            ]);
             record_event($db, $actorId, 'consultation', $consultId, 'assessment_saved');
             $db->commit();
             return;
@@ -1681,16 +1660,13 @@ function perform_consultation_action(PDO $db, int $consultId, array $account, st
         }
 
         if ($op === 'resolve') {
-            if ($role !== 'doctor') {
-                throw new RuntimeException('403:Only a clinic doctor can resolve a consultation.');
-            }
             $closing = trim((string)($input['closing_note'] ?? ''));
             if ($closing !== '') {
                 execute($db, 'INSERT INTO consultation_messages (consultation_id, sender_account_id, sender_role, body, is_internal_note, created_at)
-                    VALUES (?, ?, ?, ?, 0, ?)', [$consultId, $actorId, 'doctor', substr($closing, 0, 2000), $now]);
+                    VALUES (?, ?, ?, ?, 0, ?)', [$consultId, $actorId, $role, substr($closing, 0, 2000), $now]);
             }
-            execute($db, "UPDATE consultations SET status = 'resolved', assigned_role = 'doctor', assigned_account_id = ?,
-                resolved_at = ?, last_activity_at = ? WHERE id = ?", [$actorId, $now, $now, $consultId]);
+            execute($db, "UPDATE consultations SET status = 'resolved', assigned_role = ?, assigned_account_id = ?,
+                resolved_at = ?, last_activity_at = ? WHERE id = ?", [$role, $actorId, $now, $now, $consultId]);
             record_event($db, $actorId, 'consultation', $consultId, 'resolved');
             $db->commit();
             return;

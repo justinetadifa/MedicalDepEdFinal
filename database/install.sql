@@ -32,6 +32,8 @@ CREATE TABLE IF NOT EXISTS accounts (
   avatar_key VARCHAR(80) NULL DEFAULT NULL,
   enabled TINYINT NOT NULL DEFAULT 1,
   session_version INT UNSIGNED NOT NULL DEFAULT 1,
+  privacy_consent_at DATETIME NULL,
+  privacy_consent_version VARCHAR(24) NOT NULL DEFAULT '',
   FOREIGN KEY (employee_id) REFERENCES employees (id)
 ) ENGINE=InnoDB;
 
