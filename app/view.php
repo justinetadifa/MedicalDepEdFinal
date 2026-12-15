@@ -39,7 +39,11 @@ if ($shell) {
             'consults' => ['label' => 'My consultations', 'short' => 'Consults', 'icon' => 'message', 'href' => url('consults'), 'badge' => $employeeConsultBadge, 'badge_class' => 'is-reply'],
         ];
     } elseif ($user['role'] === 'ict') {
-        $nav = ['accounts' => ['label' => 'User directory', 'short' => 'Directory', 'icon' => 'account', 'href' => url('accounts')]];
+        $ictLockCount = isset($db) && function_exists('ict_active_lockouts') ? count(ict_active_lockouts($db)) : 0;
+        $nav = [
+            'accounts' => ['label' => 'User directory', 'short' => 'Directory', 'icon' => 'account', 'href' => url('accounts')],
+            'audit' => ['label' => 'Security & audit', 'short' => 'Security & audit', 'icon' => 'shield', 'href' => url('audit'), 'badge' => $ictLockCount, 'badge_class' => ''],
+        ];
     } else {
         $nav = [
             'clinic' => ['label' => 'Overview', 'short' => 'Overview', 'icon' => 'overview', 'href' => url('clinic')],
@@ -302,6 +306,13 @@ if ($shell) {
                 <?php ui_icon('account', 'mdock-icon'); ?>
                 <span>Directory</span>
             </a>
+            <a class="mdock-item<?= $page === 'audit' ? ' is-active' : '' ?>" href="<?= h(url('audit')) ?>" <?= $page === 'audit' ? 'aria-current="page"' : '' ?>>
+                <?php ui_icon('shield', 'mdock-icon'); ?>
+                <span>Audit</span>
+                <?php if (!empty($ictLockCount)): ?>
+                    <span class="mdock-badge"><?= (int)$ictLockCount ?></span>
+                <?php endif; ?>
+            </a>
             <a class="mdock-item<?= $page === 'security' ? ' is-active' : '' ?>" href="<?= h(url('security')) ?>" <?= $page === 'security' ? 'aria-current="page"' : '' ?>>
                 <?php ui_icon('lock', 'mdock-icon'); ?>
                 <span>Account</span>
@@ -451,6 +462,7 @@ $screen = match ($page) {
     'bp_rounds', 'bp_round' => 'bp-rounds',
     'consults', 'consult', 'consult_new', 'checkin' => 'consults',
     'history' => 'history',
+    'audit' => 'audit',
     'security' => 'security',
 };
 require __DIR__ . '/screens/' . $screen . '.php';

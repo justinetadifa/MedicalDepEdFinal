@@ -1050,7 +1050,7 @@ function checkin_symptoms_for_finding(array $finding, ?array $policies = null): 
     ];
     $key = strtolower((string)($finding['metric_key'] ?? ''));
 
-    if ($key === 'blood pressure') {
+    if ($key === 'blood_pressure' || $key === 'blood pressure') {
         $items = [
             ['code' => 'chest_pain', 'label' => 'Chest pain, pressure, or tightness'],
             ['code' => 'shortness_of_breath', 'label' => 'Shortness of breath'],

@@ -21,9 +21,10 @@ Apache -> public/index.php (Front Controller)
    |-- Printable PDF views -------> app/screens/print.php (browser Print / Save as PDF)
    |-- File streaming ------------> app/scans.php (deliver_scan, deliver_avatar)
    |
-   +---> MariaDB / MySQL (InnoDB, utf8mb4, native PDO prepared statements)
-   +---> Private Storage Directory (outside Apache DOCUMENT_ROOT: scans, PDF previews, avatars)
-   +---> Local Python OCR Service (http://127.0.0.1:8765 via PHP cURL)
+   +---> MariaDB / MySQL (18 InnoDB tables, utf8mb4, native PDO prepared statements)
+   +---> Private Storage Directory (outside Apache DOCUMENT_ROOT: AES-256-GCM scans/previews, avatars)
+   +---> Authenticated TLS SMTP Relay (app/mailer.php: 6-digit OTP + privacy-safe clinic notifications)
+   +---> Local Python OCR Service (http://127.0.0.1:8765 via PHP cURL + optional X-OCR-Secret)
             |-- GET  /health
             |-- POST /extract          (ocr/server.py — lab reports, ECG, X-Ray)
             +-- POST /extract-bp-sheet (ocr/bp_sheet.py — multi-office Daily BP Rounds sheets)
@@ -60,13 +61,17 @@ deped-medical-v2/
 |-- app/                           # Private PHP backend modules (blocked from HTTP via .htaccess)
 |   |-- config.php                 # Environment-aware default configuration
 |   |-- config.local.example.php   # Template for machine-local overrides (config.local.php)
+|   |-- config.production.example.php # Hardened production configuration template
 |   |-- Database.php               # Request-scoped PDO singleton
-|   |-- security.php               # CSRF token checks, sign_in(), escaping, PRG redirects
-|   |-- auth.php                   # Roles, workspaces, 6-digit OTP, password policy, offices
+|   |-- security.php               # CSRF token checks, sign_in(), session expiry, escaping, PRG
+|   |-- auth.php                   # Roles, workspaces, 6-digit OTP, persistent DB lockouts, temp PWs
+|   |-- mailer.php                 # Native TLS SMTP client (STARTTLS/SMTPS) & privacy-safe alerts
+|   |-- crypto.php                 # Transparent AES-256-GCM encryption at rest (DEPDENC1 envelope)
 |   |-- signin.php                 # Unauthenticated sign-in and OTP controller
 |   |-- actions.php                # Central authenticated POST action dispatcher
-|   |-- records.php                # PDO helpers, division grouping, report review, lab trends
-|   |-- scans.php                  # Private file storage, MIME checks, OCR bridge, avatars
+|   |-- records.php                # PDO helpers, division grouping, report review, RA 10173 audits
+|   |-- audit.php                  # ICT security/audit queries, lockout unlock, employee access log
+|   |-- scans.php                  # Private encrypted file storage, MIME checks, OCR bridge, avatars
 |   |-- clinical.php               # APE storage, SOAP visits, CSV exports, medical history
 |   |-- clinical_policy.php        # Versioned clinical policy registry (sign-off governance)
 |   |-- clinical_flags.php         # Server-side traceable reference-range findings evaluator
@@ -84,7 +89,9 @@ deped-medical-v2/
 |   |-- test_server.py             # Python unit tests for OCR parsing rules
 |   +-- requirements*.txt          # Python package dependencies
 |-- database/                      # MariaDB/MySQL schema, migrations, and practice seed
-|   |-- install.sql                # Complete fresh-install schema (14 InnoDB tables)
+|   |-- install.sql                # Complete fresh-install schema (18 InnoDB tables)
+|   |-- migrations/                # Versioned SQL migrations tracked by schema_migrations
+|   |   +-- 001_security_hardening.sql # session_version, login_attempts, access_audit_log, mail_outbox_log
 |   |-- upgrade-employee-chart.sql # Additive migration for report types, panels, remarks
 |   |-- upgrade-next-phase.sql     # Additive migration for consultations & review_reasons
 |   |-- upgrade-consult-intake.sql # Additive migration for structured health history & diagnosis
@@ -92,7 +99,7 @@ deped-medical-v2/
 |   |-- import-v1.sql              # Legacy v1 database migration helper
 |   +-- demo.sql                   # Fictional practice roster and accounts (dev/demo only)
 |-- docker/                        # Container Apache vhost, startup script, DB bootstrapper
-|-- tools/                         # CLI provisioning, integration tests, OCR benchmarks, tunnel scripts
+|-- tools/                         # CLI provisioning, migrations, security audit, backups, tests
 |-- evaluation/                    # Fictional OCR evaluation corpus and answer key
 |-- samples/                       # Bundled fictional lab report PDF & PNG for practice mode
 +-- reference/                     # Pinned MIT upstream repository archive and license files
@@ -106,15 +113,18 @@ deped-medical-v2/
 
 | File | Responsibility |
 |---|---|
-| `public/index.php` | Entry point: enforces loopback guard (`ALLOW_REMOTE`), security headers/CSP, session settings, CSRF validation, workspace route allowlists, file ownership checks, page query loading, CSV exports, and view routing. |
-| `app/config.php` | Loads database, storage, OCR URL, domain, mail, and timezone settings from environment variables with local XAMPP fallbacks. Overridden by git-ignored `app/config.local.php`. |
+| `public/index.php` | Entry point: enforces loopback guard (`ALLOW_REMOTE`), security headers/CSP, session settings, server-side idle/absolute expiration, `session_version` verification, CSRF validation, workspace route allowlists, file ownership checks, RA 10173 read-access audits, page query loading, CSV exports, and view routing. |
+| `app/config.php` | Loads database, storage, encryption, session timeout, OCR URL/secret, domain, SMTP mail, and timezone settings from environment variables with local XAMPP fallbacks. Overridden by git-ignored `app/config.local.php`. |
 | `app/Database.php` | Singleton PDO connector using `utf8mb4`, `ERRMODE_EXCEPTION`, associative fetches, and native prepared statements (`ATTR_EMULATE_PREPARES => false`). |
-| `app/security.php` | Generates/validates CSRF tokens (`check_csrf()`), rotates session IDs on login (`sign_in()`), escapes HTML (`h()`), parses input (`post()`, `query()`), and issues HTTP 303 PRG redirects. |
-| `app/auth.php` | Role definitions, 21 official DepEd RO I offices, employment classification parsers, workspace switcher logic, 6-digit email OTP issuance/verification, password complexity validation, and session-scoped login failure cooldown. |
+| `app/security.php` | Generates/validates CSRF tokens (`check_csrf()`), rotates session IDs and pins `session_version`/timestamps on login (`sign_in()`), checks idle/absolute expiration (`session_expiry_reason()`), hashes client IPs, escapes HTML (`h()`), parses input (`post()`, `query()`), and issues HTTP 303 PRG redirects. |
+| `app/auth.php` | Role definitions, 21 official DepEd RO I offices, employment classification parsers, workspace switcher logic, 6-digit email OTP issuance/verification, password complexity validation, unique CSPRNG temporary password generation (`generate_temp_password()`), `session_version` revocation, and persistent MariaDB login lockout (`login_attempts`). |
+| `app/mailer.php` | Zero-dependency RFC-compliant TLS SMTP client (`STARTTLS`/`SMTPS`/plain relay with CRLF header sanitization and RFC 5321 dot-stuffing), `mail_outbox_log` metadata ledger, and RA 10173 privacy-safe outbound notifications (`report_approved`, `clinic_reply`). |
+| `app/crypto.php` | Transparent AES-256-GCM encryption at rest (`DEPDENC1` binary envelope) with automatic key management outside web root (`.storage.key` or `STORAGE_ENCRYPTION_KEY`), atomic writes, and legacy plaintext read compatibility. |
 | `app/signin.php` | Handles unauthenticated `signin`, `send_code`, and `verify_code` actions; explicitly blocks legacy `register_*` self-registration attempts. |
-| `app/actions.php` | Handles all authenticated POST mutations behind a strict per-workspace action allowlist. Pins personnel mutations to `$ownId` so posted `employee_id` values cannot target another employee. |
-| `app/scans.php` | Enforces private storage outside `DOCUMENT_ROOT`, validates uploads (8 MB max, `finfo` real MIME, pixel bounds), implements multipart and base64 fallback staging, calls Python `POST /extract`, streams scans/previews, and crops/re-encodes avatars via GD. |
-| `app/records.php` | Parameterized PDO helpers (`execute`, `rows`, `row`), audit logger (`record_event`), DepEd RO I division grouping, lab panel inference, transactional report creation/approval with optimistic locking (`edit_version`), and numeric lab trend calculations. |
+| `app/actions.php` | Handles all authenticated POST mutations behind a strict per-workspace action allowlist (including `revoke_other_sessions` and `notify_employee_*` hooks). Pins personnel mutations to `$ownId` so posted `employee_id` values cannot target another employee. |
+| `app/audit.php` | Metadata-only RA 10173 audit queries, active brute-force lockout detection & unlock (`ict_unlock_login_attempts`), outbound mail ledger queries, and employee-scoped record access transparency (`employee_record_access_log`). |
+| `app/scans.php` | Enforces private storage outside `DOCUMENT_ROOT`, validates uploads (8 MB max, `finfo` real MIME, pixel bounds), hashes plaintext before AES-256-GCM encryption, implements multipart and base64 fallback staging, calls Python `POST /extract` (with optional `X-OCR-Secret`), decrypts and streams scans/previews, and crops/re-encodes avatars via GD. |
+| `app/records.php` | Parameterized PDO helpers (`execute`, `rows`, `row`), mutation audit logger (`record_event`), RA 10173 read/stream audit logger (`record_access_audit`), DepEd RO I division grouping, lab panel inference, transactional report creation/approval with optimistic locking (`edit_version`), and numeric lab trend calculations. |
 | `app/clinical.php` | Form validators, transactional APE profile/assessment upsert (`store_ape`), transactional official SOAP visit recording (`save_visit`) with doctor-only consultation linking, formula-safe CSV export (`deliver_csv`), and Past Medical History aggregation. |
 | `app/clinical_policy.php` | Registry of versioned clinical evaluation policies. Only clinician-confirmed printed lab ranges are `approved`; BP, BMI, fallback lab ranges, and symptom escalation rules remain `pending_clinic_signoff`. |
 | `app/clinical_flags.php` | Evaluates approved lab results and clinician-recorded vitals into traceable findings (`within_range`, `above_range`, `below_range`, `needs_clinician_review`), keeping printed lab flags, range comparisons, and urgency strictly separate. |
@@ -136,14 +146,15 @@ deped-medical-v2/
 | `ape.php` | `ape` (Clinic annual APE roster), `profile` (Employee/clinic APE form & clinician assessment) |
 | `visits.php` | `visit_new`, `visits`, `visit`, `employees`, `summary` |
 | `consults.php` / `consult-request-form.php` | `consults`, `consult`, `consult_new`, `checkin` |
-| `security.php` | `security` (Profile photo upload and self-service password update) |
-| `print.php` | `print_result`, `print_visit` (F023), `print_register` (F010) |
+| `audit.php` | `audit` (ICT Security & RA 10173 Audit Console: lockouts, access trail, mail ledger) |
+| `security.php` | `security` (Profile photo, password, device session revocation, and employee RA 10173 access log) |
+| `print.php` | `print_result`, `print_visit` (F023), `print_register` (F010), `print_ape` (APE Profile & Assessment) |
 
 ### Python OCR & Client Assets
 
 | File | Responsibility |
 |---|---|
-| `ocr/server.py` | Threaded local HTTP daemon (`127.0.0.1:8765`). Reads digital PDF text first, falls back to image OCR (`auto`: PaddleOCR -> RapidOCR -> Tesseract), detects paired SI/conventional chemistry tables, side-by-side urinalysis panels, imaging/ECG headers, ambiguous dates, and non-clinical receipts. |
+| `ocr/server.py` | Threaded local HTTP daemon (`127.0.0.1:8765`) with optional shared-secret authentication (`--secret` / `OCR_SHARED_SECRET` checked via `hmac.compare_digest` on `X-OCR-Secret`) and bounded concurrency (`--max-workers 4`, HTTP 503 when saturated). Reads digital PDF text first, falls back to image OCR (`auto`: PaddleOCR -> RapidOCR -> Tesseract), detects paired SI/conventional chemistry tables, side-by-side urinalysis panels, imaging/ECG headers, ambiguous dates, and non-clinical receipts. |
 | `ocr/bp_sheet.py` | Extracts positioned text tokens (PDF coordinates first, RapidOCR fallback), clusters horizontal rows, detects combined (`118/76`) vs. split Systolic/Diastolic columns, segments multi-office pages, leaves unclear digits blank (`None`), and rejects blurry or unrelated uploads. |
 | `public/assets/app.js` | Manages camera media tracks, shot preview/retake, multi-file XHR upload queue with automatic base64 fallback, double-submit locks, scan progress overlay, consultation conditional forms, ECG waveform canvas, radiology lightbox, BP round editor/employee picker, clinic `Ctrl+K` quick-jump, unsaved-form guard, and print triggers. |
 
@@ -157,9 +168,9 @@ PHP (`app/scans.php` and `app/bp_rounds.php`) communicates with `ocr/server.py` 
 
 | Method & Path | Caller | Request Body & Headers | Response Contract |
 |---|---|---|---|
-| `GET /health` | Manual / startup checks | None | HTTP 200 JSON: `{"status": "ready", "image_engine": "...", "active_image_engine": "..."}` |
-| `POST /extract` | `read_scan()` in `app/scans.php` | Raw PDF/JPG/PNG bytes (<= 8 MB); headers `Content-Type: <mime>` and `X-Document-Type: laboratory\|ecg\|xray\|other` | HTTP 200 JSON: `fields`, `results[]` (with `review_reasons[]`), `warnings[]`, `engine`, `document_check` (`recognized` \| `manual_review` \| `attachment_review` \| `wrong_document`), optional `preview_png` (base64 PNG of PDF page 1, <= 2 MB). |
-| `POST /extract-bp-sheet` | `read_bp_sheet_scan()` in `app/bp_rounds.php` | Raw PDF/JPG/PNG bytes (<= 8 MB); header `Content-Type: <mime>` | HTTP 200 JSON: `document_check`, `ocr_status` (`parsed` \| `manual_draft` \| `partial`), `engine`, `sheet_date`, `divisions[]` (each containing `heading` and positioned `rows[]` with `page_num`, `y_pos`, `raw_name`, `raw_employee_no`, `systolic`, `diastolic`, `pulse`, `measured_time`, `unclear_digits`), `warnings[]`, optional `preview_png`. |
+| `GET /health` | Manual / startup checks | None | HTTP 200 JSON: `{"status": "ready", "image_engine": "...", "active_image_engine": "...", "auth_required": bool, "max_concurrent": int}` |
+| `POST /extract` | `read_scan()` in `app/scans.php` | Raw PDF/JPG/PNG bytes (<= 8 MB); headers `Content-Type: <mime>`, `X-Document-Type: laboratory\|ecg\|xray\|other`, and `X-OCR-Secret` (when configured) | HTTP 200 JSON: `fields`, `results[]` (with `review_reasons[]`), `warnings[]`, `engine`, `document_check` (`recognized` \| `manual_review` \| `attachment_review` \| `wrong_document`), optional `preview_png` (base64 PNG of PDF page 1, <= 2 MB). |
+| `POST /extract-bp-sheet` | `read_bp_sheet_scan()` in `app/bp_rounds.php` | Raw PDF/JPG/PNG bytes (<= 8 MB); headers `Content-Type: <mime>` and `X-OCR-Secret` (when configured) | HTTP 200 JSON: `document_check`, `ocr_status` (`parsed` \| `manual_draft` \| `partial`), `engine`, `sheet_date`, `divisions[]` (each containing `heading` and positioned `rows[]` with `page_num`, `y_pos`, `raw_name`, `raw_employee_no`, `systolic`, `diastolic`, `pulse`, `measured_time`, `unclear_digits`), `warnings[]`, optional `preview_png`. |
 
 ### Error & Fallback Handling
 
@@ -172,7 +183,7 @@ PHP (`app/scans.php` and `app/bp_rounds.php`) communicates with `ocr/server.py` 
 
 ## 5. Database Relationships
 
-Schema source of truth: `database/install.sql` (14 InnoDB tables, `utf8mb4_unicode_ci`).
+Schema source of truth: `database/install.sql` (18 InnoDB tables, `utf8mb4_unicode_ci`). Versioned post-install migrations live in `database/migrations/` and are applied via `php tools/migrate.php`.
 
 ### Core Entity Map
 
@@ -195,7 +206,11 @@ Schema source of truth: `database/install.sql` (14 InnoDB tables, `utf8mb4_unico
 - **`vital_readings` -> `employees` (N:1)**: Confirmed individual BP readings visible to employees in their own health history.
   - `UNIQUE(source_row_id)` ensures committing reviewed BP round divisions is strictly idempotent.
   - `bp_round_rows.saved_vital_id` links back to the committed `vital_readings.id`.
-- **`record_events` -> `accounts` (N:1)**: Metadata-only audit log recording `record_kind`, `record_id`, `event_name`, and timestamp without storing sensitive clinical note text.
+- **`record_events` -> `accounts` (N:1)**: Metadata-only mutation audit log recording `record_kind`, `record_id`, `event_name`, and timestamp without storing sensitive clinical note text.
+- **`access_audit_log` -> `accounts` (N:1)**: RA 10173 read-access and file-stream audit trail recording viewer, role, workspace, action (`view_chart`, `stream_source`, `export_csv`, etc.), target resource, hashed IP, and timestamp.
+- **`login_attempts`**: Persistent failed password attempt log keyed by lowercase email and SHA-256 hashed IP address (5 failures per IP/account or 12 cross-IP failures trigger a 15-minute lockout independent of browser cookies).
+- **`mail_outbox_log`**: Metadata-only email delivery ledger (event type, recipient, transport, status, non-sensitive error code) — never stores OTP codes or clinical body text.
+- **`schema_migrations`**: Version ledger for SQL migrations applied by `tools/migrate.php`.
 
 ---
 
@@ -253,16 +268,18 @@ Copy `app/config.local.example.php` to `app/config.local.php` (never commit `con
 |---|---|---|
 | `db_host`, `db_port`, `db_name`, `db_user`, `db_password` | `DATABASE_URL` / `MYSQL_URL` / `MYSQL_PRIVATE_URL` or `DB_*` / `MYSQL*` | MariaDB/MySQL connection settings. |
 | `storage_dir` | `STORAGE_DIR` | Absolute path to private scan/avatar directory. **Must sit outside Apache `DOCUMENT_ROOT`** (`scan_root()` rejects paths inside web root). |
-| `ocr_url` | `OCR_URL` | Base URL of Python OCR service (default `http://127.0.0.1:8765`). |
+| `storage_encrypt`, `storage_encryption_key` | `STORAGE_ENCRYPT`, `STORAGE_ENCRYPTION_KEY` | Enables transparent AES-256-GCM encryption at rest (`true` by default). Uses explicit 32-byte key (`hex:` or `base64:`) or auto-manages `<storage_dir>/.storage.key` (`0600`). |
+| `ocr_url`, `ocr_shared_secret` | `OCR_URL`, `OCR_SHARED_SECRET` | Base URL of Python OCR service (default `http://127.0.0.1:8765`) and optional shared secret sent via `X-OCR-Secret`. |
+| `session_idle_minutes`, `session_absolute_hours` | `SESSION_IDLE_MINUTES`, `SESSION_ABSOLUTE_HOURS` | Server-side session inactivity timeout (default `30` min) and maximum session lifetime (default `12` h). |
 | `demo_mode` | `DEMO_MODE` | `true` enables practice `@example.test` accounts, on-screen OTP display, and demo sample loader. **Must be `false` in production.** |
 | `email_domains` | `EMAIL_DOMAINS` | Comma-separated allowed email domains (default `deped.gov.ph`). |
-| `mail_from` | `MAIL_FROM` | Authorized sender address for production 6-digit OTP email delivery. |
+| `mail_from`, `mail_from_name`, `smtp_*`, `notify_emails` | `MAIL_FROM`, `MAIL_FROM_NAME`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_ENCRYPTION`, `SMTP_USER`, `SMTP_PASS`, `NOTIFY_EMAILS` | Outbound TLS SMTP relay configuration for 6-digit OTPs and privacy-safe clinic notifications (`report_approved`, `clinic_reply`). |
 | `timezone` | `TIMEZONE` | PHP timezone (default `Asia/Manila`). |
 | *(Network guard)* | `ALLOW_REMOTE` | Set `1` on non-localhost hosts (Docker, VPS, cPanel). Default blocks non-loopback IPs with HTTP 403. |
 
 ### PHP & Server Requirements
 
-- **PHP 8.1+** (tested on PHP 8.2) with extensions: `pdo_mysql`, `fileinfo`, `curl` (for Python OCR bridge), `gd` (for avatar cropping/JPEG re-encoding), `mbstring`, and optionally `exif` (smartphone avatar orientation).
+- **PHP 8.1+** (tested on PHP 8.2) with extensions: `pdo_mysql`, `fileinfo`, `curl` (for Python OCR bridge), `gd` (for avatar cropping/JPEG re-encoding), `mbstring`, `openssl` (for AES-256-GCM encryption at rest and TLS SMTP), and optionally `exif` (smartphone avatar orientation).
 - **`php.ini` minimums**: `upload_max_filesize = 8M` (or `20M`), `post_max_size = 12M` (or `25M`), `max_execution_time = 60` (or `120` for multi-page OCR).
 - **MariaDB 10.4+ / MySQL 8.0+** with InnoDB enabled.
 - **Python 3.11 / 3.12** (optional for manual-only mode; required for OCR): dependencies listed in `ocr/requirements.txt` (`pypdf`, `Pillow`, `pypdfium2`, `rapidocr-onnxruntime`).
@@ -291,13 +308,22 @@ Copy `app/config.local.example.php` to `app/config.local.php` (never commit `con
    C:\xampp\php\php.exe tools\provision-account.php <email> <role> "<Display Name>" [EMP-ID]
    ```
 
-### Running Automated Verification Tests
+### Running Automated Verification Tests & Operations CLI
 
 ```bat
+C:\xampp\php\php.exe tools\migrate.php --status
+C:\xampp\php\php.exe tools\security-check.php
+C:\xampp\php\php.exe tools\test-security-hardening.php
 C:\xampp\php\php.exe tools\test-next-phase.php
 C:\xampp\php\php.exe tools\test-bp-rounds.php
 python -m unittest ocr\test_server.py
 ```
+
+Operational maintenance scripts:
+- `tools/migrate.php` — applies pending SQL migrations in `database/migrations/` transactionally (`--status`, `--db=NAME`).
+- `tools/encrypt-existing-scans.php` — encrypts legacy plaintext scans and previews inside `storage_dir` to AES-256-GCM with SHA-256 round-trip verification (`--dry-run` supported).
+- `tools/security-check.php` — pre-flight production readiness audit (config, permissions, schema migrations, encryption state, SMTP, OCR reachability).
+- `tools/backup-portal.php` — creates a timestamped `mysqldump` + `storage-files.zip` + SHA-256 `manifest.json` snapshot (supports `--dest=`, `--keep=14`, `--encrypt`, and excludes `.storage.key`).
 
 ---
 
@@ -310,20 +336,22 @@ Before deploying to cPanel shared hosting or a managed VPS:
 3. **Private Storage Directory Outside `public_html`**: Create a directory such as `/home/<cpanel-user>/deped-medical-v2-data` with permissions `0700` (or `0750` matching the PHP user) and configure `storage_dir` in `app/config.local.php`. `scan_root()` refuses any path under `DOCUMENT_ROOT`.
 4. **Database & Migrations**: Create the MariaDB database and dedicated least-privilege database user in cPanel MySQL Databases. Import `database/install.sql` (strip the `CREATE DATABASE` / `USE` lines if cPanel prefixes database names). Never import `database/demo.sql` in production.
 5. **Production Configuration (`app/config.local.php`)**:
-   - Set `'demo_mode' => false`.
+   - Start from `app/config.production.example.php`.
+   - Set `'demo_mode' => false`, `'storage_encrypt' => true`, and a 32-byte `'storage_encryption_key'` stored outside backups.
    - Set `'email_domains' => ['deped.gov.ph']` (or the officially approved domain list).
-   - Configure `'mail_from'` to an SPF/DKIM-verified sender hosted on the cPanel mail domain or institutional relay; verify OTP email delivery before rollout.
+   - Configure `'smtp_host'`, `'smtp_port'`, `'smtp_encryption'` (`tls` or `ssl`), `'smtp_user'`, `'smtp_pass'`, and an SPF/DKIM-verified `'mail_from'`; verify OTP and notification delivery before rollout.
+   - Set `'ocr_shared_secret'` to match `OCR_SHARED_SECRET` / `--secret` on the OCR host.
    - Force HTTPS via cPanel Force HTTPS Redirect so session cookies set `Secure` (`cookie_secure = true`) and mobile browsers permit `getUserMedia()` camera scanning.
 6. **PHP Extensions & Limits (cPanel MultiPHP INI Editor / Select PHP Version)**:
-   - Enable `pdo_mysql`, `fileinfo`, `curl`, `gd`, `mbstring`, `exif`.
+   - Enable `pdo_mysql`, `fileinfo`, `curl`, `gd`, `mbstring`, `openssl`, `exif`.
    - Set `upload_max_filesize = 12M`, `post_max_size = 16M`, `max_execution_time = 90`, `display_errors = Off`, `log_errors = On`.
 7. **Python OCR Service on cPanel**:
    - Standard shared cPanel accounts typically cannot run persistent background Python daemons bound to `127.0.0.1:8765` or install native ONNX runtimes due to memory/process caps.
    - **Recommended options**:
      - Run the portal on a VPS/Docker host (using the included `Dockerfile`), OR
-     - Host `ocr/server.py` on a private internal/VPS server reachable only over private network/TLS and point `ocr_url` in `app/config.local.php` to it (adding network-level authentication/firewalling, as `ocr/server.py` itself binds to loopback without built-in auth), OR
+     - Host `ocr/server.py` on a private internal/VPS server reachable only over private network/TLS with `--secret <OCR_SHARED_SECRET>` (required on `X-OCR-Secret`) and point `ocr_url` in `app/config.local.php` to it, OR
      - Operate without live OCR: the portal's built-in fallback stores scans cleanly and opens them in side-by-side manual review.
-8. **Backups**: Schedule automated backups covering **both** the MariaDB database (`mysqldump`) and the private `storage_dir` directory together; database `storage_key` references require matching files on disk.
+8. **Backups**: Schedule automated backups using `php tools/backup-portal.php --dest=<offsite-dir> --encrypt` covering **both** the MariaDB database (`mysqldump`) and the private `storage_dir` directory together; store `STORAGE_ENCRYPTION_KEY` separately from the backup archive.
 
 ---
 
@@ -352,7 +380,7 @@ Before deploying to cPanel shared hosting or a managed VPS:
 | **New Lab Test Alias or Panel** | `ocr/server.py` (`TESTS`, `CANONICAL_DISPLAY`, `PAREN_CODE_MAP`), `app/records.php` (`lab_panel()`, `lab_test_key()`), `ocr/test_server.py` | Keep `TESTS` ordered longest-first; add regression test cases in `ocr/test_server.py`. |
 | **Clinical Threshold Policy Sign-Off** | `app/clinical_policy.php` | Populate approved thresholds, source citation, `approved_by`, `approved_at`, and change `approval_status` to `'approved'` only after written Clinic Physician sign-off. |
 | **New Office / Division Mapping** | `app/auth.php` (`DEPED_OFFICES`), `app/records.php` (`DEPED_DIVISIONS`, `office_division()`), `app/bp_rounds.php` (`bp_match_office()`), `ocr/bp_sheet.py` (`OFFICE_HEADING_RE`) | Keep all four locations synchronized so ICT provisioning, division queues, and BP round OCR agree. |
-| **New Database Table or Column** | `database/install.sql` + a new idempotent `database/upgrade-<feature>.sql` | Make upgrade scripts safe to rerun (`IF NOT EXISTS` / `INFORMATION_SCHEMA` guards); never drop existing clinical data. |
+| **New Database Table or Column** | `database/install.sql` + a new numbered `database/migrations/NNN_<name>.sql` | Keep `install.sql` in sync with new migrations and verify idempotency with `php tools/migrate.php`. Never drop existing clinical data. |
 | **New Client Interaction** | `public/assets/app.js` + `public/assets/app.css` | Bind via `data-*` attributes and toggle CSS classes only; never inject inline `<script>` or `element.style` mutations (strict CSP). |
 | **New Clinic CSV Export** | `public/index.php` (`$available` clinic list + `export_*` handler) | Always stream via `deliver_csv()` (applies `csv_safe_cell()` formula-injection protection) and log to `record_events`. |
 
@@ -366,14 +394,11 @@ The following items were identified during codebase inspection and should be tra
 
 1. **Pending Clinical Policies (`app/clinical_policy.php`)**: Four of five policies (`bp_classification`, `bmi_classification`, `fallback_adult_lab_ranges`, and `symptom_escalation`) remain in `pending_clinic_signoff` status awaiting DepEd RO I Clinic Physician sign-off. Until approved, BP and BMI findings conservatively report `needs_clinician_review`.
 2. **Standardized Diagnosis Catalog (`app/consultations.php`)**: `CLINIC_APPROVED_DIAGNOSES` is currently an empty array (`[]`) pending an institutionally approved diagnosis list; clinicians currently enter custom diagnosis text directly.
-3. **Production Email Relay (`app/auth.php`)**: Production 6-digit OTP delivery relies on PHP's native `mail()`. For institutional production reliability and deliverability, migrating to an authenticated SMTP relay (with TLS and SPF/DKIM alignment) is recommended.
+3. **Production SMTP Credentials (`app/config.local.php`)**: The portal now includes a native TLS SMTP client (`app/mailer.php`), but DepEd RO I ICT must supply production `smtp_host`, `smtp_user`, `smtp_pass`, and SPF/DKIM-verified `mail_from` values before pilot launch.
 4. **Server-Side PDF Generation**: Official F010, F023, and Lab Result PDFs are currently generated client-side via browser Print / Save as PDF (`app/screens/print.php` + `public/assets/print.css`). No server-side PDF generator library is installed.
 
-### Codebase Maintainability & Security Hardening Notes
+### Codebase Maintainability Notes
 
-1. **Blood Pressure Metric Key Consistency (`app/clinical_flags.php`)**: `evaluate_visit_vitals()` sets `'metric_key' => 'blood pressure'` (with a space), whereas the Daily BP Round override logic in `employee_latest_findings()` and `find_traceable_finding()` checks `'blood_pressure'` (with an underscore). Future developers updating vital-finding superseding logic should align these keys carefully and add a dedicated regression test.
-2. **Hardcoded Initial Password Constant (`app/auth.php`, `docker/init-db.php`, `app/actions.php`)**: `DEFAULT_GENERAL_PASSWORD` is defined in tracked PHP source and echoed in an ICT flash message on password reset (`app/actions.php`). Before production deployment, move initial password generation to cryptographically random per-user temporary passwords or environment-only config, and avoid logging/persisting plaintext passwords.
-3. **Session-Scoped Password Lockout (`app/auth.php`)**: `password_login_cooldown()` tracks failed password attempts in `$_SESSION['pw_fail']`. Clearing cookies resets the cooldown counter. Moving failed-attempt tracking into MariaDB (similar to `login_codes.attempts`) will harden brute-force resistance across sessions.
-4. **Retained Legacy Self-Registration Functions (`app/auth.php`)**: `resolve_registration_office()`, `resolve_registration_account()`, `verify_registration_code()`, and `REGISTRATION_ROLES` remain in `app/auth.php` even though public self-registration is blocked in `app/signin.php`. Once confirmed no longer needed, they can be retired safely.
-5. **Large Monolithic Assets**: `public/assets/app.css` (~15,900 lines), `public/assets/app.js` (~5,100 lines), `ocr/server.py` (~2,680 lines), `app/consultations.php` (~1,860 lines), and `app/screens/home.php` (~1,850 lines) aggregate multiple features in single files. Section headers have been added for immediate navigation; splitting future features into dedicated screen/module files is recommended to keep maintenance overhead low.
-6. **OCR Service Network Isolation (`ocr/server.py`)**: `ocr/server.py` binds to `127.0.0.1` and has no built-in API token authentication. If ever moved off localhost onto a separate host, place it behind private network/TLS authentication before changing its bind address.
+1. **Demo Bootstrap Constant (`app/auth.php`, `docker/init-db.php`)**: Production ICT provisioning and resets now generate unique cryptographic per-user temporary passwords via `generate_temp_password()` (`Dep-XXXX-XXXX`). `DEFAULT_GENERAL_PASSWORD` remains only for local demo/container seed compatibility (`demo_mode = true`).
+2. **Retained Legacy Self-Registration Functions (`app/auth.php`)**: `resolve_registration_office()`, `resolve_registration_account()`, `verify_registration_code()`, and `REGISTRATION_ROLES` remain in `app/auth.php` even though public self-registration is blocked in `app/signin.php`. Once confirmed no longer needed, they can be retired safely.
+3. **Large Monolithic Assets**: `public/assets/app.css` (~18,700 lines), `public/assets/app.js` (~5,400 lines), `ocr/server.py` (~2,700 lines), `app/consultations.php` (~1,860 lines), and `app/screens/home.php` (~1,885 lines) aggregate multiple features in single files. Section headers have been added for immediate navigation; new subsystems (such as `app/audit.php`, `app/crypto.php`, `app/mailer.php`, and `app/screens/audit.php`) are split cleanly into dedicated modules.

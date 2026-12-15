@@ -115,14 +115,32 @@ function stage_scan(array $config, bool $sample, ?array $fileOverride = null): a
     }
     $key = bin2hex(random_bytes(18)) . '.' . SCAN_TYPES[$mime];
     $target = scan_path($config, $key);
-    $moved = $sample ? copy($original, $target) : move_uploaded_file($original, $target);
-    if (!$moved) {
-        throw new RuntimeException('The scan could not be copied to report storage.');
+    $plainHash = hash_file('sha256', $original);
+    $plainBytes = is_readable($original) ? file_get_contents($original) : false;
+    if (!is_string($plainHash) || !is_string($plainBytes)) {
+        throw new RuntimeException('The scan could not be read from upload storage.');
     }
-    if ($sample) {
-        copy(__DIR__ . '/../samples/northstar-report.png', $target . '.preview.png');
+    if (function_exists('storage_write_bytes')) {
+        storage_write_bytes($config, $target, $plainBytes);
+        if (!$sample && is_file($original)) {
+            @unlink($original);
+        }
+        if ($sample) {
+            $samplePreview = @file_get_contents(__DIR__ . '/../samples/northstar-report.png');
+            if (is_string($samplePreview)) {
+                storage_write_bytes($config, $target . '.preview.png', $samplePreview);
+            }
+        }
+    } else {
+        $moved = $sample ? copy($original, $target) : move_uploaded_file($original, $target);
+        if (!$moved) {
+            throw new RuntimeException('The scan could not be copied to report storage.');
+        }
+        if ($sample) {
+            copy(__DIR__ . '/../samples/northstar-report.png', $target . '.preview.png');
+        }
     }
-    return ['key' => $key, 'mime' => $mime, 'name' => $name, 'hash' => hash_file('sha256', $target)];
+    return ['key' => $key, 'mime' => $mime, 'name' => $name, 'hash' => $plainHash];
 }
 
 /**
@@ -167,10 +185,14 @@ function stage_scan_from_base64(array $config, string $encoded, string $rawName)
         $name = substr(preg_replace('/[^a-zA-Z0-9. _-]/', '_', $name) ?? '', 0, 140) ?: 'camera-scan.' . SCAN_TYPES[$mime];
         $key = bin2hex(random_bytes(18)) . '.' . SCAN_TYPES[$mime];
         $target = scan_path($config, $key);
-        if (!@rename($tmp, $target)) {
+        $plainHash = hash('sha256', $bytes);
+        if (function_exists('storage_write_bytes')) {
+            storage_write_bytes($config, $target, $bytes);
+            @unlink($tmp);
+        } elseif (!@rename($tmp, $target)) {
             throw new RuntimeException('The scan could not be copied to report storage.');
         }
-        return ['key' => $key, 'mime' => $mime, 'name' => $name, 'hash' => hash_file('sha256', $target)];
+        return ['key' => $key, 'mime' => $mime, 'name' => $name, 'hash' => $plainHash];
     } catch (Throwable $e) {
         @unlink($tmp);
         throw $e;
@@ -239,17 +261,28 @@ function read_scan(array $config, array $scan, string $type): array
         return $fallback;
     }
     $path = scan_path($config, $scan['key']);
-    $bytes = is_readable($path) ? file_get_contents($path) : false;
-    if ($bytes === false) {
+    try {
+        $bytes = function_exists('storage_read_bytes')
+            ? storage_read_bytes($config, $path)
+            : (is_readable($path) ? file_get_contents($path) : false);
+    } catch (Throwable) {
+        $bytes = false;
+    }
+    if (!is_string($bytes)) {
         throw new RuntimeException('The attached original could not be opened.');
     }
     $url = rtrim($config['ocr_url'], '/') . '/extract';
+    $headers = ['Content-Type: ' . $scan['mime'], 'X-Document-Type: ' . $type, 'Expect:'];
+    $ocrSecret = trim((string)($config['ocr_shared_secret'] ?? ''));
+    if ($ocrSecret !== '') {
+        $headers[] = 'X-OCR-Secret: ' . $ocrSecret;
+    }
     $handle = curl_init($url);
-// Bypass system HTTP proxies for local loopback requests so XAMPP/Windows proxies do not intercept 127.0.0.1:8765.
+    // Bypass system HTTP proxies for local loopback requests so XAMPP/Windows proxies do not intercept 127.0.0.1:8765.
     curl_setopt_array($handle, [
         CURLOPT_POST => true,
         CURLOPT_POSTFIELDS => $bytes,
-        CURLOPT_HTTPHEADER => ['Content-Type: ' . $scan['mime'], 'X-Document-Type: ' . $type, 'Expect:'],
+        CURLOPT_HTTPHEADER => $headers,
         CURLOPT_RETURNTRANSFER => true,
         CURLOPT_CONNECTTIMEOUT => 2,
         CURLOPT_TIMEOUT => 60,
@@ -284,7 +317,11 @@ function read_scan(array $config, array $scan, string $type): array
     if ($scan['mime'] === 'application/pdf' && is_string($decoded['preview_png'] ?? null)) {
         $preview = base64_decode($decoded['preview_png'], true);
         if (is_string($preview) && strlen($preview) <= 2 * 1024 * 1024 && str_starts_with($preview, "\x89PNG\r\n\x1a\n")) {
-            file_put_contents($path . '.preview.png', $preview, LOCK_EX);
+            if (function_exists('storage_write_bytes')) {
+                storage_write_bytes($config, $path . '.preview.png', $preview);
+            } else {
+                file_put_contents($path . '.preview.png', $preview, LOCK_EX);
+            }
         }
     }
     unset($decoded['preview_png']);
@@ -328,14 +365,21 @@ function deliver_scan(array $config, array $report, bool $preview, bool $inline 
     if (!is_file($path)) {
         problem(404, 'The original or preview could not be found.');
     }
+    try {
+        $payload = function_exists('storage_read_bytes')
+            ? storage_read_bytes($config, $path)
+            : (string)file_get_contents($path);
+    } catch (Throwable) {
+        problem(500, 'The stored clinical file could not be decrypted or verified.');
+    }
     if ($mime === 'application/pdf' && $inline && !$download) {
         header("Content-Security-Policy: default-src 'self'; frame-ancestors 'self'; base-uri 'none'");
     }
     header('Content-Type: ' . $mime);
     $disposition = ($download || ($mime === 'application/pdf' && !$inline)) ? 'attachment' : 'inline';
     header('Content-Disposition: ' . $disposition . '; filename="clinical-source.' . SCAN_TYPES[$mime] . '"');
-    header('Content-Length: ' . filesize($path));
-    readfile($path);
+    header('Content-Length: ' . strlen($payload));
+    echo $payload;
     exit;
 }
 

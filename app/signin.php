@@ -64,8 +64,8 @@ if ($action === 'signin') {
         redirect('login', ['panel' => 'signin']);
     }
 
-// Enforce temporary lockout cooldown after repeated failed password attempts.
-    $cooldown = password_login_cooldown($email);
+// Enforce persistent MariaDB + IP lockout cooldown after repeated failed password attempts.
+    $cooldown = password_login_cooldown($email, $db, $config);
     if ($cooldown > 0) {
         $mins = max(1, (int)ceil($cooldown / 60));
         flash("Too many failed password attempts. Wait about {$mins} minute(s) or use \"Sign in with 6-digit code\".", 'error');

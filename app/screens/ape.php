@@ -73,12 +73,15 @@
     ?>
     <div class="page-heading">
         <?php if (!$clinic): ?><div><h1>APE health profile</h1><p><?= h($employee['full_name']) ?> · <?= h($employee['employee_no']) ?> · <?= h($employee['office']) ?></p></div><?php endif; ?>
-        <nav class="ape-year-seg" aria-label="Switch APE year">
-            <?php foreach ($profYearTabs as $pYr): ?>
-                <a class="ape-year-pill<?= $pYr === $year ? ' is-active' : '' ?>"
-                   href="<?= h(url('profile', $clinic ? ['id' => $employee['id'], 'year' => $pYr] : ['year' => $pYr])) ?>"><?= $pYr ?></a>
-            <?php endforeach; ?>
-        </nav>
+        <div class="actions ape-profile-tools">
+            <nav class="ape-year-seg" aria-label="Switch APE year">
+                <?php foreach ($profYearTabs as $pYr): ?>
+                    <a class="ape-year-pill<?= $pYr === $year ? ' is-active' : '' ?>"
+                       href="<?= h(url('profile', $clinic ? ['id' => $employee['id'], 'year' => $pYr] : ['year' => $pYr])) ?>"><?= $pYr ?></a>
+                <?php endforeach; ?>
+            </nav>
+            <a class="button secondary" href="<?= h(url('print_ape', $clinic ? ['id' => $employee['id'], 'year' => $year] : ['year' => $year])) ?>"><?php ui_icon('print'); ?><span>Print / Save PDF</span></a>
+        </div>
     </div>
     <div class="intake-layout">
         <section class="card panel">

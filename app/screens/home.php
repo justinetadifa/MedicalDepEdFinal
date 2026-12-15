@@ -691,7 +691,7 @@ if (!function_exists('hrd_render_lollipop')) {
     <div class="page-heading">
         <div>
             <h1>ICT Employee Account Directory</h1>
-            <p>Provision official DepEd Regional Office I email accounts, categorize employees as <strong>Permanent</strong> or <strong>Non-Plantilla (COS / JO)</strong>, issue general initial passwords, and assign workspace roles. ICT has zero access to clinical records.</p>
+            <p>Provision official DepEd Regional Office I email accounts, categorize employees as <strong>Permanent</strong> or <strong>Non-Plantilla (COS / JO)</strong>, issue unique temporary passwords, and assign workspace roles. ICT has zero access to clinical records.</p>
         </div>
     </div>
 
@@ -725,7 +725,7 @@ if (!function_exists('hrd_render_lollipop')) {
             <div>
                 <span class="diag-kicker"><?php ui_icon('account', 'diag-kicker-icon'); ?><span>ICT Provisioning Console</span></span>
                 <h2>Add DepEd Employee Email</h2>
-                <p>Register an official <code>@<?= h($ictDomain) ?></code> email with a general initial password. The employee will be prompted to change it to a personal password immediately upon signing in.</p>
+                <p>Register an official <code>@<?= h($ictDomain) ?></code> email with a unique temporary password. The employee will be prompted to change it to a personal password immediately upon signing in.</p>
             </div>
         </div>
 
@@ -818,12 +818,13 @@ if (!function_exists('hrd_render_lollipop')) {
                     </select>
                 </label>
 
-                <label>General Initial Password
-                    <span class="sec-pw-wrap">
+                <label>Unique Temporary Password
+                    <span class="sec-pw-wrap ict-temp-pw-wrap">
                         <input id="ict-initial-pw" type="text" name="initial_password" maxlength="128"
-                               value="<?= h(DEFAULT_GENERAL_PASSWORD) ?>" required>
+                               value="<?= h(generate_temp_password()) ?>" required>
+                        <button type="button" class="ict-pw-regen-btn" data-gen-temp-pw="ict-initial-pw" title="Generate a fresh temporary password">New</button>
                     </span>
-                    <small class="ict-pw-hint">Employee will see a "Change Now / Change Later" disclaimer on sign-in.</small>
+                    <small class="ict-pw-hint">Unique per-employee password; they will be prompted to set a personal password on first sign-in.</small>
                 </label>
             </div>
 
@@ -873,7 +874,7 @@ if (!function_exists('hrd_render_lollipop')) {
                     <div class="ict-row-badges">
                         <?php checkpoint($isEnabled, 'Active', 'Disabled'); ?>
                         <?php if ($mustChg): ?>
-                            <span class="status needs_review">General password</span>
+                            <span class="status needs_review">Temporary password</span>
                         <?php elseif ($hasPw): ?>
                             <span class="status reviewed">Personal password</span>
                         <?php else: ?>
@@ -934,7 +935,7 @@ if (!function_exists('hrd_render_lollipop')) {
                             <?php if ($isEnabled): ?>
                                 <form method="post" data-once-form>
                                     <?= form_action('ict_reset_general_password', ['account_id' => $account['id']]) ?>
-                                    <button type="submit" class="button secondary" title="Set password to <?= h(DEFAULT_GENERAL_PASSWORD) ?> and prompt change on next sign-in">Issue General PW</button>
+                                    <button type="submit" class="button secondary" title="Generate a unique temporary password, revoke active sessions, and prompt change on next sign-in">Issue Temp PW</button>
                                 </form>
                             <?php endif; ?>
                             <form method="post" data-once-form>

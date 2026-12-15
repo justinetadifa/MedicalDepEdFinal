@@ -6,17 +6,20 @@ declare(strict_types=1);
  * - 'print_result':   Approved laboratory results summary (available only after clinic review).
  * - 'print_visit':    F023-style individual clinic examination record with signature/license lines.
  * - 'print_register': F010-style daily or monthly clinic treatment register.
+ * - 'print_ape':      Annual Physical Examination (APE) health profile & clinician assessment.
  */
 
 $isRegister = $page === 'print_register';
 $printTitle = match ($page) {
     'print_result' => 'Laboratory results',
     'print_visit' => 'Health examination record',
+    'print_ape' => 'Annual Physical Examination Profile (' . (int)$year . ')',
     default => 'Daily treatment register',
 };
 $back = match ($page) {
     'print_result' => url('report', ['id' => $report['id']]),
     'print_visit' => url('visit', ['id' => $visit['id']]),
+    'print_ape' => url('profile', $clinic ? ['id' => $employee['id'], 'year' => $year] : ['year' => $year]),
     default => url('visits', ['month' => substr($from, 0, 7)]),
 };
 ?>
@@ -78,6 +81,67 @@ $back = match ($page) {
                 <?php endforeach; ?>
             </dl>
             <div class="signatures"><div>Physician name and signature</div><div>License / PTR <?= h(trim($visit['license_no'] . ' ' . $visit['ptr_no'])) ?></div></div>
+        <?php elseif ($page === 'print_ape'):
+            $apeSys = $profile['systolic'] ?? null;
+            $apeDia = $profile['diastolic'] ?? null;
+            $apeBpTxt = ($apeSys !== null && $apeDia !== null && $apeSys !== '' && $apeDia !== '')
+                ? ((int)$apeSys . '/' . (int)$apeDia . ' mmHg') : '—';
+            $apePulseTxt = (!empty($profile['pulse'])) ? ((int)$profile['pulse'] . ' bpm') : '—';
+            $apeW = isset($profile['weight_kg']) && is_numeric($profile['weight_kg']) && (float)$profile['weight_kg'] > 0 ? (float)$profile['weight_kg'] : null;
+            $apeH = isset($profile['height_m']) && is_numeric($profile['height_m']) && (float)$profile['height_m'] > 0 ? (float)$profile['height_m'] : null;
+            $apeBmiTxt = ($apeW !== null && $apeH !== null) ? number_format($apeW / ($apeH * $apeH), 1) . ' kg/m²' : '—';
+            $labsRecv = (int)($labCounts['received'] ?? 0);
+            $labsAppr = (int)($labCounts['approved'] ?? 0);
+            $assessorName = !empty($apeAssessor['display_name']) ? (string)$apeAssessor['display_name'] : '—';
+        ?>
+            <p class="subtitle">Official DepEd Regional Office I Employee Health Record · APE Cycle <?= (int)$year ?></p>
+            <dl class="print-details">
+                <div><dt>Employee name</dt><dd><?= h($employee['full_name']) ?></dd></div>
+                <div><dt>Employee ID</dt><dd class="numeric"><?= h($employee['employee_no']) ?></dd></div>
+                <div><dt>Office / unit</dt><dd><?= h($employee['office']) ?></dd></div>
+                <div><dt>Position / status</dt><dd><?= h(trim(($employee['position_title'] ?: '') . ' · ' . ($employee['employment_status'] ?: ''), ' ·') ?: '—') ?></dd></div>
+                <div><dt>Date of birth / Sex</dt><dd><?= h(($employee['birth_date'] ? display_date($employee['birth_date']) : '—') . ' / ' . ($employee['sex'] ?: '—')) ?></dd></div>
+                <div><dt>Contact number</dt><dd class="numeric"><?= h($employee['contact_no'] ?: '—') ?></dd></div>
+                <div><dt>Profile submitted</dt><dd><?= h(!empty($profile['profile_received_at']) ? date_label((string)$profile['profile_received_at']) : 'Not yet submitted') ?></dd></div>
+                <div><dt>Cycle laboratory status</dt><dd class="numeric"><?= $labsRecv > 0 ? ($labsAppr . ' approved of ' . $labsRecv . ' received') : 'No laboratory reports for ' . (int)$year ?></dd></div>
+            </dl>
+            <h2 class="print-section-title">Baseline measurements</h2>
+            <table class="print-vitals-table">
+                <thead>
+                    <tr><th>Blood pressure</th><th>Pulse</th><th>Weight</th><th>Height</th><th>Computed BMI</th><th>Blood type</th></tr>
+                </thead>
+                <tbody>
+                    <tr class="numeric">
+                        <td><?= h($apeBpTxt) ?></td>
+                        <td><?= h($apePulseTxt) ?></td>
+                        <td><?= h($apeW !== null ? number_format($apeW, 1) . ' kg' : '—') ?></td>
+                        <td><?= h($apeH !== null ? number_format($apeH, 2) . ' m' : '—') ?></td>
+                        <td><?= h($apeBmiTxt) ?></td>
+                        <td><?= h($profile['blood_type'] ?: '—') ?></td>
+                    </tr>
+                </tbody>
+            </table>
+            <h2 class="print-section-title">Medical &amp; health history</h2>
+            <dl class="print-notes">
+                <?php foreach (APE_FIELDS as $fieldKey => $fieldLabel): ?>
+                    <div><dt><?= h($fieldLabel) ?></dt><dd><?= nl2br(h(trim((string)($profile[$fieldKey] ?? '')) !== '' ? (string)$profile[$fieldKey] : 'None reported')) ?></dd></div>
+                <?php endforeach; ?>
+            </dl>
+            <h2 class="print-section-title">Clinic assessment</h2>
+            <dl class="print-details">
+                <div><dt>Assessment status</dt><dd><?= !empty($profile['assessed_at']) ? 'Assessed' : 'Awaiting clinician assessment' ?></dd></div>
+                <div><dt>Assessment date</dt><dd><?= h(!empty($profile['assessment_date']) ? display_date((string)$profile['assessment_date']) : (!empty($profile['assessed_at']) ? date_label((string)$profile['assessed_at']) : '—')) ?></dd></div>
+                <div><dt>Assessing clinician</dt><dd><?= h($assessorName) ?></dd></div>
+                <div><dt>Printed on</dt><dd class="numeric"><?= h(date('M j, Y g:i A')) ?></dd></div>
+            </dl>
+            <dl class="print-notes">
+                <div><dt>Clinician assessment notes</dt><dd><?= nl2br(h(trim((string)($profile['clinical_assessment'] ?? '')) !== '' ? (string)$profile['clinical_assessment'] : 'Pending clinic physician / nurse review.')) ?></dd></div>
+            </dl>
+            <div class="signatures">
+                <div>Employee signature over printed name</div>
+                <div>Attending clinic physician / nurse signature</div>
+            </div>
+            <p class="print-note">Confidential medical record protected under the Data Privacy Act of 2012 (RA 10173). Verify original signed documents with the DepEd Regional Office I Medical &amp; Dental Unit.</p>
         <?php else: ?>
             <p class="subtitle">F010-style clinic treatment printout · <?= h(date_label($from)) ?>
                 <?= $registerDay && valid_date($registerDay) ? '' : ' to ' . h(date_label((new DateTimeImmutable($before))->modify('-1 day')->format('Y-m-d'))) ?></p>

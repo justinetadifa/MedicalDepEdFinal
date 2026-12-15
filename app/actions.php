@@ -32,12 +32,12 @@ if ($action === 'switch_workspace') {
 
 // Server-side action allowlist per active workspace: ICT staff view has zero clinical actions.
 if ($workspaceMode === 'employee') {
-    $permitted = ['upload', 'upload_batch_item', 'sample', 'save_profile', 'submit_checkin', 'create_consultation', 'consult_action', 'change_password', 'upload_avatar', 'remove_avatar'];
+    $permitted = ['upload', 'upload_batch_item', 'sample', 'save_profile', 'submit_checkin', 'create_consultation', 'consult_action', 'change_password', 'revoke_other_sessions', 'upload_avatar', 'remove_avatar'];
 } elseif ($user['role'] === 'ict') {
-    $permitted = ['ict_provision_account', 'ict_update_employment', 'ict_reset_general_password', 'assign_access', 'toggle_account_status', 'link_account_employee', 'change_password', 'upload_avatar', 'remove_avatar'];
+    $permitted = ['ict_provision_account', 'ict_update_employment', 'ict_reset_general_password', 'ict_unlock_login', 'assign_access', 'toggle_account_status', 'link_account_employee', 'change_password', 'revoke_other_sessions', 'upload_avatar', 'remove_avatar'];
 } else {
     $permitted = ['upload', 'upload_batch_item', 'sample', 'new_manual', 'save_report', 'save_interpretation', 'retry_ocr', 'receive_paper', 'save_profile',
-        'assess_ape', 'save_visit', 'add_employee', 'consult_action', 'change_password', 'upload_avatar', 'remove_avatar',
+        'assess_ape', 'save_visit', 'add_employee', 'consult_action', 'change_password', 'revoke_other_sessions', 'upload_avatar', 'remove_avatar',
         'bp_scan_upload', 'bp_manual_create', 'bp_save_draft', 'bp_toggle_review', 'bp_add_division', 'bp_save_reviewed'];
 }
 if (!in_array($action, $permitted, true)) {
@@ -492,6 +492,12 @@ if ($action === 'save_report') {
             }
         }
         save_report($db, $id, $revision, $details, $tests, $actor, $approve);
+        if ($approve && function_exists('notify_employee_report_approved')) {
+            try {
+                notify_employee_report_approved($db, $config, (int)$details['employee_id'], (string)$details['document_type']);
+            } catch (Throwable) {
+            }
+        }
         flash($approve ? 'Report approved. The employee can now view it as Submitted.' : 'Draft saved.');
         redirect($approve ? 'report' : 'review', ['id' => $id]);
     } catch (DomainException $error) {
@@ -689,6 +695,12 @@ if ($action === 'consult_action') {
     $op = post('consult_op');
     try {
         perform_consultation_action($db, $consultId, $user, $op, $_POST, $clinic);
+        if ($clinic && $op === 'clinic_reply' && function_exists('notify_employee_clinic_reply')) {
+            try {
+                notify_employee_clinic_reply($db, $config, $consultId);
+            } catch (Throwable) {
+            }
+        }
         $flashMsg = match ($op) {
             'employee_reply' => 'Reply sent to the clinic.',
             'clinic_reply' => post('next_status') === 'waiting_employee' ? 'Guidance sent to the employee. Status set to Clinic replied.' : 'Guidance sent to the employee.',
@@ -741,12 +753,27 @@ if ($action === 'change_password') {
         redirect('security');
     }
     try {
-        save_account_password($db, $actor, $newPw, false);
+        $newSessVer = save_account_password($db, $actor, $newPw, false);
+        $_SESSION['session_version'] = $newSessVer;
         record_event($db, $actor, 'account', $actor, 'password_updated');
         session_regenerate_id(true);
-        flash($existingHash !== '' ? 'Your personal password has been updated. Your account is now secured.' : 'Your sign-in password has been saved.');
+        flash($existingHash !== '' ? 'Your personal password has been updated and all other active sessions were signed out.' : 'Your sign-in password has been saved.');
     } catch (Throwable) {
         flash('Could not save your password right now. Please try again.', 'error');
+    }
+    redirect('security');
+}
+
+// Self-Service Sign Out All Other Browsers/Devices (increments accounts.session_version)
+if ($action === 'revoke_other_sessions') {
+    try {
+        $newSessVer = bump_account_session_version($db, $actor);
+        $_SESSION['session_version'] = $newSessVer;
+        session_regenerate_id(true);
+        record_event($db, $actor, 'account', $actor, 'sessions_revoked');
+        flash('All other browsers and devices signed into your account have been signed out.');
+    } catch (Throwable) {
+        flash('Could not sign out other sessions right now. Please try again.', 'error');
     }
     redirect('security');
 }
@@ -956,15 +983,15 @@ if ($action === 'ict_reset_general_password') {
     }
     $genPw = is_string($_POST['general_password'] ?? null) && $_POST['general_password'] !== ''
         ? $_POST['general_password']
-        : DEFAULT_GENERAL_PASSWORD;
+        : generate_temp_password();
     $pwErr = validate_new_password($genPw, $genPw);
     if ($pwErr !== null) {
-        flash('General password must be at least 8 characters with 1 uppercase letter and 1 number.', 'error');
+        flash('Temporary password must be at least 8 characters with 1 uppercase letter and 1 number.', 'error');
         redirect('accounts');
     }
     save_account_password($db, $targetAccId, $genPw, true);
-    record_event($db, $actor, 'account', $targetAccId, 'general_password_issued');
-    flash("Issued general password (" . $genPw . ") for {$target['display_name']} ({$target['email']}). They will be prompted to change it on next sign-in.");
+    record_event($db, $actor, 'account', $targetAccId, 'temp_password_issued');
+    flash("Issued one-time temporary password ({$genPw}) for {$target['display_name']} ({$target['email']}). Active sessions were signed out and they will be prompted to change it on next sign-in.");
     redirect('accounts');
 }
 
@@ -993,6 +1020,7 @@ if ($action === 'toggle_account_status') {
         execute($db, 'UPDATE accounts SET enabled = ? WHERE id = ?', [$wantEnabled, $targetAccId]);
         if ($wantEnabled === 0) {
             execute($db, 'DELETE FROM login_codes WHERE account_id = ?', [$targetAccId]);
+            bump_account_session_version($db, $targetAccId);
         }
         record_event($db, $actor, 'account', $targetAccId, $wantEnabled ? 'account_enabled' : 'account_disabled');
         $db->commit();
@@ -1075,7 +1103,7 @@ if ($action === 'assign_access') {
                 throw new DomainException('Cannot remove ICT access from the last active ICT administrator.');
             }
         }
-        execute($db, 'UPDATE accounts SET role = ? WHERE id = ?', [$newRole, $targetAccId]);
+        execute($db, 'UPDATE accounts SET role = ?, session_version = session_version + 1 WHERE id = ?', [$newRole, $targetAccId]);
         record_event($db, $actor, 'account', $targetAccId, 'access_updated');
         $db->commit();
         flash('Updated assigned workspace access for ' . $target['display_name'] . ' to ' . ROLE_LABELS[$newRole] . '.');
@@ -1087,6 +1115,26 @@ if ($action === 'assign_access') {
         flash('Could not update workspace access right now.', 'error');
     }
     redirect('accounts');
+}
+
+if ($action === 'ict_unlock_login') {
+    if ($user['role'] !== 'ict' || $workspaceMode !== 'staff') {
+        problem(403, 'Only ICT staff can clear password login lockouts.');
+    }
+    $unlockEmail = strtolower(trim(post('unlock_email')));
+    if ($unlockEmail === '' || !filter_var($unlockEmail, FILTER_VALIDATE_EMAIL)) {
+        flash('Provide a valid account email address to unlock.', 'error');
+        redirect('audit');
+    }
+    try {
+        $cleared = ict_unlock_login_attempts($db, $unlockEmail, $actor);
+        flash($cleared > 0
+            ? 'Cleared active login lockout for ' . $unlockEmail . '. The employee can sign in again immediately.'
+            : 'No active login lockout was found for ' . $unlockEmail . '.');
+    } catch (Throwable) {
+        flash('Could not clear that login lockout right now.', 'error');
+    }
+    redirect('audit');
 }
 
 if ($action === 'add_employee') {

@@ -18,7 +18,8 @@ const PAGE_TITLES = [
     'visits' => 'Clinic visits', 'visit_new' => 'Record clinic visit', 'visit' => 'Clinic visit', 'summary' => 'Clinic reports',
     'bp_rounds' => 'Daily BP Rounds', 'bp_round' => 'Review BP Round',
     'consults' => 'Consultations', 'consult' => 'Consultation details', 'consult_new' => 'Request consultation', 'checkin' => 'Request consultation',
-    'accounts' => 'User directory', 'security' => 'Account & security', 'avatar' => 'Profile photo',
+    'accounts' => 'User directory', 'audit' => 'Security & audit', 'security' => 'Account & security', 'avatar' => 'Profile photo',
+    'print_ape' => 'APE health profile',
 ];
 
 function url(string $page, array $params = []): string
@@ -73,6 +74,7 @@ function ui_icon(string $name, string $class = 'icon'): void
         'notes' => '<path d="M6 4h12a1 1 0 0 1 1 1v14l-4-2.5L11 19l-5-2.5V5a1 1 0 0 1 1-1Z"/><path d="M9 9h6m-6 3.5h4.5"/>',
         'chevron-down' => '<path d="m6 9 6 6 6-6"/>',
         'mail' => '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',
+        'shield' => '<path d="M12 3 4.5 6.2v5.4c0 4.6 3.2 8.7 7.5 9.9 4.3-1.2 7.5-5.3 7.5-9.9V6.2L12 3Z"/><path d="m9 12 2 2 4-4"/>',
     };
     ?><svg class="<?= h($class) ?>" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor"
         stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><?= $shape ?></svg><?php

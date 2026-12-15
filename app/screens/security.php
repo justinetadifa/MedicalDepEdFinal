@@ -130,6 +130,19 @@ $workspaceAccessLabel = can_switch_workspace($user)
                     <small>DepEd Regional Office I Portal</small>
                 </div>
             </div>
+
+            <div class="sec-info-row sec-session-row" role="listitem">
+                <span class="sec-row-ic is-slate" aria-hidden="true"><?php ui_icon('refresh'); ?></span>
+                <div class="sec-row-body">
+                    <span class="sec-row-kicker">Device sessions</span>
+                    <strong>Auto-lock after <?= (int)($config['session_idle_minutes'] ?? 30) ?> min idle</strong>
+                    <small>Sign out other browsers or shared clinic PCs</small>
+                </div>
+                <form method="post" class="sec-revoke-form" data-once-form>
+                    <?= form_action('revoke_other_sessions') ?>
+                    <button type="submit" class="sec-revoke-btn">Sign out others</button>
+                </form>
+            </div>
         </div>
     </aside>
 
@@ -238,3 +251,46 @@ $workspaceAccessLabel = can_switch_workspace($user)
         </form>
     </section>
 </div>
+
+<?php if ($workspaceMode === 'employee' && $linkedEmp):
+    $myAccessLog = $myAccessLog ?? [];
+?>
+<section class="card panel sec-access-card" aria-label="Record access log">
+    <div class="sec-access-head">
+        <div class="sec-access-title">
+            <span class="sec-access-ic" aria-hidden="true"><?php ui_icon('shield'); ?></span>
+            <div>
+                <div class="sec-access-kicker-row">
+                    <h2>Record access log</h2>
+                    <span class="sec-privacy-badge">RA 10173</span>
+                </div>
+                <p>Recent views, reviews, and downloads of your health records by DepEd RO I clinic personnel.</p>
+            </div>
+        </div>
+        <span class="sec-access-count numeric"><?= count($myAccessLog) ?> recent</span>
+    </div>
+
+    <?php if (!$myAccessLog): ?>
+        <div class="sec-access-empty">
+            <?php ui_icon('check', 'sec-access-empty-ic'); ?>
+            <div>
+                <strong>No clinic staff accesses logged yet</strong>
+                <small>Whenever a DepEd RO I clinic nurse or physician opens your chart, reviews a report, or views a scan, it will appear here automatically.</small>
+            </div>
+        </div>
+    <?php else: ?>
+        <ul class="sec-access-list">
+            <?php foreach ($myAccessLog as $aRow): ?>
+                <li class="sec-access-item">
+                    <div class="sec-access-main">
+                        <strong><?= h($aRow['actor_name']) ?></strong>
+                        <span class="sec-access-role"><?= h($aRow['actor_role_label']) ?></span>
+                        <span class="sec-access-act"><?= h($aRow['action_label']) ?></span>
+                    </div>
+                    <time class="sec-access-time numeric" datetime="<?= h($aRow['created_at']) ?>"><?= h($aRow['created_at']) ?></time>
+                </li>
+            <?php endforeach; ?>
+        </ul>
+    <?php endif; ?>
+</section>
+<?php endif; ?>

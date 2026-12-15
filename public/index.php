@@ -38,7 +38,7 @@ session_start([
 // --- 2. Module Loading, Configuration Overlay & Database Health Check ---
 
 $app = dirname(__DIR__) . '/app';
-foreach (['Database', 'security', 'records', 'clinical', 'clinical_policy', 'clinical_flags', 'consultations', 'auth', 'scans', 'bp_rounds', 'ecg_view', 'xray_view', 'swiss_widgets', 'ui'] as $module) {
+foreach (['Database', 'security', 'crypto', 'mailer', 'records', 'audit', 'clinical', 'clinical_policy', 'clinical_flags', 'consultations', 'auth', 'scans', 'bp_rounds', 'ecg_view', 'xray_view', 'swiss_widgets', 'ui'] as $module) {
     require $app . '/' . $module . '.php';
 }
 $config = require $app . '/config.php';
@@ -64,13 +64,44 @@ try {
 // --- 3. Session Account Resolution, CSRF Verification & POST Dispatch ---
 
 if (isset($_SESSION['account_id'])) {
-    // Re-check enabled status and allowed email domain on every request so disabled accounts lose access immediately.
-    $user = row($db, 'SELECT * FROM accounts WHERE id = ? AND enabled = 1', [$_SESSION['account_id']]);
-    if ($user && !allowed_email($config, $user['email'])) {
-        $user = null;
-    }
-    if (!$user) {
-        unset($_SESSION['account_id']);
+    // Enforce server-side idle and absolute session expiration (protects shared clinic workstations).
+    $expiredReason = session_expiry_reason($config);
+    if ($expiredReason !== null) {
+        reset_unauthenticated_session();
+        $expMsg = $expiredReason === 'idle'
+            ? 'Your session timed out after inactivity. Sign in again to protect your health records.'
+            : 'Your sign-in session expired. Please sign in again.';
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST'
+            && in_array(post('action'), ['upload_batch_item', 'bp_scan_upload'], true)) {
+            http_response_code(401);
+            header('Content-Type: application/json; charset=utf-8');
+            echo json_encode(['ok' => false, 'status' => 'error', 'message' => $expMsg]);
+            exit;
+        }
+        flash($expMsg, 'error');
+    } else {
+        // Re-check enabled status, allowed email domain, and session_version on every request
+        // so disabled accounts, password changes, and remote device revocations take effect immediately.
+        $user = row($db, 'SELECT * FROM accounts WHERE id = ? AND enabled = 1', [$_SESSION['account_id']]);
+        if ($user && !allowed_email($config, $user['email'])) {
+            $user = null;
+        }
+        if ($user && isset($_SESSION['session_version'])
+            && (int)$_SESSION['session_version'] !== max(1, (int)($user['session_version'] ?? 1))) {
+            $user = null;
+            reset_unauthenticated_session();
+            flash('Your session was signed out because your password or account access was updated.', 'error');
+        } elseif (!$user) {
+            unset($_SESSION['account_id']);
+        } else {
+            if (!isset($_SESSION['session_version'])) {
+                $_SESSION['session_version'] = max(1, (int)($user['session_version'] ?? 1));
+            }
+            if (!isset($_SESSION['signed_in_at'])) {
+                $_SESSION['signed_in_at'] = time();
+            }
+            $_SESSION['last_activity'] = time();
+        }
     }
 }
 
@@ -106,12 +137,12 @@ if ($action !== '') {
 
 // Restrict available pages per active workspace so ICT staff have zero access to clinical screens or exports.
 if ($workspaceMode === 'employee') {
-    $available = ['welcome', 'health', 'history', 'diagnostics', 'profile', 'reports', 'report', 'intake', 'source', 'avatar', 'print_result', 'consults', 'consult', 'consult_new', 'checkin', 'security'];
+    $available = ['welcome', 'health', 'history', 'diagnostics', 'profile', 'reports', 'report', 'intake', 'source', 'avatar', 'print_result', 'print_ape', 'consults', 'consult', 'consult_new', 'checkin', 'security'];
 } elseif ($user['role'] === 'ict') {
-    $available = ['welcome', 'accounts', 'security', 'avatar'];
+    $available = ['welcome', 'accounts', 'audit', 'export_audit', 'security', 'avatar'];
 } else {
     $available = ['welcome', 'clinic', 'ape', 'history', 'diagnostics', 'profile', 'chart', 'reports', 'report', 'review', 'intake', 'source', 'avatar', 'employees',
-        'visits', 'visit', 'visit_new', 'summary', 'print_result', 'print_visit', 'print_register', 'consults', 'consult', 'security',
+        'visits', 'visit', 'visit_new', 'summary', 'print_result', 'print_visit', 'print_register', 'print_ape', 'consults', 'consult', 'security',
         'bp_rounds', 'bp_round', 'bp_round_source', 'employee_quick_search',
         'export_ape', 'export_summary', 'export_consults'];
 }
@@ -152,8 +183,10 @@ if (in_array($page, ['report', 'review', 'source', 'print_result'], true)) {
         $report['storage_key'] = null;
     }
     if ($page === 'source') {
+        record_access_audit($db, $user, $config, query('download') === '1' ? 'download_scan' : 'view_scan', 'report', (int)$report['id'], (int)$report['employee_id']);
         deliver_scan($config, $report, query('preview') === '1', query('inline') === '1', query('download') === '1');
     }
+    record_access_audit($db, $user, $config, 'view_' . $page, 'report', (int)$report['id'], (int)$report['employee_id']);
     if ($page === 'review' && $report['review_status'] !== 'needs_review') {
         redirect('report', ['id' => $id]);
     }
@@ -173,6 +206,7 @@ if ($page === 'chart') {
     if (!$employee) {
         problem(404, 'That employee could not be found.');
     }
+    record_access_audit($db, $user, $config, 'view_chart', 'employee', (int)$employee['id'], (int)$employee['id']);
     $employeeAvatarUrl = employee_avatar_url($db, (int)$employee['id']);
     $section = query('section') === 'treatment' ? 'treatment' : 'laboratory';
     if ($section === 'laboratory') {
@@ -195,6 +229,7 @@ if ($page === 'history') {
     if (!$employee) {
         problem(404, 'The account needs to be linked to an employee record.');
     }
+    record_access_audit($db, $user, $config, 'view_history', 'employee', (int)$employee['id'], (int)$employee['id']);
     $employeeAvatarUrl = employee_avatar_url($db, (int)$employee['id']);
     $historyData = employee_medical_history($db, $employee, $clinic, $year);
     $section = 'pmh';
@@ -286,7 +321,10 @@ if ($page === 'diagnostics') {
         $section = $diagCat;
     }
 }
-if (in_array($page, ['health', 'profile'], true)) {
+if (in_array($page, ['health', 'profile', 'print_ape'], true)) {
+    if ($page === 'print_ape' && $ownId !== null && $id > 0 && $id !== $ownId) {
+        problem(403, 'You can only print your own Annual Physical Examination profile.');
+    }
     $employee = employee_by_id($db, $ownId ?? $id);
     if (!$employee) {
         problem(404, 'The account needs to be linked to an employee record.');
@@ -296,6 +334,12 @@ if (in_array($page, ['health', 'profile'], true)) {
     $labCounts = row($db, "SELECT COUNT(*) AS received,
         SUM(CASE WHEN review_status = 'reviewed' THEN 1 ELSE 0 END) AS approved
         FROM reports WHERE employee_id = ? AND ape_year = ? AND document_type = 'laboratory'", [$employee['id'], $year]);
+    if ($page === 'print_ape') {
+        $apeAssessor = !empty($profile['assessed_by'])
+            ? row($db, 'SELECT display_name, role FROM accounts WHERE id = ?', [(int)$profile['assessed_by']])
+            : null;
+        record_access_audit($db, $user, $config, 'view_print_ape', 'ape_profile', $year, (int)$employee['id']);
+    }
     if ($page === 'profile' && $clinic) {
         $recentReports = array_slice(report_list($db, '', 'all', (int)$employee['id']), 0, 4);
         $recentVisits = rows($db, 'SELECT id, visit_date, reason FROM visits WHERE employee_id = ?
@@ -414,6 +458,7 @@ if ($page === 'consult') {
     if (!$clinic && (int)$consult['employee_id'] !== (int)$ownId) {
         problem(404, 'That consultation could not be found.');
     }
+    record_access_audit($db, $user, $config, 'view_consult', 'consultation', (int)$consult['id'], (int)$consult['employee_id']);
     $consultEmployee = employee_by_id($db, (int)$consult['employee_id']) ?: [];
     $consultContext = consultation_context_readings($db, $consult, $consultEmployee);
     $consultApe = $clinic ? (row($db, 'SELECT * FROM ape_profiles WHERE employee_id = ? ORDER BY ape_year DESC LIMIT 1', [(int)$consult['employee_id']]) ?? []) : [];
@@ -564,6 +609,7 @@ if ($page === 'visit' || $page === 'print_visit') {
     if (!$visit) {
         problem(404, 'That clinic visit could not be found.');
     }
+    record_access_audit($db, $user, $config, 'view_' . $page, 'visit', (int)$visit['id'], (int)$visit['employee_id']);
 }
 if ($page === 'employees') {
     $term = '%' . $search . '%';
@@ -649,6 +695,7 @@ if ($page === 'bp_round_source' && $clinic) {
     if (!$bpSrc || empty($bpSrc['storage_key'])) {
         problem(404, 'No source scan is attached to this BP round.');
     }
+    record_access_audit($db, $user, $config, query('download') === '1' ? 'download_bp_sheet' : 'view_bp_sheet', 'bp_round', (int)$bpSrc['id'], null);
     deliver_scan($config, $bpSrc, query('preview') === '1', query('inline') === '1', query('download') === '1');
 }
 if ($page === 'bp_rounds' && $clinic) {
@@ -661,6 +708,7 @@ if ($page === 'bp_round' && $clinic) {
     if (!$bpRound) {
         problem(404, 'That Daily BP Round could not be found.');
     }
+    record_access_audit($db, $user, $config, 'view_bp_round', 'bp_round', (int)$bpRound['id'], null);
     $bpOffices = bp_office_catalog($db);
     $bpEmployees = employee_choices($db);
 }
@@ -673,6 +721,7 @@ if (($page === 'intake' && $clinic) || $page === 'visit_new') {
 if ($page === 'export_ape' && $clinic) {
     $roster = ape_list($db, $year, $search);
     record_event($db, (int)$user['id'], 'export', $year, 'csv_ape_roster');
+    record_access_audit($db, $user, $config, 'export_csv', 'export_ape', $year, null);
     $csvRows = [];
     foreach ($roster as $item) {
         $csvRows[] = [
@@ -695,6 +744,7 @@ if ($page === 'export_summary' && $clinic) {
     [$month, $from, $before] = month_bounds();
     $monthVisitsList = visit_list($db, $from, $before, '');
     record_event($db, (int)$user['id'], 'export', $year, 'csv_clinic_summary');
+    record_access_audit($db, $user, $config, 'export_csv', 'export_summary', $year, null);
     $officeTotals = [];
     foreach ($roster as $item) {
         $office = $item['office'];
@@ -739,6 +789,7 @@ if ($page === 'export_consults' && $clinic) {
         ? query('status', 'active') : 'active';
     $queue = clinic_consultation_queue($db, $user, $cFilter);
     record_event($db, (int)$user['id'], 'export', 0, 'csv_consultations');
+    record_access_audit($db, $user, $config, 'export_csv', 'export_consults', 0, null);
     $csvRows = [];
     foreach ($queue as $item) {
         $csvRows[] = [
@@ -763,7 +814,51 @@ if ($page === 'export_consults' && $clinic) {
         'Measured Date', 'Priority', 'Red-Flag', 'Status', 'Assigned', 'Last Activity',
     ], $csvRows);
 }
-// Printable F010/F023/Lab Result views render standalone HTML formatted for browser Print / Save as PDF.
+if ($page === 'security' && $workspaceMode === 'employee' && $ownId !== null) {
+    $myAccessLog = employee_record_access_log($db, $ownId, (int)$user['id'], 12);
+}
+if (($page === 'audit' || $page === 'export_audit') && $user['role'] === 'ict' && $workspaceMode === 'staff') {
+    $rawRoleFilter = query('role');
+    $rawCatFilter = query('category');
+    $rawMailFilter = query('mail', 'all');
+    $auditFilters = [
+        'role' => in_array($rawRoleFilter, ['personnel', 'nurse', 'doctor', 'ict'], true) ? $rawRoleFilter : '',
+        'category' => in_array($rawCatFilter, ['view', 'file', 'print', 'export'], true) ? $rawCatFilter : '',
+        'from' => valid_date(query('from')) ? query('from') : '',
+        'to' => valid_date(query('to')) ? query('to') : '',
+        'q' => $search,
+        'mail' => in_array($rawMailFilter, ['all', 'sent', 'failed', 'skipped_demo'], true) ? $rawMailFilter : 'all',
+    ];
+    if ($page === 'export_audit') {
+        $auditExportRows = ict_audit_log_entries($db, $auditFilters, 1000);
+        record_event($db, (int)$user['id'], 'export', 0, 'csv_audit_log');
+        record_access_audit($db, $user, $config, 'export_csv', 'export_audit', 0, null);
+        $csvRows = [];
+        foreach ($auditExportRows as $ev) {
+            $csvRows[] = [
+                (string)$ev['id'],
+                $ev['created_at'],
+                $ev['actor_name'],
+                $ev['actor_email'],
+                ROLE_LABELS[$ev['actor_role']] ?? $ev['actor_role'],
+                $ev['action_label'],
+                $ev['resource_kind'],
+                (int)$ev['resource_id'] > 0 ? (string)(int)$ev['resource_id'] : '',
+                (string)($ev['subject_employee_no'] ?? ''),
+                (string)($ev['subject_office'] ?? ''),
+                $ev['ip_fingerprint'],
+            ];
+        }
+        deliver_csv('deped_ro1_ra10173_audit_' . date('Ymd') . '.csv', [
+            'Log ID', 'Timestamp', 'Actor', 'Actor Email', 'Role', 'Activity', 'Resource Type', 'Resource ID', 'Subject Employee ID', 'Subject Office', 'IP Fingerprint',
+        ], $csvRows);
+    }
+    $auditKpis = ict_audit_summary_kpis($db);
+    $activeLockouts = ict_active_lockouts($db);
+    $auditEntries = ict_audit_log_entries($db, $auditFilters, 150);
+    $mailEntries = ict_mail_outbox_entries($db, $auditFilters['mail'], 50);
+}
+// Printable F010/F023/APE/Lab Result views render standalone HTML formatted for browser Print / Save as PDF.
 if (str_starts_with($page, 'print_')) {
     require $app . '/screens/print.php';
     exit;

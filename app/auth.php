@@ -47,8 +47,55 @@ const NON_PLANTILLA_SUBTYPES = [
     'jo' => 'Job Order (JO)',
 ];
 
-// Default general initial password pre-filled for ICT account provisioning (employees are prompted to change on sign-in).
+// Legacy fallback constant retained only for backward compatibility with older scripts.
+// ICT provisioning and resets now generate unique cryptographic temporary passwords via generate_temp_password().
 const DEFAULT_GENERAL_PASSWORD = 'DepEdRO1@2026';
+
+/**
+ * Generate a unique, cryptographically secure, human-readable temporary password
+ * (e.g., "Dep-7K4m-9R2x") that avoids ambiguous characters (0/O, 1/l/I) and always
+ * satisfies validate_new_password() (>= 8 chars, uppercase, lowercase, digit).
+ */
+function generate_temp_password(): string
+{
+    $upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+    $lower = 'abcdefghijkmnopqrstuvwxyz';
+    $digits = '23456789';
+    $pool = $upper . $lower . $digits;
+
+    $pick = static fn(string $chars): string => $chars[random_int(0, strlen($chars) - 1)];
+    $chars = [
+        $pick($upper),
+        $pick($upper),
+        $pick($lower),
+        $pick($lower),
+        $pick($digits),
+        $pick($digits),
+        $pick($pool),
+        $pick($pool),
+    ];
+    for ($i = count($chars) - 1; $i > 0; $i--) {
+        $j = random_int(0, $i);
+        [$chars[$i], $chars[$j]] = [$chars[$j], $chars[$i]];
+    }
+    return 'Dep-' . implode('', array_slice($chars, 0, 4)) . '-' . implode('', array_slice($chars, 4, 4));
+}
+
+/**
+ * Atomically increment accounts.session_version so all other active browser/device sessions
+ * for this account are immediately invalidated on their next request.
+ */
+function bump_account_session_version(PDO $db, int $accountId): int
+{
+    try {
+        execute($db, 'UPDATE accounts SET session_version = session_version + 1 WHERE id = ?', [$accountId]);
+        $r = row($db, 'SELECT session_version FROM accounts WHERE id = ?', [$accountId]);
+        return max(1, (int)($r['session_version'] ?? 1));
+    } catch (PDOException) {
+        // Graceful fallback if running against a pre-migration legacy database.
+        return 1;
+    }
+}
 
 /**
  * Resolve a canonical employment status label from ICT category + optional Non-Plantilla subtype.
@@ -373,17 +420,25 @@ function request_code(PDO $db, array $config, string $email): void
         $_SESSION['demo_code'] = $code;
         return;
     }
-    $sender = $config['mail_from'];
-    $accepted = filter_var($sender, FILTER_VALIDATE_EMAIL) && @mail(
-        $email,
-        'DepEd Employee Health sign-in code',
-        "Your sign-in code is {$code}.\r\nThis code expires in 5 minutes.\r\n",
-        ['From' => $sender, 'Content-Type' => 'text/plain; charset=UTF-8']
-    );
+    $otpBody = "Your DepEd Employee Health Portal sign-in code is {$code}.\r\n"
+        . "This single-use code expires in 5 minutes.\r\n\r\n"
+        . "If you did not request this code, you can ignore this email.\r\n";
+    if (function_exists('portal_send_mail')) {
+        $mailResult = portal_send_mail($db, $config, $email, 'DepEd Employee Health sign-in code', $otpBody, 'login_otp');
+        $accepted = !empty($mailResult['ok']);
+    } else {
+        $sender = (string)($config['mail_from'] ?? '');
+        $accepted = filter_var($sender, FILTER_VALIDATE_EMAIL) && @mail(
+            $email,
+            'DepEd Employee Health sign-in code',
+            $otpBody,
+            ['From' => $sender, 'Content-Type' => 'text/plain; charset=UTF-8']
+        );
+    }
     if (!$accepted) {
         // Invalidate the stored code immediately if the mail relay rejects delivery.
         execute($db, 'UPDATE login_codes SET expires_at = 0 WHERE account_id = ? AND code_hash = ?', [$account['id'], $hash]);
-        error_log('DepEd sign-in mail was not accepted. Check the local mail transport configuration.');
+        error_log('DepEd sign-in mail was not accepted. Check SMTP/mail configuration in app/config.local.php.');
     }
 }
 
@@ -546,36 +601,78 @@ function prepare_welcome_session(PDO $db, array $account): void
 }
 
 /**
- * Return remaining lockout seconds if an email hit 5 failed password attempts within 10 minutes.
+ * Return remaining lockout seconds if an email hit 5 failed password attempts within 10 minutes
+ * from the current IP, or 12 failed attempts across rotating IPs.
+ *
+ * Checks persistent MariaDB `login_attempts` first (immune to cookie/session clearing) when `$db`
+ * is provided, and falls back cleanly to the session mirror for single-argument callers.
  */
-function password_login_cooldown(string $email): int
+function password_login_cooldown(string $email, ?PDO $db = null, array $config = [], ?string $ipOverride = null): int
 {
     $key = strtolower(trim($email));
-    $entry = $_SESSION['pw_fail'][$key] ?? null;
-    if (!is_array($entry)) {
+    if ($key === '') {
         return 0;
     }
-    $lockedUntil = (int)($entry['locked_until'] ?? 0);
-    $remaining = $lockedUntil - time();
-    if ($remaining > 0) {
-        return $remaining;
+    $now = time();
+    $dbRemaining = 0;
+
+    if ($db !== null) {
+        $ipHash = client_ip_hash($config, $ipOverride);
+        try {
+            $rec = row(
+                $db,
+                'SELECT fail_count, first_fail_at, locked_until FROM login_attempts WHERE email = ? AND ip_hash = ?',
+                [$key, $ipHash]
+            );
+            if ($rec) {
+                $rem = (int)$rec['locked_until'] - $now;
+                if ($rem > 0) {
+                    $dbRemaining = max($dbRemaining, $rem);
+                } elseif ((int)$rec['first_fail_at'] + 600 < $now) {
+                    execute($db, 'DELETE FROM login_attempts WHERE email = ? AND ip_hash = ?', [$key, $ipHash]);
+                }
+            }
+            // Cross-IP distributed brute-force guard for the same account within the active 10-minute window.
+            $agg = row(
+                $db,
+                'SELECT SUM(fail_count) AS total_fails, MAX(locked_until) AS max_lock
+                 FROM login_attempts WHERE email = ? AND first_fail_at >= ?',
+                [$key, $now - 600]
+            );
+            if ($agg && (int)($agg['total_fails'] ?? 0) >= 12) {
+                $remGlobal = (int)($agg['max_lock'] ?? 0) - $now;
+                if ($remGlobal > 0) {
+                    $dbRemaining = max($dbRemaining, $remGlobal);
+                }
+            }
+        } catch (PDOException) {
+            // Fall through to session mirror if login_attempts table has not been migrated yet.
+        }
     }
-    // Clear expired window automatically.
-    if ((int)($entry['first_at'] ?? 0) + 600 < time()) {
-        unset($_SESSION['pw_fail'][$key]);
+
+    $sessRemaining = 0;
+    $entry = $_SESSION['pw_fail'][$key] ?? null;
+    if (is_array($entry)) {
+        $rem = (int)($entry['locked_until'] ?? 0) - $now;
+        if ($rem > 0) {
+            $sessRemaining = $rem;
+        } elseif ((int)($entry['first_at'] ?? 0) + 600 < $now) {
+            unset($_SESSION['pw_fail'][$key]);
+        }
     }
-    return 0;
+    return max($dbRemaining, $sessRemaining);
 }
 
 /**
- * Authenticate an active DepEd account using its saved password hash, with per-email
- * session rate-limiting (5 failed attempts -> 3-minute cooldown) matching OTP parity.
+ * Authenticate an active DepEd account using its saved password hash, with persistent
+ * MariaDB rate-limiting (5 failed attempts in 10 minutes -> 15-minute cooldown; 12 across
+ * rotating IPs -> global account cooldown) so clearing cookies cannot bypass throttling.
  * Returns the signed-in account row on success, or null when credentials are invalid.
  */
-function verify_password_login(PDO $db, array $config, string $email, string $password): ?array
+function verify_password_login(PDO $db, array $config, string $email, string $password, ?string $ipOverride = null): ?array
 {
     $key = strtolower(trim($email));
-    if (password_login_cooldown($key) > 0) {
+    if (password_login_cooldown($key, $db, $config, $ipOverride) > 0) {
         return null;
     }
     if (!allowed_email($config, $email) || $password === '' || strlen($password) > 128) {
@@ -583,33 +680,95 @@ function verify_password_login(PDO $db, array $config, string $email, string $pa
     }
     $account = row($db, 'SELECT * FROM accounts WHERE email = ? AND enabled = 1', [$email]);
     $hash = is_array($account) ? (string)($account['password_hash'] ?? '') : '';
+    $ipHash = client_ip_hash($config, $ipOverride);
+
     if (!$account || $hash === '' || !password_verify($password, $hash)) {
         $now = time();
+        $cooldownSecs = 900; // 15-minute lockout after 5 consecutive failures.
+
+        // Record failure persistently in MariaDB so clearing cookies cannot evade lockout.
+        try {
+            $existing = row(
+                $db,
+                'SELECT fail_count, first_fail_at, locked_until FROM login_attempts WHERE email = ? AND ip_hash = ?',
+                [$key, $ipHash]
+            );
+            if ($existing && ((int)$existing['first_fail_at'] + 600 >= $now)) {
+                $newCount = (int)$existing['fail_count'] + 1;
+                $firstAt = (int)$existing['first_fail_at'];
+            } else {
+                $newCount = 1;
+                $firstAt = $now;
+            }
+            $lockedUntil = $newCount >= 5 ? ($now + $cooldownSecs) : 0;
+            // Also check global count across IPs for this email to set a lock on the 12th cross-IP failure.
+            if ($lockedUntil === 0) {
+                $agg = row(
+                    $db,
+                    'SELECT SUM(fail_count) AS total_fails FROM login_attempts WHERE email = ? AND first_fail_at >= ? AND ip_hash <> ?',
+                    [$key, $now - 600, $ipHash]
+                );
+                if (((int)($agg['total_fails'] ?? 0) + $newCount) >= 12) {
+                    $lockedUntil = $now + $cooldownSecs;
+                }
+            }
+            execute(
+                $db,
+                'INSERT INTO login_attempts (email, ip_hash, fail_count, first_fail_at, locked_until)
+                 VALUES (?, ?, ?, ?, ?)
+                 ON DUPLICATE KEY UPDATE fail_count = VALUES(fail_count), first_fail_at = VALUES(first_fail_at), locked_until = VALUES(locked_until)',
+                [$key, $ipHash, $newCount, $firstAt, $lockedUntil]
+            );
+        } catch (PDOException) {
+        }
+
+        // Mirror into $_SESSION for single-argument legacy callers.
         $entry = $_SESSION['pw_fail'][$key] ?? ['count' => 0, 'first_at' => $now, 'locked_until' => 0];
         if ((int)$entry['first_at'] + 600 < $now) {
             $entry = ['count' => 0, 'first_at' => $now, 'locked_until' => 0];
         }
         $entry['count'] = (int)$entry['count'] + 1;
         if ($entry['count'] >= 5) {
-            $entry['locked_until'] = $now + 180;
+            $entry['locked_until'] = $now + $cooldownSecs;
         }
         $_SESSION['pw_fail'][$key] = $entry;
         return null;
     }
+
+    // Clear throttling state on successful authentication.
     unset($_SESSION['pw_fail'][$key]);
+    try {
+        execute($db, 'DELETE FROM login_attempts WHERE email = ? AND ip_hash = ?', [$key, $ipHash]);
+    } catch (PDOException) {
+    }
     sign_in($account);
     return $account;
 }
 
-/** Persist a bcrypt/argon2 password hash on an existing account and update must_change_password flag. */
-function save_account_password(PDO $db, int $accountId, string $password, bool $mustChange = false): void
+/**
+ * Persist a bcrypt/argon2 password hash on an existing account, update must_change_password,
+ * and increment session_version so all other active sessions are immediately signed out.
+ * Returns the updated session_version.
+ */
+function save_account_password(PDO $db, int $accountId, string $password, bool $mustChange = false): int
 {
     $hash = password_hash($password, PASSWORD_DEFAULT);
-    execute($db, 'UPDATE accounts SET password_hash = ?, must_change_password = ? WHERE id = ? AND enabled = 1', [
-        $hash,
-        $mustChange ? 1 : 0,
-        $accountId,
-    ]);
+    try {
+        execute($db, 'UPDATE accounts SET password_hash = ?, must_change_password = ?, session_version = session_version + 1 WHERE id = ? AND enabled = 1', [
+            $hash,
+            $mustChange ? 1 : 0,
+            $accountId,
+        ]);
+        $r = row($db, 'SELECT session_version FROM accounts WHERE id = ?', [$accountId]);
+        return max(1, (int)($r['session_version'] ?? 1));
+    } catch (PDOException) {
+        execute($db, 'UPDATE accounts SET password_hash = ?, must_change_password = ? WHERE id = ? AND enabled = 1', [
+            $hash,
+            $mustChange ? 1 : 0,
+            $accountId,
+        ]);
+        return 1;
+    }
 }
 
 /** Build the primary official DepEd domain suffix shown in the split email pill (@deped.gov.ph). */

@@ -31,6 +31,7 @@ CREATE TABLE IF NOT EXISTS accounts (
   must_change_password TINYINT NOT NULL DEFAULT 0,
   avatar_key VARCHAR(80) NULL DEFAULT NULL,
   enabled TINYINT NOT NULL DEFAULT 1,
+  session_version INT UNSIGNED NOT NULL DEFAULT 1,
   FOREIGN KEY (employee_id) REFERENCES employees (id)
 ) ENGINE=InnoDB;
 
@@ -355,4 +356,54 @@ CREATE TABLE IF NOT EXISTS bp_round_rows (
   CONSTRAINT fk_bp_row_round FOREIGN KEY (round_id) REFERENCES bp_rounds(id) ON DELETE CASCADE,
   CONSTRAINT fk_bp_row_emp FOREIGN KEY (employee_id) REFERENCES employees(id) ON DELETE SET NULL,
   CONSTRAINT fk_bp_row_vital FOREIGN KEY (saved_vital_id) REFERENCES vital_readings(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Versioned schema migration ledger maintained by tools/migrate.php.
+CREATE TABLE IF NOT EXISTS schema_migrations (
+  version VARCHAR(64) NOT NULL PRIMARY KEY,
+  filename VARCHAR(160) NOT NULL,
+  checksum CHAR(64) NOT NULL,
+  applied_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Persistent database-backed password brute-force throttling (immune to cookie/session resets).
+CREATE TABLE IF NOT EXISTS login_attempts (
+  email VARCHAR(190) NOT NULL,
+  ip_hash CHAR(64) NOT NULL,
+  fail_count SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+  first_fail_at INT UNSIGNED NOT NULL,
+  locked_until INT UNSIGNED NOT NULL DEFAULT 0,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (email, ip_hash),
+  KEY idx_login_attempts_locked (locked_until),
+  KEY idx_login_attempts_email (email, locked_until)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- RA 10173 metadata-only read-access & file-stream audit log (never stores clinical notes or raw IPs).
+CREATE TABLE IF NOT EXISTS access_audit_log (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  account_id INT UNSIGNED NOT NULL,
+  actor_role VARCHAR(20) NOT NULL,
+  action_name VARCHAR(40) NOT NULL,
+  resource_kind VARCHAR(32) NOT NULL,
+  resource_id INT UNSIGNED NOT NULL DEFAULT 0,
+  subject_employee_id INT UNSIGNED NULL,
+  ip_hash CHAR(64) NOT NULL DEFAULT '',
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_access_audit_actor (account_id, created_at),
+  KEY idx_access_audit_subject (subject_employee_id, created_at),
+  KEY idx_access_audit_resource (resource_kind, resource_id, created_at),
+  CONSTRAINT fk_access_audit_actor FOREIGN KEY (account_id) REFERENCES accounts(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Metadata-only outbound email delivery log (stores recipient domain & status; never OTP codes or message bodies).
+CREATE TABLE IF NOT EXISTS mail_outbox_log (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  recipient_domain VARCHAR(120) NOT NULL DEFAULT '',
+  purpose VARCHAR(40) NOT NULL,
+  transport VARCHAR(24) NOT NULL,
+  status ENUM('sent', 'failed', 'skipped_demo') NOT NULL,
+  error_summary VARCHAR(240) NOT NULL DEFAULT '',
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_mail_outbox_status (status, created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

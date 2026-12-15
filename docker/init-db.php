@@ -62,6 +62,15 @@ if (!$tableCheck) {
     fwrite(STDOUT, "[init-db] Schema imported.\n");
 }
 
+// Apply any pending versioned SQL migrations (works seamlessly on existing Railway/Docker databases).
+if (is_file($root . '/tools/migrate.php') && is_dir($root . '/database/migrations')) {
+    require_once $root . '/tools/migrate.php';
+    $migRes = run_portal_migrations($pdo, $root . '/database/migrations', false);
+    if (!empty($migRes['applied'])) {
+        fwrite(STDOUT, '[init-db] Applied migrations: ' . implode(', ', $migRes['applied']) . "\n");
+    }
+}
+
 if (!empty($config['demo_mode'])) {
     $count = (int)$pdo->query('SELECT COUNT(*) FROM accounts')->fetchColumn();
     if ($count === 0 && is_file($root . '/database/demo.sql')) {

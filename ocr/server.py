@@ -28,12 +28,14 @@ import argparse
 from base64 import b64encode
 from csv import DictReader, QUOTE_NONE
 from difflib import SequenceMatcher
+import hmac
 import json
 import os
 import re
 import shutil
 import subprocess
 import sys
+import threading
 from contextlib import closing
 from datetime import datetime
 from functools import lru_cache
@@ -2629,7 +2631,13 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/health":
             active = resolve_image_engine(self.server.ocr_engine)
-            self.write_json(200, {"status": "ready", "image_engine": self.server.ocr_engine, "active_image_engine": active})
+            self.write_json(200, {
+                "status": "ready",
+                "image_engine": self.server.ocr_engine,
+                "active_image_engine": active,
+                "auth_required": bool(getattr(self.server, "shared_secret", "")),
+                "max_concurrent": int(getattr(self.server, "max_concurrent", 4)),
+            })
         else:
             self.write_json(404, {"message": "Use /health or POST a report to /extract."})
 
@@ -2637,6 +2645,12 @@ class Handler(BaseHTTPRequestHandler):
         if self.path not in ("/extract", "/extract-bp-sheet"):
             self.write_json(404, {"message": "Use POST /extract or POST /extract-bp-sheet."})
             return
+        expected_secret = getattr(self.server, "shared_secret", "")
+        if expected_secret:
+            provided = (self.headers.get("X-OCR-Secret") or "").strip()
+            if not provided or not hmac.compare_digest(provided, expected_secret):
+                self.write_json(401, {"message": "Unauthorized OCR request."})
+                return
         mime = self.headers.get_content_type()
         if mime not in MIME_EXTENSIONS:
             self.write_json(415, {"message": "Unsupported file type. Upload a PDF, JPG, or PNG."})
@@ -2647,6 +2661,11 @@ class Handler(BaseHTTPRequestHandler):
             length = 0
         if not 0 < length <= MAX_BYTES:
             self.write_json(413, {"message": "This file exceeds the 8 MB upload limit."})
+            return
+        sem = getattr(self.server, "work_semaphore", None)
+        acquired = True if sem is None else sem.acquire(timeout=45)
+        if not acquired:
+            self.write_json(503, {"message": "OCR service is busy handling concurrent uploads. Please retry in a few seconds."})
             return
         self.connection.settimeout(15)
         try:
@@ -2678,6 +2697,9 @@ class Handler(BaseHTTPRequestHandler):
             self.write_json(422, {"message": "The report could not be read. Try a clearer scan or enter the fields manually.",
                                   "document_check": "manual_review"})
             return
+        finally:
+            if sem is not None:
+                sem.release()
         if attachment and result["document_check"] != "wrong_document":
             is_ecg = doc_type == "ecg" or result.get("fields", {}).get("detected_type") == "ecg"
             if is_ecg:
@@ -2691,11 +2713,17 @@ def run():
     cli = argparse.ArgumentParser(description="Local laboratory report extraction service")
     cli.add_argument("--port", type=int, default=8765)
     cli.add_argument("--engine", choices=("auto", "paddle", "rapidocr", "tesseract"), default="auto")
+    cli.add_argument("--secret", default=os.environ.get("OCR_SHARED_SECRET", ""), help="Optional shared secret required in X-OCR-Secret header")
+    cli.add_argument("--max-workers", type=int, default=max(1, int(os.environ.get("OCR_MAX_WORKERS", "4"))), help="Max concurrent OCR extractions")
     args = cli.parse_args()
     with ThreadingHTTPServer(("127.0.0.1", args.port), Handler) as server:
         server.ocr_engine = args.engine
+        server.shared_secret = (args.secret or "").strip()
+        server.max_concurrent = max(1, args.max_workers)
+        server.work_semaphore = threading.BoundedSemaphore(server.max_concurrent)
         active = resolve_image_engine(args.engine)
-        print(f"Clinic OCR ready at http://127.0.0.1:{args.port} (engine={active})", flush=True)
+        auth_note = "enabled" if server.shared_secret else "open-local"
+        print(f"Clinic OCR ready at http://127.0.0.1:{args.port} (engine={active}, auth={auth_note}, workers={server.max_concurrent})", flush=True)
         server.serve_forever()
 
 

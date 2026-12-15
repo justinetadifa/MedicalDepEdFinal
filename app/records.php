@@ -233,6 +233,45 @@ function record_event(PDO $db, int $actor, string $kind, int $id, string $event)
         [$actor, $kind, $id, $event]);
 }
 
+/**
+ * Record an RA 10173 metadata-only read-access or file-download audit entry in access_audit_log.
+ * Uses a privacy-preserving IP fingerprint and never stores clinical notes, values, or file bytes.
+ */
+function record_access_audit(
+    PDO $db,
+    array $user,
+    array $config,
+    string $actionName,
+    string $resourceKind,
+    int $resourceId = 0,
+    ?int $subjectEmployeeId = null
+): void {
+    $actorId = (int)($user['id'] ?? 0);
+    if ($actorId < 1) {
+        return;
+    }
+    $role = substr((string)($user['role'] ?? 'unknown'), 0, 20);
+    $ipHash = function_exists('client_ip_hash') ? client_ip_hash($config) : '';
+    try {
+        execute(
+            $db,
+            'INSERT INTO access_audit_log (account_id, actor_role, action_name, resource_kind, resource_id, subject_employee_id, ip_hash)
+             VALUES (?, ?, ?, ?, ?, ?, ?)',
+            [
+                $actorId,
+                $role,
+                substr($actionName, 0, 40),
+                substr($resourceKind, 0, 32),
+                max(0, $resourceId),
+                $subjectEmployeeId !== null && $subjectEmployeeId > 0 ? $subjectEmployeeId : null,
+                $ipHash,
+            ]
+        );
+    } catch (PDOException) {
+        // Non-fatal fallback if running against an older unmigrated database snapshot.
+    }
+}
+
 // --- 3. Report Queries, Draft Creation, OCR Retry & Approval Workflow ---
 
 /**

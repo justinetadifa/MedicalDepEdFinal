@@ -421,7 +421,7 @@ function evaluate_visit_vitals(array $visit, array $employee, ?array $policies =
             'measured_at' => $visitDate,
             'date_missing' => $visitDate === null,
             'metric_name' => 'Blood pressure',
-            'metric_key' => 'blood pressure',
+            'metric_key' => 'blood_pressure',
             'panel' => 'Clinic Vitals',
             'value_raw' => ((int)$sbp) . '/' . ((int)$dbp),
             'value_numeric' => $sbp,

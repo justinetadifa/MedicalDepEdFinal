@@ -2647,6 +2647,33 @@ document.querySelectorAll("[data-sec-pw-form]").forEach(form => {
     }
 });
 
+// --- 16C. ICT Cryptographic Temporary Password Regenerator ([data-gen-temp-pw]) ---
+document.querySelectorAll("[data-gen-temp-pw]").forEach(btn => {
+    btn.addEventListener("click", () => {
+        const targetId = btn.getAttribute("data-gen-temp-pw");
+        const input = targetId ? document.getElementById(targetId) : null;
+        if (!input || !window.crypto || !window.crypto.getRandomValues) return;
+        const upper = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+        const lower = "abcdefghijkmnopqrstuvwxyz";
+        const digits = "23456789";
+        const pool = upper + lower + digits;
+        const randInt = max => {
+            const buf = new Uint32Array(1);
+            window.crypto.getRandomValues(buf);
+            return buf[0] % max;
+        };
+        const pick = s => s[randInt(s.length)];
+        const arr = [pick(upper), pick(upper), pick(lower), pick(lower), pick(digits), pick(digits), pick(pool), pick(pool)];
+        for (let i = arr.length - 1; i > 0; i--) {
+            const j = randInt(i + 1);
+            [arr[i], arr[j]] = [arr[j], arr[i]];
+        }
+        input.value = "Dep-" + arr.slice(0, 4).join("") + "-" + arr.slice(4, 8).join("");
+        input.focus();
+        input.select();
+    });
+});
+
 // --- 17. Past Medical History Timeline Filter & Print Trigger ([data-pmh-timeline-scope]) ---
 document.querySelectorAll("[data-pmh-timeline-scope]").forEach(scope => {
     const buttons = Array.from(scope.querySelectorAll("[data-pmh-filter]"));

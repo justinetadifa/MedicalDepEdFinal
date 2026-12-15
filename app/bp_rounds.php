@@ -461,17 +461,28 @@ function read_bp_sheet_scan(array $config, array $scan): array
         return $fallback;
     }
     $path = scan_path($config, $scan['key']);
-    $bytes = is_readable($path) ? file_get_contents($path) : false;
-    if ($bytes === false) {
+    try {
+        $bytes = function_exists('storage_read_bytes')
+            ? storage_read_bytes($config, $path)
+            : (is_readable($path) ? file_get_contents($path) : false);
+    } catch (Throwable) {
+        $bytes = false;
+    }
+    if (!is_string($bytes)) {
         throw new RuntimeException('The uploaded BP sheet could not be opened.');
     }
 
     $url = rtrim($config['ocr_url'], '/') . '/extract-bp-sheet';
+    $headers = ['Content-Type: ' . $scan['mime'], 'Expect:'];
+    $ocrSecret = trim((string)($config['ocr_shared_secret'] ?? ''));
+    if ($ocrSecret !== '') {
+        $headers[] = 'X-OCR-Secret: ' . $ocrSecret;
+    }
     $handle = curl_init($url);
     curl_setopt_array($handle, [
         CURLOPT_POST => true,
         CURLOPT_POSTFIELDS => $bytes,
-        CURLOPT_HTTPHEADER => ['Content-Type: ' . $scan['mime'], 'Expect:'],
+        CURLOPT_HTTPHEADER => $headers,
         CURLOPT_RETURNTRANSFER => true,
         CURLOPT_CONNECTTIMEOUT => 2,
         CURLOPT_TIMEOUT => 60,

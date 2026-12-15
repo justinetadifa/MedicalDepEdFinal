@@ -53,13 +53,78 @@ function check_csrf(): void
 /**
  * Establish an authenticated session after credential or OTP verification.
  *
- * Regenerates the session ID to prevent session fixation and discards any prior
- * unauthenticated session state while rotating the CSRF token.
+ * Regenerates the session ID to prevent session fixation, pins the account's
+ * current session_version (so password changes or remote revocations invalidate
+ * stale sessions), and stamps activity/creation timestamps for idle & absolute expiry.
  */
 function sign_in(array $user): void
 {
-    session_regenerate_id(true);
-    $_SESSION = ['account_id' => (int)$user['id'], 'csrf_token' => bin2hex(random_bytes(32))];
+    if (session_status() === PHP_SESSION_ACTIVE) {
+        session_regenerate_id(true);
+    }
+    $now = time();
+    $_SESSION = [
+        'account_id' => (int)$user['id'],
+        'session_version' => max(1, (int)($user['session_version'] ?? 1)),
+        'csrf_token' => bin2hex(random_bytes(32)),
+        'signed_in_at' => $now,
+        'last_activity' => $now,
+        'ua_hash' => substr(hash('sha256', (string)($_SERVER['HTTP_USER_AGENT'] ?? '')), 0, 16),
+    ];
+}
+
+/** Return the raw client IP string normalized for local/proxy requests. */
+function request_client_ip(): string
+{
+    $remote = trim((string)($_SERVER['REMOTE_ADDR'] ?? ''));
+    return $remote !== '' ? $remote : '127.0.0.1';
+}
+
+/**
+ * Compute a privacy-preserving 64-char SHA-256 fingerprint of a client IP so raw IPs
+ * are not persisted in plaintext inside audit or lockout tables.
+ */
+function client_ip_hash(array $config = [], ?string $ipOverride = null): string
+{
+    $ip = $ipOverride !== null && trim($ipOverride) !== '' ? trim($ipOverride) : request_client_ip();
+    $salt = (string)($config['storage_encryption_key'] ?? '');
+    if ($salt === '') {
+        $salt = (string)($config['db_name'] ?? 'deped_medical_v2') . '|' . (string)($config['storage_dir'] ?? __DIR__);
+    }
+    return hash_hmac('sha256', $ip, $salt);
+}
+
+/**
+ * Check whether the current authenticated session exceeded its idle or absolute timeout.
+ * Returns 'idle', 'absolute', or null when the session is still fresh.
+ */
+function session_expiry_reason(array $config, ?int $now = null): ?string
+{
+    if (!isset($_SESSION['account_id'])) {
+        return null;
+    }
+    $ts = $now ?? time();
+    $idleLimit = max(5, (int)($config['session_idle_minutes'] ?? 30)) * 60;
+    $absLimit = max(1, (int)($config['session_absolute_hours'] ?? 12)) * 3600;
+    $lastAct = (int)($_SESSION['last_activity'] ?? 0);
+    $signedAt = (int)($_SESSION['signed_in_at'] ?? 0);
+
+    if ($lastAct > 0 && ($ts - $lastAct) > $idleLimit) {
+        return 'idle';
+    }
+    if ($signedAt > 0 && ($ts - $signedAt) > $absLimit) {
+        return 'absolute';
+    }
+    return null;
+}
+
+/** Clear all session state and rotate session ID safely upon timeout, revocation, or logout. */
+function reset_unauthenticated_session(): void
+{
+    $_SESSION = ['csrf_token' => bin2hex(random_bytes(32))];
+    if (session_status() === PHP_SESSION_ACTIVE) {
+        session_regenerate_id(true);
+    }
 }
 
 /** Escape untrusted text safely for HTML body and attribute contexts. */
