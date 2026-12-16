@@ -141,7 +141,7 @@ if ($workspaceMode === 'employee') {
 } elseif ($user['role'] === 'ict') {
     $available = ['welcome', 'accounts', 'audit', 'export_audit', 'security', 'avatar'];
 } else {
-    $available = ['welcome', 'clinic', 'ape', 'history', 'diagnostics', 'profile', 'chart', 'reports', 'report', 'review', 'intake', 'source', 'avatar', 'employees',
+    $available = ['welcome', 'clinic', 'ape', 'history', 'diagnostics', 'profile', 'chart', 'reports', 'report', 'review', 'source', 'avatar', 'employees',
         'visits', 'visit', 'visit_new', 'summary', 'print_result', 'print_visit', 'print_register', 'print_ape', 'consults', 'consult', 'followups', 'security',
         'bp_rounds', 'bp_round', 'bp_round_source', 'employee_quick_search',
         'export_ape', 'export_summary', 'export_consults', 'export_followups'];
@@ -747,7 +747,7 @@ if ($page === 'bp_round' && $clinic) {
     $bpOffices = bp_office_catalog($db);
     $bpEmployees = employee_choices($db);
 }
-if (($page === 'intake' && $clinic) || $page === 'visit_new') {
+if ($page === 'visit_new') {
     $employees = employee_choices($db);
 }
 // --- 8. Clinic-Only CSV Exports & View Dispatch ---

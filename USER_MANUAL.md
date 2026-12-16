@@ -32,7 +32,7 @@ Every portal account is provisioned by the **DepEd RO I – ICT Unit (ORD)**. Pu
 | **Clinic Team — Doctor & Nurses** (`doctor`, `nurse`) | **Clinic** *(Shared Workspace)* | Identical full clinic access for the 3-person Medical & Dental Unit (1 Doctor + 2 Nurses): review and approve uploaded reports, track paper originals, run Daily BP Rounds, manage APE profiles and assessments, record official SOAP visits (with prescriptions and License/PTR), manage/diagnose/close consultations, track overdue/upcoming follow-ups and preventive recalls, print F010/F023/APE/Lab forms, and export clinic CSVs. | Cannot approve your own personal lab report or triage your own personal consultation. Every action records your exact name and role. |
 | **ICT Admin** (`ict`) | **User Directory & Audit** | Provision DepEd accounts, assign Permanent / COS / JO classification, assign workspace roles, issue unique temporary passwords, enable/disable accounts, unlock password lockouts, and review/export metadata-only RA 10173 audit and email logs. | **Zero access to clinical records.** ICT can never view lab results, scans, visits, diagnoses, or consultations. |
 
-> **Switching Workspaces (Staff with Linked Employee Records):** Clinic and ICT staff whose accounts are linked to their own employee record can switch between their staff workspace and their personal **My Health** view using the **My Health / Clinic View / ICT Directory** button in the top bar.
+> **Switching Workspaces (Doctor, Nurses & ICT Admin):** Every DepEd RO I Doctor, Nurse, and ICT Admin has a linked employee record and a one-click workspace switcher (**My Health** ↔ **Clinic Workspace** / **ICT Workspace**) in the top bar, Account & security page, mobile menus, and Welcome screen. Use **My Health** whenever you need to upload or view your *own* personal laboratory, ECG, X-Ray, or APE records.
 
 ---
 
@@ -117,6 +117,8 @@ The **Doctor** and **2 Nurses** share the exact same **Clinic Workspace** and ca
 - **Quick Jump (`Ctrl + K` or `Find employee` button):** Press `Ctrl + K` from any clinic page to search any employee by name, Employee ID, or office and jump directly to their **Chart**, **APE Profile**, **Medical History**, or **New Visit**.
 
 ### 4.2 Reviewing & Approving Lab, ECG, and X-Ray Reports
+> **Strict Workspace Separation:** Employees upload their own Lab, ECG, and X-Ray scans inside **My Health**. The Clinic Workspace focuses strictly on reviewing, approving, interpreting, and tracking submitted results. When a Doctor or Nurse needs to upload their *own* personal lab result, click **My Health** in the top bar to switch to their personal Employee Workspace (another clinic teammate will review and approve it).
+
 1. Go to **Laboratory results → Division Review Queue** (or open **ECG / X-Ray results**). Reports are organized by DepEd RO I Division and Office, with pending items prioritized at the top.
 2. Click **Review** on any `Pending` report to open the side-by-side workspace:
    - **Left side:** Zoomable original scan or PDF preview (decrypted transparently from encrypted storage).
@@ -145,7 +147,7 @@ The **Doctor** and **2 Nurses** share the exact same **Clinic Workspace** and ca
 
 ### 4.4 Managing APE Roster, Employee Charts & Clinic Visits
 - **Annual Physical Exams (`Exams & Summaries → Annual Physical Exams`):** Filter by year, search by name/ID/office, track profile/lab/assessment checkpoints, open any employee's APE profile to record **Clinician assessment** notes, or click **Export CSV**.
-- **Employee Chart (`Employees → Open chart`):** Inspect one employee's complete history across labs, biomarker trends, ECGs, X-Rays, BP readings, and clinic visits.
+- **Employee Directory & Chart (`Employees → Open chart`):** Search the DepEd RO I roster to inspect an employee's complete history across labs, biomarker trends, ECGs, X-Rays, BP readings, and clinic visits. *(New DepEd employees are provisioned exclusively through **ICT → User Directory**.)*
 - **Recording Official SOAP Visits (`Treatment & Consults → Record Treatment / Visit`):**
   1. Select the employee, visit date, reason, chief complaint, and vital signs.
   2. Document Subjective, Objective, Assessment, Plan, Treatment, **Prescribed medicines**, Disposition, Follow-up date, **Physician license no. / PTR no.**, and optional **Shared guidance** (only shared guidance and follow-up date appear in the employee's workspace; clinical SOAP notes remain private to clinic staff).

@@ -36,8 +36,8 @@ if ($workspaceMode === 'employee') {
 } elseif ($user['role'] === 'ict') {
     $permitted = ['ict_provision_account', 'ict_update_employment', 'ict_reset_general_password', 'ict_unlock_login', 'assign_access', 'toggle_account_status', 'link_account_employee', 'change_password', 'revoke_other_sessions', 'accept_privacy_consent', 'upload_avatar', 'remove_avatar'];
 } else {
-    $permitted = ['upload', 'upload_batch_item', 'sample', 'new_manual', 'save_report', 'save_interpretation', 'retry_ocr', 'receive_paper', 'save_profile',
-        'assess_ape', 'save_visit', 'add_employee', 'consult_action', 'change_password', 'revoke_other_sessions', 'accept_privacy_consent', 'upload_avatar', 'remove_avatar',
+    $permitted = ['save_report', 'save_interpretation', 'retry_ocr', 'receive_paper', 'save_profile',
+        'assess_ape', 'save_visit', 'consult_action', 'change_password', 'revoke_other_sessions', 'accept_privacy_consent', 'upload_avatar', 'remove_avatar',
         'bp_scan_upload', 'bp_manual_create', 'bp_save_draft', 'bp_toggle_review', 'bp_add_division', 'bp_save_reviewed'];
 }
 if (!in_array($action, $permitted, true)) {
@@ -1175,29 +1175,6 @@ if ($action === 'ict_unlock_login') {
         flash('Could not clear that login lockout right now.', 'error');
     }
     redirect('audit');
-}
-
-if ($action === 'add_employee') {
-    try {
-        $number = strtoupper(field('employee_no', 24, true));
-        if (!preg_match('/\A[A-Z0-9-]{2,24}\z/', $number)) {
-            throw new DomainException('Use a unique employee ID with 2 to 24 letters, numbers, or hyphens.');
-        }
-        execute($db, 'INSERT INTO employees (employee_no, full_name, office, position_title, employment_status)
-            VALUES (?, ?, ?, ?, ?)', [
-                $number,
-                mb_strtoupper(field('full_name', 120, true), 'UTF-8'),
-                field('office', 120, true),
-                mb_strtoupper(field('position_title', 120), 'UTF-8'),
-                mb_strtoupper(field('employment_status', 40), 'UTF-8'),
-            ]);
-        flash('Employee added to the clinic directory.');
-    } catch (DomainException $error) {
-        flash($error->getMessage(), 'error');
-    } catch (PDOException $error) {
-        flash($error->getCode() === '23000' ? 'That employee ID is already in the directory.' : 'The employee could not be added.', 'error');
-    }
-    redirect('employees');
 }
 
 // --- 8. Clinic Daily BP Rounds ("Scan BP sheet") Actions (Strictly Clinic-Only) ---

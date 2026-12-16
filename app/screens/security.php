@@ -122,13 +122,21 @@ $workspaceAccessLabel = can_switch_workspace($user)
                 </span>
             </div>
 
-            <div class="sec-info-row" role="listitem">
+            <div class="sec-info-row sec-session-row" role="listitem">
                 <span class="sec-row-ic is-navy" aria-hidden="true"><?php ui_icon('overview'); ?></span>
                 <div class="sec-row-body">
                     <span class="sec-row-kicker">Workspace access</span>
                     <strong><?= h($workspaceAccessLabel) ?></strong>
-                    <small>DepEd Regional Office I Portal</small>
+                    <small>Active now: <?= h($workspaceMode === 'employee' ? 'My Health (Employee)' : ($user['role'] === 'ict' ? 'ICT Workspace' : 'Clinic Workspace')) ?></small>
                 </div>
+                <?php if (can_switch_workspace($user)): ?>
+                    <form method="post" class="sec-revoke-form">
+                        <?= form_action('switch_workspace', ['mode' => $workspaceMode === 'staff' ? 'employee' : 'staff']) ?>
+                        <button type="submit" class="sec-ws-btn">
+                            <?= h($workspaceMode === 'staff' ? 'Switch to My Health' : ($user['role'] === 'ict' ? 'ICT Workspace' : 'Clinic Workspace')) ?>
+                        </button>
+                    </form>
+                <?php endif; ?>
             </div>
 
             <div class="sec-info-row sec-session-row" role="listitem">

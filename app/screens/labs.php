@@ -34,7 +34,6 @@ if ($page === 'reports'): ?>
                 <h1>Clinical reports</h1>
                 <p>Categorized by DepEd RO I division and office so clinic staff can triage queues cleanly by unit.</p>
             </div>
-            <?php button('intake', 'Upload report', [], true); ?>
         </div>
 
         <!-- Tactile Swiss MedTech KPI Strip (4-col desktop, 2x2 mobile) -->

@@ -8,13 +8,15 @@ SELECT 1, 'DEMO-0147', 'Mara Santos', 'Curriculum Implementation Division', 'Edu
 UNION ALL SELECT 2, 'DEMO-0221', 'Nico Flores', 'Administrative Division', 'Administrative Assistant', 'Permanent', 'Male' FROM DUAL WHERE @seed
 UNION ALL SELECT 3, 'DEMO-0104', 'Alina Reyes', 'Education Support Services', 'Program Assistant', 'Contract of Service', 'Female' FROM DUAL WHERE @seed
 UNION ALL SELECT 4, 'DEMO-0317', 'Joel Garcia', 'Information and Communications Technology', 'Technical Assistant', 'Permanent', 'Male' FROM DUAL WHERE @seed
-UNION ALL SELECT 5, 'DEMO-0402', 'Celia Navarro', 'Education Support Services Division (ESSD)', 'Nurse II', 'Permanent', 'Female' FROM DUAL WHERE @seed;
+UNION ALL SELECT 5, 'DEMO-0402', 'Celia Navarro', 'Education Support Services Division (ESSD)', 'Nurse II', 'Permanent', 'Female' FROM DUAL WHERE @seed
+UNION ALL SELECT 6, 'DEMO-0401', 'Adrian Mercado', 'Education Support Services Division (ESSD)', 'Medical Officer IV', 'Permanent', 'Male' FROM DUAL WHERE @seed
+UNION ALL SELECT 7, 'DEMO-0403', 'Iris Bautista', 'ORD – ICT Unit', 'Information Technology Officer I', 'Permanent', 'Female' FROM DUAL WHERE @seed;
 
 INSERT INTO accounts (id, email, display_name, role, employee_id)
 SELECT 1, 'nurse@example.test', 'Celia Navarro', 'nurse', 5 FROM DUAL WHERE @seed
-UNION ALL SELECT 2, 'doctor@example.test', 'Adrian Mercado', 'doctor', NULL FROM DUAL WHERE @seed
+UNION ALL SELECT 2, 'doctor@example.test', 'Adrian Mercado', 'doctor', 6 FROM DUAL WHERE @seed
 UNION ALL SELECT 3, 'personnel@example.test', 'Mara Santos', 'personnel', 1 FROM DUAL WHERE @seed
-UNION ALL SELECT 4, 'ict@example.test', 'Iris Bautista', 'ict', NULL FROM DUAL WHERE @seed
+UNION ALL SELECT 4, 'ict@example.test', 'Iris Bautista', 'ict', 7 FROM DUAL WHERE @seed
 UNION ALL SELECT 5, 'personnel2@example.test', 'Nico Flores', 'personnel', 2 FROM DUAL WHERE @seed;
 
 INSERT INTO ape_profiles (employee_id, ape_year, profile_received_at, assessment_date, systolic, diastolic, pulse, weight_kg, height_m, conditions_reported, clinical_assessment, assessed_at, assessed_by)

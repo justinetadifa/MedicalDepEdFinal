@@ -26,8 +26,7 @@ $chAvatar = $employeeAvatarUrl ?? null;
         <?php if ($page === 'history'): ?>
             <button type="button" class="button secondary" data-print-page><?php ui_icon('print'); ?><span>Print summary</span></button>
         <?php endif; ?>
-        <?php button('visit_new', 'Record visit', ['employee' => $employee['id']], false); ?>
-        <?php button('intake', 'Upload report', ['employee' => $employee['id'], 'year' => $year], true); ?>
+        <?php button('visit_new', 'Record visit', ['employee' => $employee['id']], true); ?>
     </div>
 </div>
 <nav class="filters chart-tabs" aria-label="Employee chart">

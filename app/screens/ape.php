@@ -34,32 +34,54 @@
         </tbody></table></div>
     </section>
 <?php elseif ($page === 'employees'): ?>
-    <div class="page-heading"><div><h1>Employees</h1><p>The clinic roster connects profiles, lab reports, and visits.</p></div></div>
-    <div class="intake-layout">
-        <section class="card">
-            <div class="directory-search"><?php filter_field('employees', $search, [], 'Search name, employee ID, or office'); ?></div>
-            <div class="table-scroll" tabindex="0" role="region" aria-label="Employee roster"><table><thead><tr><th>Employee</th><th>Office</th><th></th></tr></thead><tbody>
-            <?php foreach ($employees as $entry): ?>
-                <tr><td><strong><?= h($entry['full_name']) ?></strong><small><?= h($entry['employee_no']) ?></small></td>
-                    <td><?= h($entry['office']) ?></td>
-                    <td><a class="table-link" href="<?= h(url('profile', ['id' => $entry['id']])) ?>">Open chart</a></td></tr>
-            <?php endforeach; ?>
-            <?php if (!$employees): ?><tr><td class="empty" colspan="3">No employees found.</td></tr><?php endif; ?>
-            </tbody></table></div>
-        </section>
-        <section class="card panel">
-            <h2>Add an employee</h2>
-            <form method="post" class="stack">
-                <?= form_action('add_employee') ?>
-                <?php input_field('Employee ID', 'employee_no', '', 'text', 24, true, true);
-                input_field('Full name', 'full_name', '', 'text', 120, true, true);
-                input_field('Office or unit', 'office', '', 'text', 120, true);
-                input_field('Position', 'position_title', '', 'text', 120, false, true);
-                input_field('Employment status', 'employment_status', '', 'text', 40, false, true); ?>
-                <button class="button primary">Save employee</button>
-            </form>
-        </section>
+    <div class="page-heading">
+        <div>
+            <h1>Employees</h1>
+            <p>Search the DepEd RO I roster to open employee charts, APE profiles, and clinic visit histories.</p>
+        </div>
+        <span class="emp-ict-note" role="note">
+            <?php ui_icon('shield', 'emp-ict-note-ic'); ?>
+            <span>New employees are provisioned by <strong>DepEd RO I – ICT Unit</strong></span>
+        </span>
     </div>
+    <section class="card">
+        <div class="directory-search"><?php filter_field('employees', $search, [], 'Search name, employee ID, or office'); ?></div>
+        <div class="table-scroll" tabindex="0" role="region" aria-label="Employee roster">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Employee</th>
+                        <th>Office</th>
+                        <th>Status</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <?php foreach ($employees as $entry): ?>
+                        <?php $empStatus = parse_employment_status((string)($entry['employment_status'] ?? '')); ?>
+                        <tr>
+                            <td>
+                                <strong><?= h($entry['full_name']) ?></strong>
+                                <small class="numeric"><?= h($entry['employee_no']) ?></small>
+                            </td>
+                            <td><?= h($entry['office']) ?></td>
+                            <td>
+                                <span class="fu-src-chip"><?= h($empStatus['badge']) ?></span>
+                            </td>
+                            <td>
+                                <div class="fu-row-actions">
+                                    <a class="table-link" href="<?= h(url('chart', ['id' => $entry['id']])) ?>">Open chart</a>
+                                    <a class="table-link" href="<?= h(url('profile', ['id' => $entry['id']])) ?>">APE profile</a>
+                                    <a class="table-link" href="<?= h(url('visit_new', ['employee' => $entry['id']])) ?>">Record visit</a>
+                                </div>
+                            </td>
+                        </tr>
+                    <?php endforeach; ?>
+                    <?php if (!$employees): ?><tr><td class="empty" colspan="4">No employees found.</td></tr><?php endif; ?>
+                </tbody>
+            </table>
+        </div>
+    </section>
 <?php else: ?>
     <?php if ($clinic): $section = 'history'; require __DIR__ . '/chart-heading.php'; ?>
     <?php else: ?><a class="text-link" href="<?= h(url('health', ['year' => $year])) ?>">← My health</a><?php endif; ?>

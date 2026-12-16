@@ -899,7 +899,9 @@ function swiss_lab_trend_suite(array $bundle, array $openConsultByFinding, bool 
                 <span class="consult-empty-orb" aria-hidden="true"><?php ui_icon('chart'); ?></span>
                 <h3>No approved numeric laboratory readings yet</h3>
                 <p>Biomarker trend lines appear automatically once clinic staff review and approve dated laboratory reports.</p>
-                <a class="consult-empty-cta" href="<?= h($uploadHref) ?>">Upload laboratory report →</a>
+                <?php if (!$clinic && $uploadHref !== ''): ?>
+                    <a class="consult-empty-cta" href="<?= h($uploadHref) ?>">Upload laboratory report →</a>
+                <?php endif; ?>
             </div>
         <?php else: ?>
             <?php if ($seriesList): ?>

@@ -55,7 +55,7 @@ if ($shell) {
             'lab_menu' => [
                 'label' => 'Laboratory results', 'short' => 'Laboratory', 'icon' => 'flask',
                 'items' => [
-                    ['label' => 'Upload Laboratory Result', 'sub' => 'Batch upload & RapidOCR extract', 'icon' => 'upload', 'href' => url('intake', ['type' => 'laboratory'])],
+                    ['label' => 'Division Review Queue', 'sub' => 'Triage & approve pending reports by DepEd division', 'icon' => 'overview', 'href' => url('reports')],
                     ['label' => 'View Uploaded Lab Results', 'sub' => 'Chemistry, Hematology, Urinalysis & Endo', 'icon' => 'report', 'href' => url('diagnostics', ['cat' => 'laboratory', 'view' => 'results']),
                      'chips' => [
                          ['Chemistry', url('diagnostics', ['cat' => 'laboratory', 'view' => 'results', 'panel' => 'Chemistry'])],
@@ -64,22 +64,19 @@ if ($shell) {
                          ['Endocrinology', url('diagnostics', ['cat' => 'laboratory', 'view' => 'results', 'panel' => 'Endocrinology/Tumor Markers'])],
                      ]],
                     ['label' => 'Interpretation', 'sub' => 'Write & review lab interpretations', 'icon' => 'notes', 'href' => url('diagnostics', ['cat' => 'laboratory', 'view' => 'interpretation'])],
-                    ['label' => 'Division Review Queue', 'sub' => 'Triage reports by DepEd division', 'icon' => 'overview', 'href' => url('reports')],
                 ],
             ],
             'ecg_menu' => [
                 'label' => 'ECG results', 'short' => 'ECG', 'icon' => 'ecg',
                 'items' => [
-                    ['label' => 'Upload ECG Result', 'sub' => 'Batch upload ECG tracings', 'icon' => 'upload', 'href' => url('intake', ['type' => 'ecg'])],
-                    ['label' => 'View ECG Result', 'sub' => 'Inspect all uploaded ECGs', 'icon' => 'eye', 'href' => url('diagnostics', ['cat' => 'ecg', 'view' => 'results'])],
+                    ['label' => 'View ECG Result', 'sub' => 'Inspect employee-submitted ECG tracings', 'icon' => 'eye', 'href' => url('diagnostics', ['cat' => 'ecg', 'view' => 'results'])],
                     ['label' => 'Interpretation', 'sub' => 'Enter & review ECG impressions', 'icon' => 'notes', 'href' => url('diagnostics', ['cat' => 'ecg', 'view' => 'interpretation'])],
                 ],
             ],
             'xray_menu' => [
                 'label' => 'X-Ray results', 'short' => 'X-Ray', 'icon' => 'xray',
                 'items' => [
-                    ['label' => 'Upload X-Ray Result', 'sub' => 'Batch upload chest X-Ray scans', 'icon' => 'upload', 'href' => url('intake', ['type' => 'xray'])],
-                    ['label' => 'View X-Ray Result', 'sub' => 'Inspect all uploaded X-Rays', 'icon' => 'eye', 'href' => url('diagnostics', ['cat' => 'xray', 'view' => 'results'])],
+                    ['label' => 'View X-Ray Result', 'sub' => 'Inspect employee-submitted chest X-Rays', 'icon' => 'eye', 'href' => url('diagnostics', ['cat' => 'xray', 'view' => 'results'])],
                     ['label' => 'Interpretation', 'sub' => 'Enter & review X-Ray findings', 'icon' => 'notes', 'href' => url('diagnostics', ['cat' => 'xray', 'view' => 'interpretation'])],
                 ],
             ],
@@ -235,11 +232,18 @@ if ($shell) {
                     <kbd class="qj-kbd">Ctrl K</kbd>
                 </button>
             <?php endif; ?>
-            <?php if (can_switch_workspace($user)): ?>
+            <?php if (can_switch_workspace($user)):
+                $wsStaffLabel = $user['role'] === 'ict' ? 'ICT Workspace' : 'Clinic Workspace';
+                $wsStaffShort = $user['role'] === 'ict' ? 'ICT View' : 'Clinic View';
+                $wsNextMode = $workspaceMode === 'staff' ? 'employee' : 'staff';
+                $wsBtnIcon = $workspaceMode === 'staff' ? 'health' : ($user['role'] === 'ict' ? 'shield' : 'overview');
+                ?>
                 <form method="post" class="workspace-switch-form">
-                    <?= form_action('switch_workspace', ['mode' => $workspaceMode === 'staff' ? 'employee' : 'staff']) ?>
-                    <button type="submit" class="workspace-switch-btn" title="Switch between your personal employee health view and your assigned staff workspace">
-                        <?= $workspaceMode === 'staff' ? 'My Health' : ($user['role'] === 'ict' ? 'ICT Directory' : 'Clinic View') ?>
+                    <?= form_action('switch_workspace', ['mode' => $wsNextMode]) ?>
+                    <button type="submit" class="workspace-switch-btn<?= $workspaceMode === 'employee' ? ' is-return' : '' ?>" title="<?= h($workspaceMode === 'staff' ? 'Switch to your personal Employee Health workspace' : 'Return to ' . $wsStaffLabel) ?>">
+                        <?php ui_icon($wsBtnIcon, 'ws-switch-ic'); ?>
+                        <span class="ws-lbl-full"><?= h($workspaceMode === 'staff' ? 'My Health' : $wsStaffLabel) ?></span>
+                        <span class="ws-lbl-short"><?= h($workspaceMode === 'staff' ? 'My Health' : $wsStaffShort) ?></span>
                     </button>
                 </form>
             <?php endif; ?>
@@ -307,7 +311,7 @@ if ($shell) {
             </a>
         </nav>
     <?php elseif ($user['role'] === 'ict'): ?>
-        <nav class="mobile-dock is-compact" aria-label="Mobile ICT navigation">
+        <nav class="mobile-dock is-compact<?= can_switch_workspace($user) ? ' has-4' : '' ?>" aria-label="Mobile ICT navigation">
             <a class="mdock-item<?= $page === 'accounts' ? ' is-active' : '' ?>" href="<?= h(url('accounts')) ?>" <?= $page === 'accounts' ? 'aria-current="page"' : '' ?>>
                 <?php ui_icon('account', 'mdock-icon'); ?>
                 <span>Directory</span>
@@ -323,6 +327,15 @@ if ($shell) {
                 <?php ui_icon('lock', 'mdock-icon'); ?>
                 <span>Account</span>
             </a>
+            <?php if (can_switch_workspace($user)): ?>
+                <form method="post" class="mdock-ws-form">
+                    <?= form_action('switch_workspace', ['mode' => 'employee']) ?>
+                    <button type="submit" class="mdock-item is-ws-switch" title="Switch to your personal Employee Health workspace">
+                        <?php ui_icon('health', 'mdock-icon'); ?>
+                        <span>My Health</span>
+                    </button>
+                </form>
+            <?php endif; ?>
         </nav>
     <?php else: ?>
         <div class="mobile-sheet" id="mobile-sheet-records" data-mobile-sheet="records" role="dialog" aria-modal="true" aria-label="Clinic diagnostics menu" hidden>
@@ -338,10 +351,9 @@ if ($shell) {
                         <span><strong>Laboratory</strong><small>Results &amp; queue</small></span>
                     </a>
                     <div class="ms-sublinks">
-                        <a href="<?= h(url('intake', ['type' => 'laboratory'])) ?>">Upload Lab</a>
+                        <a class="is-dark" href="<?= h(url('reports')) ?>">Division Queue</a>
                         <a href="<?= h(url('diagnostics', ['cat' => 'laboratory', 'view' => 'results'])) ?>">Lab Results</a>
                         <a href="<?= h(url('diagnostics', ['cat' => 'laboratory', 'view' => 'interpretation'])) ?>">Interpretation</a>
-                        <a class="is-dark" href="<?= h(url('reports')) ?>">Division Queue</a>
                     </div>
                 </div>
                 <div class="mobile-sheet-card">
@@ -350,7 +362,6 @@ if ($shell) {
                         <span><strong>ECG</strong><small>Tracings &amp; notes</small></span>
                     </a>
                     <div class="ms-sublinks">
-                        <a href="<?= h(url('intake', ['type' => 'ecg'])) ?>">Upload ECG</a>
                         <a href="<?= h(url('diagnostics', ['cat' => 'ecg', 'view' => 'results'])) ?>">View ECG</a>
                         <a class="is-dark" href="<?= h(url('diagnostics', ['cat' => 'ecg', 'view' => 'interpretation'])) ?>">Interpretation</a>
                     </div>
@@ -361,7 +372,6 @@ if ($shell) {
                         <span><strong>X-Ray</strong><small>Films &amp; impressions</small></span>
                     </a>
                     <div class="ms-sublinks">
-                        <a href="<?= h(url('intake', ['type' => 'xray'])) ?>">Upload X-Ray</a>
                         <a href="<?= h(url('diagnostics', ['cat' => 'xray', 'view' => 'results'])) ?>">View X-Ray</a>
                         <a class="is-dark" href="<?= h(url('diagnostics', ['cat' => 'xray', 'view' => 'interpretation'])) ?>">Interpretation</a>
                     </div>
@@ -387,6 +397,15 @@ if ($shell) {
                 <button type="button" class="mobile-sheet-close" data-mobile-sheet-close aria-label="Close clinic tools menu">×</button>
             </div>
             <div class="mobile-sheet-list">
+                <?php if (can_switch_workspace($user)): ?>
+                    <form method="post" class="ms-ws-switch-form">
+                        <?= form_action('switch_workspace', ['mode' => 'employee']) ?>
+                        <button type="submit" class="nav-dd-item ms-ws-switch-btn">
+                            <span class="nav-dd-icon-box is-ws-personal"><?php ui_icon('health', 'nav-dd-icon'); ?></span>
+                            <span class="nav-dd-copy"><strong>Switch to My Health</strong><small>Open your personal Employee Workspace &amp; uploads</small></span>
+                        </button>
+                    </form>
+                <?php endif; ?>
                 <a class="nav-dd-item" href="<?= h(url('bp_rounds')) ?>"><span class="nav-dd-icon-box"><?php ui_icon('health', 'nav-dd-icon'); ?></span><span class="nav-dd-copy"><strong>Daily BP Rounds</strong><small>Scan paper BP sheets &amp; verify by division</small></span></a>
                 <a class="nav-dd-item" href="<?= h(url('followups')) ?>"><span class="nav-dd-icon-box"><?php ui_icon('clock', 'nav-dd-icon'); ?></span><span class="nav-dd-copy"><strong>Follow-Ups &amp; Recall</strong><small>Overdue check-ups, elevated BP &amp; flagged labs</small></span></a>
                 <a class="nav-dd-item" href="<?= h(url('employees')) ?>"><span class="nav-dd-icon-box"><?php ui_icon('users', 'nav-dd-icon'); ?></span><span class="nav-dd-copy"><strong>Employees Directory</strong><small>Search charts &amp; medical history</small></span></a>
@@ -434,6 +453,24 @@ if ($shell) {
             <img class="brand-logo" src="assets/enhanced-logo.png" alt="DepEd Regional Office I Employee Health Portal logo">
             <span><strong>Employee Health</strong><small>DepEd · Regional Office I</small></span>
         </div>
+<?php endif; ?>
+
+<?php if ($shell && can_switch_workspace($user) && $workspaceMode === 'employee'): ?>
+    <?php $wsReturnLabel = $user['role'] === 'ict' ? 'ICT Workspace' : 'Clinic Workspace'; ?>
+    <div class="ws-mode-ribbon" role="region" aria-label="Active workspace notice">
+        <div class="ws-mode-copy">
+            <?php ui_icon('health', 'ws-mode-ic'); ?>
+            <span class="ws-mode-full"><strong>Personal Employee Workspace (My Health)</strong> — viewing and uploading your own DepEd health records.</span>
+            <span class="ws-mode-short"><strong>My Health</strong> · Personal records</span>
+        </div>
+        <form method="post" class="ws-mode-form">
+            <?= form_action('switch_workspace', ['mode' => 'staff']) ?>
+            <button type="submit" class="ws-mode-btn">
+                <span>Back to <?= h($wsReturnLabel) ?></span>
+                <?php ui_icon('arrow-right', 'ws-mode-arr'); ?>
+            </button>
+        </form>
+    </div>
 <?php endif; ?>
 
 <?php if ($shell && !empty($user['must_change_password']) && $page !== 'security'): ?>

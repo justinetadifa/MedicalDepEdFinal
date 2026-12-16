@@ -2716,6 +2716,42 @@
   }
 }
 
+.welcome-ws-switch-form {
+  margin: -4px 0 0;
+  width: 100%;
+}
+
+.welcome-ws-switch-btn {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 46px;
+  padding: 0 18px;
+  border-radius: 14px;
+  border: 1.5px solid #cbd9f8;
+  background: #f4f7ff;
+  color: #1038b0;
+  font-size: 0.9rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.14s ease;
+}
+
+.welcome-ws-switch-btn:hover {
+  background: #e6eeff;
+  border-color: #1038b0;
+  color: #071e68;
+  transform: translateY(-1px);
+}
+
+.welcome-ws-ic {
+  width: 17px;
+  height: 17px;
+  flex-shrink: 0;
+}
+
 @media (prefers-reduced-motion: reduce) {
   /* Use calm zero-shift blur-to-focus dissolves (no dizzying slides) while keeping the waving mascot & green celebration alive. */
   ::view-transition-group(auth-brand),

@@ -379,7 +379,7 @@ if (!function_exists('hrd_render_lollipop')) {
                         <a class="hrd-pill-nav" href="<?= h(url('clinic', ['month' => $nextMonth, 'year' => $year])) ?>" aria-label="Next month">›</a>
                     <?php endif; ?>
                 </div>
-                <a class="hrd-pill-ghost" href="<?= h(url('intake')) ?>">Upload report</a>
+                <a class="hrd-pill-ghost" href="<?= h(url('bp_rounds')) ?>">Daily BP Rounds</a>
                 <a class="hrd-pill-cta" href="<?= h(url('visit_new')) ?>">
                     <span>Record visit</span>
                     <span class="hrd-cta-dot" aria-hidden="true">→</span>
@@ -1271,12 +1271,6 @@ if (!function_exists('hrd_render_lollipop')) {
                     </span>
                 </a>
                 <div class="emob-nav-acts">
-                    <?php if (can_switch_workspace($user)): ?>
-                        <form method="post" class="emob-switch-form">
-                            <?= form_action('switch_workspace', ['mode' => 'staff']) ?>
-                            <button type="submit" class="emob-pill-switch"><?= $user['role'] === 'ict' ? 'ICT' : 'Clinic' ?></button>
-                        </form>
-                    <?php endif; ?>
                     <a class="emob-orb-btn<?= !empty($employeeConsultBadge) ? ' has-reply' : '' ?>" href="<?= h(url('consults')) ?>" aria-label="My consultations" title="My consultations">
                         <?php ui_icon('message', 'emob-orb-ic'); ?>
                         <?php if (!empty($employeeConsultBadge)): ?>

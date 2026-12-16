@@ -1931,22 +1931,49 @@ input.year-input {
 .workspace-switch-btn {
   display: inline-flex;
   align-items: center;
-  min-height: 34px;
-  padding: 0 13px;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 14px;
   border-radius: 999px;
-  border: 1px solid #c6d7fb;
-  background: #edf3ff;
-  color: var(--accent-dark);
-  font-size: .78rem;
+  border: 1px solid #c3d5fa;
+  background: #eff4ff;
+  color: #1038b0;
+  font-size: .79rem;
   font-weight: 740;
   white-space: nowrap;
-  transition: background .15s ease, border-color .15s ease, color .15s ease;
+  cursor: pointer;
+  transition: background .16s ease, border-color .16s ease, color .16s ease, transform .14s ease, box-shadow .16s ease;
 }
 
 .workspace-switch-btn:hover {
-  background: var(--accent);
-  border-color: var(--accent);
+  background: #1038b0;
+  border-color: #1038b0;
   color: #ffffff;
+  transform: translateY(-1px);
+  box-shadow: 0 6px 16px rgba(16, 56, 176, 0.22);
+}
+
+.workspace-switch-btn.is-return {
+  background: #1038b0;
+  border-color: #1038b0;
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(16, 56, 176, 0.18);
+}
+
+.workspace-switch-btn.is-return:hover {
+  background: #071e68;
+  border-color: #071e68;
+  color: #ffffff;
+}
+
+.ws-switch-ic {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+
+.ws-lbl-short {
+  display: none;
 }
 
 .inline-access-form {
@@ -2966,6 +2993,11 @@ input.year-input {
     grid-template-columns: repeat(3, minmax(0, 1fr));
     max-width: 340px;
     margin-inline: auto;
+  }
+
+  body.workspace .mobile-dock.is-compact.has-4 {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    max-width: 372px;
   }
 
   .mdock-item {
@@ -23336,6 +23368,192 @@ body.mscan-open {
   }
 }
 
+/* ============================================================================
+ * Staff Workspace Switcher Ribbon, ICT Provisioning Pill & Mobile Switch Controls
+ * ============================================================================ */
+.emp-ict-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: #eff4ff;
+  border: 1px solid #cad9fb;
+  color: #1038b0;
+  font-size: 0.8rem;
+  font-weight: 560;
+  flex-shrink: 0;
+}
+
+.emp-ict-note strong {
+  font-weight: 740;
+  color: #071e68;
+}
+
+.emp-ict-note-ic {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  color: #1038b0;
+}
+
+.ws-mode-ribbon {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px 10px 16px;
+  margin-bottom: 16px;
+  border-radius: 16px;
+  background: linear-gradient(90deg, #eff4ff 0%, #f8faff 100%);
+  border: 1px solid #c6d8fc;
+  color: #0f256e;
+  box-shadow: 0 4px 14px rgba(16, 56, 176, 0.06);
+}
+
+.ws-mode-copy {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.85rem;
+  line-height: 1.35;
+  min-width: 0;
+}
+
+.ws-mode-copy strong {
+  color: #071e68;
+  font-weight: 740;
+}
+
+.ws-mode-ic {
+  width: 17px;
+  height: 17px;
+  color: #1038b0;
+  flex-shrink: 0;
+}
+
+.ws-mode-short {
+  display: none;
+}
+
+.ws-mode-form {
+  margin: 0;
+  flex-shrink: 0;
+}
+
+.ws-mode-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 0;
+  background: #1038b0;
+  color: #ffffff;
+  font-size: 0.8rem;
+  font-weight: 720;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background .16s ease, transform .14s ease;
+}
+
+.ws-mode-btn:hover {
+  background: #071e68;
+  transform: translateY(-1px);
+}
+
+.ws-mode-arr {
+  width: 14px;
+  height: 14px;
+}
+
+.sec-ws-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 34px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid #c3d5fa;
+  background: #eff4ff;
+  color: #1038b0;
+  font-size: 0.78rem;
+  font-weight: 740;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background .15s ease, border-color .15s ease, color .15s ease;
+}
+
+.sec-ws-btn:hover {
+  background: #1038b0;
+  border-color: #1038b0;
+  color: #ffffff;
+}
+
+.ms-ws-switch-form {
+  margin: 0 0 6px;
+  width: 100%;
+}
+
+.ms-ws-switch-btn {
+  width: 100%;
+  text-align: left;
+  cursor: pointer;
+  background: #eff4ff !important;
+  border: 1px solid #c6d8fc !important;
+}
+
+.nav-dd-icon-box.is-ws-personal {
+  background: #1038b0;
+  color: #ffffff;
+}
+
+.mdock-ws-form {
+  margin: 0;
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.mdock-item.is-ws-switch {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  color: #1038b0;
+}
+
+@media (max-width: 900px) {
+  .ws-lbl-full {
+    display: none;
+  }
+  .ws-lbl-short {
+    display: inline;
+  }
+  .ws-mode-ribbon {
+    padding: 9px 12px;
+    border-radius: 14px;
+    gap: 8px;
+  }
+  .ws-mode-full {
+    display: none;
+  }
+  .ws-mode-short {
+    display: inline;
+  }
+  .ws-mode-btn {
+    min-height: 32px;
+    padding: 0 11px;
+    font-size: 0.76rem;
+  }
+  .emp-ict-note {
+    width: 100%;
+    border-radius: 14px;
+    font-size: 0.78rem;
+  }
+}
+
 /* Keep official F010/F023 & Past Medical History print views on pure white paper */
 @media print {
   .lab-mob-panels {
@@ -23361,6 +23579,7 @@ body.mscan-open {
   .mobile-sheet,
   .mobile-sheet-backdrop,
   .default-pw-ribbon,
+  .ws-mode-ribbon,
   .qj-trigger-btn,
   .qj-backdrop,
   .pmh-print-btn,

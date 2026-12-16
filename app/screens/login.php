@@ -62,9 +62,9 @@
         ],
         default => [
             ['report', 'Review lab reports', 'Division-categorized triage queue', url('reports')],
-            ['upload', 'Upload lab reports', 'Batch OCR scan intake', url('intake', ['type' => 'laboratory'])],
+            ['health', 'Daily BP Rounds', 'Scan & verify division BP sheets', url('bp_rounds')],
+            ['clock', 'Follow-ups & recall', 'Overdue follow-ups & high-risk recalls', url('followups')],
             ['visit', 'Record clinic visits', 'Log SOAP notes and disposition', url('visit_new')],
-            ['calendar', 'Track APE status', 'Annual examination roster', url('ape')],
         ],
     };
     $changePwHref = url('security', ['prompt' => 'password']) . '#update-password';
@@ -212,10 +212,30 @@
                     <?php endforeach; ?>
                 </nav>
 
+                <?php
+                $wPrimaryLabel = $workspaceMode === 'employee'
+                    ? 'Open My Health'
+                    : ($user['role'] === 'ict' ? 'Open ICT Workspace' : 'Open Clinic Workspace');
+                ?>
                 <a class="auth-btn-primary welcome-fx fx-cta" href="<?= h(url(home_page($user))) ?>">
-                    <span>Open workspace</span>
+                    <span><?= h($wPrimaryLabel) ?></span>
                     <?php ui_icon('arrow-right', 'auth-btn-ic'); ?>
                 </a>
+                <?php if (can_switch_workspace($user)): ?>
+                    <?php
+                    $wAltMode = $workspaceMode === 'staff' ? 'employee' : 'staff';
+                    $wAltLabel = $workspaceMode === 'staff'
+                        ? 'Switch to My Health (Personal Workspace)'
+                        : ($user['role'] === 'ict' ? 'Switch to ICT Workspace' : 'Switch to Clinic Workspace');
+                    ?>
+                    <form method="post" class="welcome-ws-switch-form welcome-fx fx-cta">
+                        <?= form_action('switch_workspace', ['mode' => $wAltMode]) ?>
+                        <button type="submit" class="welcome-ws-switch-btn">
+                            <?php ui_icon($workspaceMode === 'staff' ? 'health' : ($user['role'] === 'ict' ? 'shield' : 'overview'), 'welcome-ws-ic'); ?>
+                            <span><?= h($wAltLabel) ?></span>
+                        </button>
+                    </form>
+                <?php endif; ?>
             </div>
         </section>
     </main>

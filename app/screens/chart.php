@@ -54,7 +54,7 @@ require __DIR__ . '/chart-heading.php'; ?>
             <?php swiss_lab_trend_suite($chartBioTrends, [], true, [
                 'compact' => true,
                 'employee_name' => (string)$employee['full_name'],
-                'upload_href' => url('intake', ['type' => 'laboratory', 'employee' => $employee['id']]),
+                'upload_href' => '',
             ]); ?>
         </section>
     <?php endif; ?>

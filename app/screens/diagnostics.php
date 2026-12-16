@@ -14,7 +14,7 @@ $diagCatMeta = [
         'title' => 'Laboratory Results',
         'short' => 'Laboratory',
         'icon' => 'flask',
-        'upload_label' => 'Upload Laboratory Result',
+        'upload_label' => $clinic ? 'Open Division Review Queue' : 'Upload Laboratory Result',
         'results_label' => 'Lab Results',
         'desc' => 'Filter longitudinal Chemistry, Hematology, Urinalysis, and Endocrinology results by test name and date.',
         'interp_desc' => 'Review clinician laboratory impressions alongside approved measurements and flagged reference comparisons.',
@@ -23,7 +23,7 @@ $diagCatMeta = [
         'title' => 'ECG Results',
         'short' => 'ECG',
         'icon' => 'ecg',
-        'upload_label' => 'Upload ECG Result',
+        'upload_label' => $clinic ? 'Open Division Review Queue' : 'Upload ECG Result',
         'results_label' => 'View ECG Results',
         'desc' => 'Inspect uploaded electrocardiogram tracings, scanned reports, and review status.',
         'interp_desc' => 'View and record formal physician/nurse ECG interpretations and rhythm impressions.',
@@ -32,7 +32,7 @@ $diagCatMeta = [
         'title' => 'X-Ray Results',
         'short' => 'X-Ray',
         'icon' => 'xray',
-        'upload_label' => 'Upload X-Ray Result',
+        'upload_label' => $clinic ? 'Open Division Review Queue' : 'Upload X-Ray Result',
         'results_label' => 'View X-Ray Results',
         'desc' => 'Inspect uploaded Chest X-Ray films, radiology reports, and clinic approval status.',
         'interp_desc' => 'View and record formal radiology and physician Chest X-Ray interpretations.',
@@ -70,12 +70,13 @@ $diagUrl = static function (array $overrides = []) use ($diagCat, $diagView, $di
     return url('diagnostics', $clean);
 };
 
-$uploadHref = $diagCat === 'treatment'
-    ? ($clinic ? url('visit_new', $diagEmployeeId > 0 ? ['employee' => $diagEmployeeId] : []) : url('consults'))
-    : url('intake', array_filter([
-        'type' => $diagCat,
-        'employee' => $clinic && $diagEmployeeId > 0 ? $diagEmployeeId : '',
-    ]));
+$uploadHref = $clinic
+    ? ($diagCat === 'treatment'
+        ? url('visit_new', $diagEmployeeId > 0 ? ['employee' => $diagEmployeeId] : [])
+        : url('reports', ['status' => 'needs_review']))
+    : ($diagCat === 'treatment'
+        ? url('consults')
+        : url('intake', ['type' => $diagCat]));
 
 $hasFilters = $search !== '' || $diagFrom !== '' || $diagTo !== '' || $diagPanel !== '' || $diagStatus !== 'all' || ($clinic && $diagEmployeeId > 0);
 
@@ -141,8 +142,8 @@ $panelLabelMap = [
                 <a class="button secondary" href="<?= h(url('reports')) ?>">My uploads</a>
             <?php endif; ?>
             <a class="button primary diag-upload-cta" href="<?= h($uploadHref) ?>">
-                <?php ui_icon($diagCat === 'treatment' ? 'visit' : 'upload', 'diag-btn-icon'); ?>
-                <span><?= h($clinic ? $meta['upload_label'] : ($diagCat === 'treatment' ? 'Consults' : 'Upload')) ?></span>
+                <?php ui_icon($clinic ? ($diagCat === 'treatment' ? 'visit' : 'overview') : ($diagCat === 'treatment' ? 'visit' : 'upload'), 'diag-btn-icon'); ?>
+                <span><?= h($clinic ? ($diagCat === 'treatment' ? 'Record Treatment / Visit' : 'Division Review Queue') : ($diagCat === 'treatment' ? 'Consults' : 'Upload')) ?></span>
             </a>
         </div>
     </div>
@@ -431,8 +432,8 @@ $panelLabelMap = [
                 </div>
                 <?php if ($clinic): ?>
                     <div class="actions">
-                        <a class="button secondary" href="<?= h(url('intake', array_filter(['type' => 'laboratory', 'employee' => $diagEmployeeId > 0 ? $diagEmployeeId : '']))) ?>">
-                            <?php ui_icon('upload', 'diag-btn-icon'); ?><span>Batch upload &amp; OCR</span>
+                        <a class="button secondary" href="<?= h(url('reports', ['status' => 'needs_review'])) ?>">
+                            <?php ui_icon('overview', 'diag-btn-icon'); ?><span>Division review queue</span>
                         </a>
                     </div>
                 <?php endif; ?>
@@ -497,8 +498,8 @@ $panelLabelMap = [
                 <div class="consult-empty-box">
                     <span class="consult-empty-orb" aria-hidden="true"><?php ui_icon('flask'); ?></span>
                     <h3>No approved laboratory rows match this filter</h3>
-                    <p>Upload scanned laboratory sheets for OCR extraction, or broaden your panel and date filters.</p>
-                    <a class="consult-empty-cta" href="<?= h($uploadHref) ?>">Upload Laboratory Result →</a>
+                    <p><?= $clinic ? 'Employee-submitted laboratory reports appear here once reviewed and approved, or broaden your panel and date filters.' : 'Upload scanned laboratory sheets for OCR extraction, or broaden your panel and date filters.' ?></p>
+                    <a class="consult-empty-cta" href="<?= h($uploadHref) ?>"><?= h($meta['upload_label']) ?> →</a>
                 </div>
             <?php endif; ?>
         </section>
@@ -587,7 +588,7 @@ $panelLabelMap = [
                 <div class="consult-empty-box">
                     <span class="consult-empty-orb" aria-hidden="true"><?php ui_icon($meta['icon']); ?></span>
                     <h3>No ECG results uploaded yet</h3>
-                    <p>Upload one or multiple scanned 12-lead ECG tracings (PDF, JPG, or PNG) to build your digital ECG view.</p>
+                    <p><?= $clinic ? 'Employee-submitted 12-lead ECG tracings will appear here for clinic review and interpretation.' : 'Upload one or multiple scanned 12-lead ECG tracings (PDF, JPG, or PNG) to build your digital ECG view.' ?></p>
                     <a class="consult-empty-cta" href="<?= h($uploadHref) ?>"><?= h($meta['upload_label']) ?></a>
                 </div>
             </section>
@@ -611,7 +612,7 @@ $panelLabelMap = [
                 <div class="consult-empty-box">
                     <span class="consult-empty-orb" aria-hidden="true"><?php ui_icon($meta['icon']); ?></span>
                     <h3>No X-Ray results uploaded yet</h3>
-                    <p>Upload one or multiple scanned Chest X-Ray films or radiology reports (PDF, JPG, or PNG) to build your visual radiology record.</p>
+                    <p><?= $clinic ? 'Employee-submitted Chest X-Ray films and radiology reports will appear here for clinic review and interpretation.' : 'Upload one or multiple scanned Chest X-Ray films or radiology reports (PDF, JPG, or PNG) to build your visual radiology record.' ?></p>
                     <a class="consult-empty-cta" href="<?= h($uploadHref) ?>"><?= h($meta['upload_label']) ?></a>
                 </div>
             </section>
@@ -881,7 +882,7 @@ $panelLabelMap = [
                 <div class="consult-empty-box">
                     <span class="consult-empty-orb" aria-hidden="true"><?php ui_icon('notes'); ?></span>
                     <h3>No <?= h($meta['short']) ?> reports available for interpretation</h3>
-                    <p>Upload <?= h($meta['short']) ?> results first so clinicians can review and document formal impressions.</p>
+                    <p><?= $clinic ? 'Employee-submitted ' . h($meta['short']) . ' reports appear here once received so clinicians can document formal impressions.' : 'Upload ' . h($meta['short']) . ' results first so clinicians can review and document formal impressions.' ?></p>
                     <a class="consult-empty-cta" href="<?= h($uploadHref) ?>"><?= h($meta['upload_label']) ?> →</a>
                 </div>
             </section>

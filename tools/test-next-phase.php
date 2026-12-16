@@ -300,8 +300,13 @@ try {
         'Audit log records created, escalated_doctor, and visit_linked cleanly without storing clinical notes');
 
     // === 9. EMPLOYEE-FIRST DUAL ACCESS & SELF-TRIAGE GUARD ===
-    ok(can_switch_workspace($nurseAcc) === true && can_switch_workspace($maraAcc) === false,
-        'Linked Nurse employee (Celia Navarro) can switch between Clinic View and My Health');
+    ok(
+        can_switch_workspace($nurseAcc) === true
+        && can_switch_workspace($doctorAcc) === true
+        && can_switch_workspace($ictAcc) === true
+        && can_switch_workspace($maraAcc) === false,
+        'Linked Nurse, Doctor, and ICT accounts can switch between Staff Workspace and My Health (while standard Employee cannot)'
+    );
     $celiaRep = create_report($db, 5, 2026, 2, null, [
         'fields' => ['report_no' => 'CELIA-1', 'report_date' => '2026-11-28', 'laboratory' => 'Fictional Lab'],
         'results' => [['test_name' => 'Total cholesterol', 'result_value' => '230', 'unit' => 'mg/dL', 'reference_range' => '< 200', 'panel' => 'Chemistry']],
