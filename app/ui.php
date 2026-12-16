@@ -18,7 +18,7 @@ const PAGE_TITLES = [
     'visits' => 'Clinic visits', 'visit_new' => 'Record clinic visit', 'visit' => 'Clinic visit', 'summary' => 'Clinic reports',
     'bp_rounds' => 'Daily BP Rounds', 'bp_round' => 'Review BP Round', 'followups' => 'Follow-ups & recall',
     'consults' => 'Consultations', 'consult' => 'Consultation details', 'consult_new' => 'Request consultation', 'checkin' => 'Request consultation',
-    'accounts' => 'User directory', 'audit' => 'Security & audit', 'security' => 'Account & security', 'avatar' => 'Profile photo',
+    'accounts' => 'User directory', 'audit' => 'Security & audit', 'security' => 'Account & settings', 'avatar' => 'Profile photo',
     'print_ape' => 'APE health profile',
 ];
 
@@ -75,9 +75,79 @@ function ui_icon(string $name, string $class = 'icon'): void
         'chevron-down' => '<path d="m6 9 6 6 6-6"/>',
         'mail' => '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',
         'shield' => '<path d="M12 3 4.5 6.2v5.4c0 4.6 3.2 8.7 7.5 9.9 4.3-1.2 7.5-5.3 7.5-9.9V6.2L12 3Z"/><path d="m9 12 2 2 4-4"/>',
+        'sun' => '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/>',
+        'moon' => '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/>',
+        'monitor' => '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8m-4-4v4"/>',
+        'type' => '<path d="M4 7V5h16v2M9 19h6M12 5v14"/>',
+        'mic' => '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 10a7 7 0 0 0 14 0m-7 7v4m-3 0h6"/>',
+        'stop-square' => '<rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" stroke="none"/>',
+        'volume' => '<path d="M11 5 6 9H3v6h3l5 4V5Z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/>',
+        'sliders' => '<path d="M4 6h16M4 12h16M4 18h16"/><circle cx="8" cy="6" r="2" fill="currentColor"/><circle cx="16" cy="12" r="2" fill="currentColor"/><circle cx="10" cy="18" r="2" fill="currentColor"/>',
+        'contrast' => '<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18V3Z" fill="currentColor" stroke="none"/>',
+        'swatch' => '<circle cx="8.5" cy="8.5" r="3.2"/><circle cx="15.5" cy="8.5" r="3.2"/><circle cx="12" cy="15.2" r="3.2"/>',
     };
     ?><svg class="<?= h($class) ?>" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor"
         stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><?= $shape ?></svg><?php
+}
+
+/**
+ * Read validated non-sensitive display & accessibility preferences (theme, font scale,
+ * high-contrast mode, colorblind-safe palette) from browser cookies so PHP emits the
+ * active root classes on <html> on first paint with zero flash under strict CSP.
+ *
+ * @return array{theme:string, font:string, hc:bool, cb:bool, html_classes:string}
+ */
+function ui_display_preferences(): array
+{
+    $rawTheme = strtolower(trim((string)($_COOKIE['deped_ui_theme'] ?? 'light')));
+    $theme = in_array($rawTheme, ['light', 'dark', 'system'], true) ? $rawTheme : 'light';
+    $rawFont = strtolower(trim((string)($_COOKIE['deped_ui_font'] ?? 'md')));
+    $font = in_array($rawFont, ['sm', 'md', 'lg', 'xl'], true) ? $rawFont : 'md';
+    $hc = (string)($_COOKIE['deped_ui_hc'] ?? '0') === '1';
+    $cb = (string)($_COOKIE['deped_ui_cb'] ?? '0') === '1';
+
+    $classes = ['theme-' . $theme, 'fs-' . $font];
+    if ($theme === 'dark') {
+        $classes[] = 'is-dark-active';
+    }
+    if ($hc) {
+        $classes[] = 'a11y-hc';
+    }
+    if ($cb) {
+        $classes[] = 'a11y-cb';
+    }
+    return [
+        'theme' => $theme,
+        'font' => $font,
+        'hc' => $hc,
+        'cb' => $cb,
+        'html_classes' => implode(' ', $classes),
+    ];
+}
+
+/**
+ * Render an accessible, CSP-compliant Web Speech API Voice Dictation toolbar (en-PH / fil-PH)
+ * paired with any consultation textarea by ID. Never auto-submits; inserts editable text cleanly.
+ */
+function voice_dictation_toolbar(string $targetId, string $label = 'Voice dictation', bool $compact = false): void
+{
+    ?>
+    <div class="vd-bar<?= $compact ? ' is-compact' : '' ?>" data-voice-dictation data-vd-target="<?= h($targetId) ?>">
+        <div class="vd-controls">
+            <button type="button" class="vd-btn" data-vd-toggle aria-pressed="false" aria-label="<?= h($label) ?>">
+                <span class="vd-ic-mic" aria-hidden="true"><?php ui_icon('mic', 'vd-ic'); ?></span>
+                <span class="vd-ic-stop" aria-hidden="true" hidden><?php ui_icon('stop-square', 'vd-ic'); ?></span>
+                <span class="vd-btn-lbl" data-vd-label>Dictate</span>
+                <span class="vd-timer numeric" data-vd-timer hidden>0:00</span>
+            </button>
+            <div class="vd-lang-seg" role="group" aria-label="Dictation language">
+                <button type="button" class="vd-lang-btn is-active" data-vd-lang="en-PH" aria-pressed="true" title="English (Philippines)">EN</button>
+                <button type="button" class="vd-lang-btn" data-vd-lang="fil-PH" aria-pressed="false" title="Filipino / Tagalog">FIL</button>
+            </div>
+        </div>
+        <span class="vd-status" data-vd-status aria-live="polite">Speak in English or Filipino · review before sending</span>
+    </div>
+    <?php
 }
 
 /**

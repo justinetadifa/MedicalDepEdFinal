@@ -100,11 +100,12 @@ Your home screen summarizes:
 - **Printing Approved Lab Results:** Open any approved laboratory report and click **Print / Save as PDF**. *(Pending unreviewed drafts cannot be printed.)*
 - **Medical History:** View your chronological timeline across APE cycles, visits, labs, and confirmed Daily BP Rounds.
 
-### 3.5 Requesting an Online Consultation
+### 3.5 Requesting an Online Consultation (Typing or Voice Dictation)
 1. Open **My consultations** → click **New consultation** *(or click **Discuss with clinic** directly from an approved lab result or biomarker chart)*.
 2. Select your reason for consultation and review your prefilled health history summary (updating any current symptoms, medications, or allergies for this check-in).
-3. If you report urgent red-flag symptoms (such as chest pain, shortness of breath, severe headache with blurred vision, or fainting), follow the on-screen urgent medical notice immediately.
-4. Submit your request. You can read clinic replies and send follow-up messages in **My consultations**. *(Private clinic internal notes and unshared working drafts are never mixed into your thread.)*
+3. You may either **type** your concern or click **Dictate** (choose **EN** for English or **FIL** for Filipino/Tagalog in Chrome, Edge, or Safari over HTTPS) to transcribe your voice directly into the editable box. Always review and edit transcribed text before submitting.
+4. If you report urgent red-flag symptoms (such as chest pain, shortness of breath, severe headache with blurred vision, or fainting), follow the on-screen urgent medical notice immediately.
+5. Submit your request. You can read clinic replies (or click **Listen** to hear clinic guidance read aloud offline) and send follow-up replies in **My consultations**. *(Private clinic internal notes and unshared working drafts are never mixed into your thread.)*
 
 ---
 
@@ -212,8 +213,12 @@ Open **Security & audit** (`?page=audit`) from the top navigation bar (or **Audi
 
 ## 6. Account Security, Privacy & Session Rules
 
-Open **Account & security** (click your profile photo/name in the top-right corner) at any time to manage:
+Open **Account & settings** (click your profile photo/name in the top-right corner) at any time to manage:
 
+- **Display & Accessibility (Dark Mode, Text Size, High-Contrast & Colorblind-Safe):**
+  - Switch between **Light**, **Dark**, and **System** appearance and adjust text size across **Compact (14px)**, **Default (15px)**, **Large (16.5px)**, and **Extra Large (18px)**.
+  - Toggle **High-contrast mode** for sharp borders, solid headers, and maximum readability in low-vision or bright outdoor conditions.
+  - Toggle **Colorblind-safe palette & indicators** to switch status pills and charts to an Okabe-Ito colorblind-safe palette paired with non-color symbols (`✓`, `▲`, `◆`, `▼`), distinct borders, and dashed vs. solid BP trend lines so meaning never relies on color alone. Preferences save automatically on your device without affecting official white-paper printouts.
 - **Profile Photo:** Upload or change your profile photo (JPG, PNG, or WebP up to **10 MB**; automatically center-cropped and re-encoded to a compact square JPEG with EXIF metadata stripped) or click **Remove**.
 - **Password Management:** Update your personal password anytime using the live strength meter and rule checklist.
 - **Device Sessions (`Sign out others`):** Sessions automatically lock after **30 minutes of inactivity** (and expire after **12 hours** maximum). If you ever leave the portal open on a shared clinic or office workstation, click **Sign out others** to immediately revoke every other active browser session while keeping your current session signed in.

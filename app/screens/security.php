@@ -30,8 +30,8 @@ $workspaceAccessLabel = can_switch_workspace($user)
 
 <div class="page-heading sec-heading">
     <div>
-        <h1>Account &amp; security</h1>
-        <p>Manage your DepEd profile photo, sign-in password, and workspace access.</p>
+        <h1>Account &amp; settings</h1>
+        <p>Manage your DepEd profile photo, appearance, text size, password, and workspace access.</p>
     </div>
 </div>
 
@@ -166,8 +166,153 @@ $workspaceAccessLabel = can_switch_workspace($user)
         </div>
     </aside>
 
-    <!-- Right Column: Tactile Password Security Card with Live Strength & Requirements Meter -->
-    <section class="card panel sec-pw-card<?= $promptPassword ? ' is-spotlight' : '' ?>" id="update-password" tabindex="-1">
+    <!-- Right Column: Display & Accessibility Settings + Password Security Card -->
+    <div class="sec-right-col">
+        <?php
+        $curTheme = $uiPrefs['theme'] ?? 'light';
+        $curFont = $uiPrefs['font'] ?? 'md';
+        $curHc = !empty($uiPrefs['hc']);
+        $curCb = !empty($uiPrefs['cb']);
+        $isCustomDisplay = $curTheme !== 'light' || $curFont !== 'md' || $curHc || $curCb;
+        $fontLabels = [
+            'sm' => ['Compact', '14px'],
+            'md' => ['Default', '15px'],
+            'lg' => ['Large', '16.5px'],
+            'xl' => ['Extra Large', '18px'],
+        ];
+        ?>
+        <section class="card panel sec-display-card" id="display-settings" data-display-settings aria-labelledby="display-settings-title">
+            <div class="sec-disp-head">
+                <div>
+                    <span class="sec-disp-kicker"><?php ui_icon('sliders', 'sec-disp-kicker-ic'); ?><span>Display &amp; Accessibility</span></span>
+                    <h2 id="display-settings-title">Appearance &amp; text size</h2>
+                    <p class="sec-pw-sub">Applies immediately across all screens and remembers your preference on this device.</p>
+                </div>
+                <span class="sec-disp-saved" data-disp-saved aria-live="polite">Saved</span>
+            </div>
+
+            <!-- Appearance Theme Visual Cards (Light / Dark / System Auto) -->
+            <div class="sec-disp-block">
+                <div class="sec-disp-label-row">
+                    <span class="sec-field-label">Appearance</span>
+                    <span class="sec-disp-current" data-theme-label><?= h(ucfirst($curTheme)) ?></span>
+                </div>
+                <div class="sec-theme-grid" role="radiogroup" aria-label="Portal color appearance">
+                    <?php foreach ([
+                        'light'  => ['Light',  'Bright paper canvas',   'sun',     'is-light'],
+                        'dark'   => ['Dark',   'Low-glare obsidian',    'moon',    'is-dark'],
+                        'system' => ['System', 'Matches your device',   'monitor', 'is-system'],
+                    ] as $tKey => [$tTitle, $tSub, $tIcon, $tSwatchCls]):
+                        $tSel = $curTheme === $tKey;
+                    ?>
+                        <button type="button"
+                                class="sec-theme-opt<?= $tSel ? ' is-selected' : '' ?>"
+                                data-set-theme="<?= h($tKey) ?>"
+                                role="radio"
+                                aria-checked="<?= $tSel ? 'true' : 'false' ?>">
+                            <span class="sec-theme-swatch <?= h($tSwatchCls) ?>" aria-hidden="true">
+                                <span class="sw-bar"></span>
+                                <span class="sw-body">
+                                    <span class="sw-card is-accent"></span>
+                                    <span class="sw-card"></span>
+                                </span>
+                            </span>
+                            <span class="sec-theme-meta">
+                                <?php ui_icon($tIcon, 'sec-theme-ic'); ?>
+                                <strong><?= h($tTitle) ?></strong>
+                            </span>
+                            <small><?= h($tSub) ?></small>
+                        </button>
+                    <?php endforeach; ?>
+                </div>
+            </div>
+
+            <!-- Dynamic Type Font Size Scale (Compact / Default / Large / Extra Large) -->
+            <div class="sec-disp-block">
+                <div class="sec-disp-label-row">
+                    <span class="sec-field-label">Text size</span>
+                    <div class="sec-disp-right-meta">
+                        <span class="sec-disp-current numeric" data-font-label><?= h($fontLabels[$curFont][0] . ' · ' . $fontLabels[$curFont][1]) ?></span>
+                        <button type="button" class="sec-disp-reset" data-disp-reset<?= !$isCustomDisplay ? ' hidden' : '' ?>>Reset all</button>
+                    </div>
+                </div>
+                <div class="sec-font-seg" role="radiogroup" aria-label="Portal text size">
+                    <?php foreach ($fontLabels as $fKey => [$fName, $fPx]):
+                        $fSel = $curFont === $fKey;
+                    ?>
+                        <button type="button"
+                                class="sec-font-opt is-<?= h($fKey) ?><?= $fSel ? ' is-selected' : '' ?>"
+                                data-set-font="<?= h($fKey) ?>"
+                                role="radio"
+                                aria-checked="<?= $fSel ? 'true' : 'false' ?>">
+                            <span class="sec-font-aa" aria-hidden="true">Aa</span>
+                            <span class="sec-font-name"><?= h($fName) ?></span>
+                        </button>
+                    <?php endforeach; ?>
+                </div>
+            </div>
+
+            <!-- Visual & Color Adjustments (High-Contrast + Colorblind-Safe Indicators) -->
+            <div class="sec-disp-block">
+                <div class="sec-disp-label-row">
+                    <span class="sec-field-label">Visual &amp; color adjustments</span>
+                </div>
+                <div class="sec-a11y-list">
+                    <div class="sec-a11y-row">
+                        <span class="sec-a11y-ic" aria-hidden="true"><?php ui_icon('contrast'); ?></span>
+                        <div class="sec-a11y-copy">
+                            <strong id="lbl-a11y-hc">High-contrast mode</strong>
+                            <small>Sharp borders, solid headers, and maximum contrast for low vision or bright outdoor light.</small>
+                        </div>
+                        <button type="button"
+                                class="ios-switch<?= $curHc ? ' is-on' : '' ?>"
+                                data-toggle-hc
+                                role="switch"
+                                aria-labelledby="lbl-a11y-hc"
+                                aria-checked="<?= $curHc ? 'true' : 'false' ?>">
+                            <span class="ios-switch-thumb" aria-hidden="true"></span>
+                        </button>
+                    </div>
+
+                    <div class="sec-a11y-row">
+                        <span class="sec-a11y-ic" aria-hidden="true"><?php ui_icon('swatch'); ?></span>
+                        <div class="sec-a11y-copy">
+                            <strong id="lbl-a11y-cb">Colorblind-safe palette &amp; indicators</strong>
+                            <small>Replaces red/green and blue/yellow pairs with Okabe-Ito colors plus symbols (✓ ▲ ◆) and dashed chart patterns.</small>
+                        </div>
+                        <button type="button"
+                                class="ios-switch<?= $curCb ? ' is-on' : '' ?>"
+                                data-toggle-cb
+                                role="switch"
+                                aria-labelledby="lbl-a11y-cb"
+                                aria-checked="<?= $curCb ? 'true' : 'false' ?>">
+                            <span class="ios-switch-thumb" aria-hidden="true"></span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Live Clinical Readability & Indicator Preview -->
+                <div class="sec-font-preview" aria-label="Live display and indicator preview">
+                    <div class="sec-fp-row">
+                        <span class="sec-fp-kicker">LIVE PREVIEW</span>
+                        <div class="sec-fp-pills">
+                            <span class="sec-fp-pill is-ok">Normal</span>
+                            <span class="sec-fp-pill is-warn">Pending</span>
+                            <span class="sec-fp-pill is-high">High alert</span>
+                        </div>
+                    </div>
+                    <strong class="sec-fp-val numeric">Blood Pressure: 118/77 mmHg</strong>
+                    <p class="sec-fp-copy">Your lab results, status badges, and charts update immediately so meaning never depends on color alone.</p>
+                    <div class="sec-fp-legend" aria-hidden="true">
+                        <span class="sec-fp-lg-item"><i class="sec-fp-line is-sys"></i><span>Systolic</span></span>
+                        <span class="sec-fp-lg-item"><i class="sec-fp-line is-dia"></i><span>Diastolic</span></span>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Tactile Password Security Card with Live Strength & Requirements Meter -->
+        <section class="card panel sec-pw-card<?= $promptPassword ? ' is-spotlight' : '' ?>" id="update-password" tabindex="-1">
         <div class="sec-pw-head">
             <span class="sec-gold-rule" aria-hidden="true"></span>
             <div class="sec-pw-title-row">
@@ -269,7 +414,8 @@ $workspaceAccessLabel = can_switch_workspace($user)
                 <span>6-digit email sign-in codes remain available anytime if you forget your password.</span>
             </p>
         </form>
-    </section>
+        </section>
+    </div>
 </div>
 
 <?php if ($workspaceMode === 'employee' && $linkedEmp):

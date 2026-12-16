@@ -380,7 +380,10 @@ $missingFields = $apeHistoryPrefill['missing_profile_fields'] ?? [];
 
                 <!-- Open Question -->
                 <div class="creq-field cf-field">
-                    <label for="consult-note-input">What would you like the clinic to know? <?= $finding ? '<span class="opt-tag">(optional)</span>' : '<span class="req-star" aria-hidden="true">*</span>' ?></label>
+                    <div class="vd-field-head">
+                        <label for="consult-note-input">What would you like the clinic to know? <?= $finding ? '<span class="opt-tag">(optional)</span>' : '<span class="req-star" aria-hidden="true">*</span>' ?></label>
+                    </div>
+                    <?php voice_dictation_toolbar('consult-note-input', 'Dictate your symptoms or message'); ?>
                     <textarea id="consult-note-input" name="employee_note" rows="4" maxlength="1500"
                               placeholder="Describe your symptoms, questions, recent readings, or what kind of guidance you need from the clinic."
                               <?= $finding ? '' : 'required' ?>><?= h($savedNote) ?></textarea>

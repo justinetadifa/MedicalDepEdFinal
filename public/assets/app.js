@@ -5334,85 +5334,468 @@ if (mobileSheets.length && mobileSheetTriggers.length) {
         });
     }
 
-    // 20B. Clinic Quick-Jump Employee & Tool Command Palette (Ctrl+K / Cmd+K)
+    // Shared Display & Accessibility API populated by Section 20F so Ctrl+K & Alt+D can toggle live anywhere
+    let portalDisplayApi = null;
+
+    // 20B. Unified Raycast/Spotlight Command Palette & Global Keyboard Shortcuts (Ctrl+K / Cmd+K / G-chords / Alt+D)
     const qjModal = document.querySelector("[data-qj-modal]");
     if (qjModal) {
-        const qjEndpoint = qjModal.getAttribute("data-qj-endpoint") || "?page=employee_quick_search";
+        const qjMode = qjModal.getAttribute("data-qj-mode") || "clinic";
+        const qjEndpoint = qjModal.getAttribute("data-qj-endpoint") || "";
         const qjInput = qjModal.querySelector("[data-qj-input]");
+        const qjClearBtn = qjModal.querySelector("[data-qj-clear]");
         const qjResults = qjModal.querySelector("[data-qj-results]");
+        const qjToast = qjModal.querySelector("[data-qj-toast]");
+        const qjTabs = Array.from(qjModal.querySelectorAll("[data-qj-tab]"));
         const qjOpenBtns = Array.from(document.querySelectorAll("[data-qj-open]"));
         const qjCloseBtns = Array.from(qjModal.querySelectorAll("[data-qj-close]"));
+        const qjChordHud = document.querySelector("[data-qj-chord-hud]");
+
+        const isMac = /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent || "");
+        if (isMac) {
+            document.querySelectorAll("[data-qj-kbd]").forEach(el => { el.textContent = "⌘ K"; });
+        }
+
+        let qjCommands = [];
+        try {
+            const raw = qjModal.getAttribute("data-qj-commands") || "[]";
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed)) qjCommands = parsed;
+        } catch {
+            qjCommands = [];
+        }
+
+        const QJ_GROUP_TITLES = {
+            clinical: "Clinical Workflows",
+            diagnostics: "Diagnostics & Panels",
+            exports: "Reports & Exports",
+            actions: "Quick Actions",
+            records: "My Health Records",
+            directory: "ICT Account Directory",
+            display: "Workspace & Display",
+        };
+
+        const QJ_ICON_PATHS = {
+            health: "M3 10h3.5l2.2-5 3.3 10 2.2-5H19",
+            upload: "M12 15V4m0 0-4 4m4-4 4 4M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2",
+            report: "M7 3h7l5 5v11a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zm6 1v5h5M8 13h8M8 17h5",
+            clock: "M12 7v5l3 2m6-2a9 9 0 1 1-18 0 9 9 0 0 1 18 0z",
+            message: "M20 11a7 7 0 0 1-7 7H7l-4 3V11a7 7 0 0 1 7-7h3a7 7 0 0 1 7 7z",
+            overview: "M4 4h7v7H4V4zm9 0h7v7h-7V4zM4 13h7v7H4v-7zm9 0h7v7h-7v-7z",
+            users: "M16 19v-1a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v1m17 0v-1a4 4 0 0 0-3-3.85M12 7a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0zm5.5 1a2.5 2.5 0 1 1 0-5",
+            calendar: "M7 3v3m10-3v3M4 9h16M5 6h14a1 1 0 0 1 1 1v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a1 1 0 0 1 1-1z",
+            visit: "M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m-11 0h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2zm7 4v5m-2.5-2.5h5",
+            chart: "M4 19h16M7 16v-5m5 5V6m5 10v-8",
+            flask: "M9 3h6m-5 0v5.5L5.2 17a2 2 0 0 0 1.7 3h10.2a2 2 0 0 0 1.7-3L14 8.5V3",
+            notes: "M5 5h14M5 10h14M5 15h9",
+            ecg: "M2 12h4l2-6 3.5 12 2.5-8 1.5 2H22",
+            xray: "M5 4h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zm7 3v10m-4-7h8m-7 3.5h6",
+            print: "M7 8V4h10v4M6 17H4a1 1 0 0 1-1-1v-6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v6a1 1 0 0 1-1 1h-2M7 14h10v6H7v-6z",
+            download: "M12 4v11m0 0-4-4m4 4 4-4M4 17v2a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-2",
+            history: "M4 12a8 8 0 1 0 2.3-5.6L4 8.7M4 4v4.7h4.7M12 8v4l2.5 2.5",
+            account: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm-7 8a7 7 0 0 1 14 0",
+            shield: "M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6l7-3z",
+            eye: "M2 12s3.8-6 10-6 10 6 10 6-3.8 6-10 6-10-6-10-6zm10 2.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z",
+            lock: "M7 11V8a5 5 0 0 1 10 0v3m-11 0h12a1 1 0 0 1 1 1v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7a1 1 0 0 1 1-1z",
+        };
+
+        let qjActiveTab = "all";
+        let qjEmployees = [];
+        let qjEmpLoading = false;
+        let qjEmpLoadedOnce = false;
         let qjTimer = 0;
         let qjAbort = null;
         let qjLastFocus = null;
-        let qjActiveIdx = -1;
+        let qjActiveIdx = 0;
+        let qjToastTimer = 0;
+        let qjChordTimer = 0;
+        let qjChordActive = false;
 
-        function closeQj() {
-            if (qjModal.hidden) return;
-            qjModal.hidden = true;
-            document.body.classList.remove("qj-open");
-            qjLastFocus?.focus();
+        // Build exact 2-key 'g <key>' chord map strictly from this workspace's RBAC-filtered commands
+        const qjGChords = new Map();
+        qjCommands.forEach(cmd => {
+            if (!cmd.chord) return;
+            const norm = String(cmd.chord).trim().toLowerCase();
+            if (norm.startsWith("g ") && norm.length === 3) {
+                qjGChords.set(norm.charAt(2), cmd);
+            }
+        });
+
+        function createSvgIcon(iconName) {
+            const ns = "http://www.w3.org/2000/svg";
+            const svg = document.createElementNS(ns, "svg");
+            svg.setAttribute("viewBox", "0 0 24 24");
+            svg.setAttribute("fill", "none");
+            svg.setAttribute("stroke", "currentColor");
+            svg.setAttribute("stroke-width", "1.9");
+            svg.setAttribute("stroke-linecap", "round");
+            svg.setAttribute("stroke-linejoin", "round");
+            svg.setAttribute("aria-hidden", "true");
+            const path = document.createElementNS(ns, "path");
+            path.setAttribute("d", QJ_ICON_PATHS[iconName] || QJ_ICON_PATHS.overview);
+            svg.appendChild(path);
+            return svg;
+        }
+
+        function formatChordKeys(chord) {
+            if (!chord) return [];
+            const raw = String(chord).trim();
+            if (raw.toLowerCase() === "alt+d") {
+                return isMac ? ["⌥", "D"] : ["Alt", "D"];
+            }
+            return raw.toUpperCase().split(/\s+/);
+        }
+
+        function showQjToast(msg) {
+            if (!qjToast) return;
+            qjToast.textContent = msg;
+            qjToast.hidden = false;
+            window.clearTimeout(qjToastTimer);
+            qjToastTimer = window.setTimeout(() => { qjToast.hidden = true; }, 2200);
+        }
+
+        function showChordHud(title, items, durationMs = 1800) {
+            if (!qjChordHud) return;
+            qjChordHud.replaceChildren();
+            const head = document.createElement("span");
+            head.className = "qj-hud-title";
+            head.textContent = title;
+            qjChordHud.append(head);
+            if (items && items.length) {
+                const strip = document.createElement("span");
+                strip.className = "qj-hud-keys";
+                items.forEach(([keyLabel, text]) => {
+                    const chip = document.createElement("span");
+                    chip.className = "qj-hud-chip";
+                    const kbd = document.createElement("kbd");
+                    kbd.textContent = keyLabel;
+                    const lbl = document.createElement("span");
+                    lbl.textContent = text;
+                    chip.append(kbd, lbl);
+                    strip.append(chip);
+                });
+                qjChordHud.append(strip);
+            }
+            qjChordHud.hidden = false;
+            window.clearTimeout(qjChordTimer);
+            qjChordTimer = window.setTimeout(() => {
+                qjChordActive = false;
+                qjChordHud.hidden = true;
+            }, durationMs);
+        }
+
+        function hideChordHud() {
+            qjChordActive = false;
+            window.clearTimeout(qjChordTimer);
+            if (qjChordHud) qjChordHud.hidden = true;
+        }
+
+        function getLiveStateBadge(cmd) {
+            if (!cmd.state || !portalDisplayApi) return null;
+            const st = portalDisplayApi.getState();
+            if (cmd.state === "theme") {
+                return { text: st.isDark ? "Dark" : "Light", tone: st.isDark ? "blue" : "neutral" };
+            }
+            if (cmd.state === "hc") {
+                return { text: st.hc ? "On" : "Off", tone: st.hc ? "ok" : "neutral" };
+            }
+            if (cmd.state === "cb") {
+                return { text: st.cb ? "On" : "Off", tone: st.cb ? "ok" : "neutral" };
+            }
+            if (cmd.state === "font") {
+                return { text: st.fontLabel, tone: "neutral" };
+            }
+            return null;
+        }
+
+        function executeCommand(cmd) {
+            if (!cmd) return;
+            if (cmd.href) {
+                closeQj();
+                window.location.assign(cmd.href);
+                return;
+            }
+            if (cmd.action === "switch_workspace") {
+                const wsForm = document.querySelector(".workspace-switch-form");
+                if (wsForm) {
+                    closeQj();
+                    wsForm.requestSubmit ? wsForm.requestSubmit() : wsForm.submit();
+                }
+                return;
+            }
+            if (!portalDisplayApi) return;
+            let feedback = "";
+            if (cmd.action === "toggle_theme") {
+                feedback = portalDisplayApi.toggleTheme();
+            } else if (cmd.action === "toggle_hc") {
+                feedback = portalDisplayApi.toggleHc();
+            } else if (cmd.action === "toggle_cb") {
+                feedback = portalDisplayApi.toggleCb();
+            } else if (cmd.action === "font_up") {
+                feedback = portalDisplayApi.stepFont(1);
+            } else if (cmd.action === "font_down") {
+                feedback = portalDisplayApi.stepFont(-1);
+            }
+            if (feedback) {
+                if (!qjModal.hidden) {
+                    showQjToast(feedback);
+                    renderPalette();
+                } else {
+                    showChordHud(feedback, [], 1500);
+                }
+            }
+        }
+
+        function scoreCommand(cmd, tokens) {
+            if (!tokens.length) return 1;
+            const label = (cmd.label || "").toLowerCase();
+            const sub = (cmd.sub || "").toLowerCase();
+            const keys = (cmd.keys || "").toLowerCase();
+            const chord = (cmd.chord || "").toLowerCase();
+            const haystack = `${label} ${sub} ${keys} ${chord}`;
+            let score = 0;
+            for (const tok of tokens) {
+                if (!haystack.includes(tok)) return 0;
+                if (label.startsWith(tok)) score += 6;
+                else if (label.includes(tok)) score += 4;
+                else if (keys.includes(tok)) score += 3;
+                else score += 1;
+            }
+            return score;
         }
 
         function syncQjHighlight() {
-            const rows = Array.from(qjResults?.querySelectorAll(".qj-emp-row") || []);
-            rows.forEach((row, i) => row.classList.toggle("is-active", i === qjActiveIdx));
-            if (rows[qjActiveIdx]) rows[qjActiveIdx].scrollIntoView({ block: "nearest" });
+            const rows = Array.from(qjResults?.querySelectorAll("[data-qj-item]") || []);
+            if (!rows.length) {
+                qjActiveIdx = -1;
+                return;
+            }
+            if (qjActiveIdx < 0 || qjActiveIdx >= rows.length) qjActiveIdx = 0;
+            rows.forEach((row, i) => {
+                const active = i === qjActiveIdx;
+                row.classList.toggle("is-active", active);
+                row.setAttribute("aria-selected", active ? "true" : "false");
+            });
+            rows[qjActiveIdx]?.scrollIntoView({ block: "nearest" });
         }
 
-        function renderQjItems(items) {
+        function appendGroupHeading(label, count) {
+            const head = document.createElement("div");
+            head.className = "qj-group-head";
+            const title = document.createElement("span");
+            title.textContent = label;
+            head.append(title);
+            if (typeof count === "number") {
+                const badge = document.createElement("span");
+                badge.className = "qj-group-count numeric";
+                badge.textContent = String(count);
+                head.append(badge);
+            }
+            qjResults.append(head);
+        }
+
+        function buildEmployeeRow(emp) {
+            const row = document.createElement("div");
+            row.className = "qj-emp-row";
+            row.setAttribute("data-qj-item", "emp");
+            row.setAttribute("data-qj-href", emp.chart_url);
+            row.setAttribute("role", "option");
+
+            const mainLink = document.createElement("a");
+            mainLink.className = "qj-emp-main";
+            mainLink.href = emp.chart_url;
+            const nameEl = document.createElement("strong");
+            nameEl.textContent = emp.full_name;
+            const metaEl = document.createElement("small");
+            metaEl.textContent = emp.position
+                ? `${emp.employee_no} · ${emp.office} · ${emp.position}`
+                : `${emp.employee_no} · ${emp.office}`;
+            mainLink.append(nameEl, metaEl);
+
+            const acts = document.createElement("div");
+            acts.className = "qj-emp-acts";
+
+            const mkChip = (label, href, primary) => {
+                const a = document.createElement("a");
+                a.className = "qj-act-chip" + (primary ? " is-primary" : "");
+                a.href = href;
+                a.textContent = label;
+                return a;
+            };
+
+            acts.append(
+                mkChip("Chart", emp.chart_url, true),
+                mkChip("APE", emp.ape_url || emp.chart_url, false),
+                mkChip("History", emp.history_url, false),
+                mkChip("+ Visit", emp.visit_url, false)
+            );
+            row.append(mainLink, acts);
+            return row;
+        }
+
+        function buildCommandRow(cmd) {
+            const row = document.createElement("button");
+            row.type = "button";
+            row.className = "qj-cmd-row";
+            row.setAttribute("data-qj-item", "cmd");
+            row.setAttribute("data-qj-cmd-id", cmd.id);
+            row.setAttribute("role", "option");
+
+            const icBox = document.createElement("span");
+            icBox.className = "qj-cmd-ic";
+            icBox.appendChild(createSvgIcon(cmd.icon));
+
+            const copy = document.createElement("span");
+            copy.className = "qj-cmd-copy";
+            const title = document.createElement("strong");
+            title.textContent = cmd.label;
+            const sub = document.createElement("small");
+            sub.textContent = cmd.sub || "";
+            copy.append(title, sub);
+
+            const meta = document.createElement("span");
+            meta.className = "qj-cmd-meta";
+
+            const liveState = getLiveStateBadge(cmd);
+            if (liveState) {
+                const stPill = document.createElement("span");
+                stPill.className = `qj-cmd-badge is-${liveState.tone}`;
+                stPill.textContent = liveState.text;
+                meta.append(stPill);
+            } else if (cmd.badge) {
+                const bPill = document.createElement("span");
+                bPill.className = `qj-cmd-badge is-${cmd.tone || "neutral"} numeric`;
+                bPill.textContent = cmd.badge;
+                meta.append(bPill);
+            }
+
+            if (cmd.chord) {
+                const kWrap = document.createElement("span");
+                kWrap.className = "qj-cmd-chord";
+                formatChordKeys(cmd.chord).forEach(k => {
+                    const kbd = document.createElement("kbd");
+                    kbd.textContent = k;
+                    kWrap.append(kbd);
+                });
+                meta.append(kWrap);
+            }
+
+            row.append(icBox, copy, meta);
+            row.addEventListener("click", () => executeCommand(cmd));
+            return row;
+        }
+
+        function renderPalette() {
             if (!qjResults) return;
+            const prevActiveId = qjResults.querySelector("[data-qj-item].is-active")?.getAttribute("data-qj-cmd-id") || "";
             qjResults.replaceChildren();
-            if (!items || !items.length) {
+
+            const rawQuery = (qjInput?.value || "").trim();
+            if (qjClearBtn) qjClearBtn.hidden = rawQuery === "";
+            const isHelpQuery = rawQuery === "?";
+            const tokens = isHelpQuery ? [] : rawQuery.toLowerCase().split(/\s+/).filter(Boolean);
+
+            const showEmployees = Boolean(qjEndpoint) && !isHelpQuery && (qjActiveTab === "all" || qjActiveTab === "employees");
+            const showCommands = qjActiveTab !== "employees";
+
+            let totalItems = 0;
+
+            // 1. Live Employee Matches (Clinic Workspace only)
+            if (showEmployees) {
+                if (qjEmployees.length) {
+                    const empSlice = (qjActiveTab === "all" && !tokens.length) ? qjEmployees.slice(0, 4) : qjEmployees;
+                    appendGroupHeading(tokens.length ? "Matching Employees" : "Quick Employee Lookup", qjEmployees.length);
+                    empSlice.forEach(emp => {
+                        qjResults.append(buildEmployeeRow(emp));
+                        totalItems++;
+                    });
+                } else if (qjActiveTab === "employees") {
+                    const msg = document.createElement("p");
+                    msg.className = "qj-hint";
+                    msg.textContent = qjEmpLoading ? "Searching active DepEd RO I employees…" : "No active employees match that search.";
+                    qjResults.append(msg);
+                }
+            }
+
+            // 2. Filtered Workspace & Display Commands
+            if (showCommands) {
+                let matched = qjCommands.filter(cmd => {
+                    if (isHelpQuery) return Boolean(cmd.chord);
+                    if (qjActiveTab !== "all" && cmd.cat !== qjActiveTab) return false;
+                    return scoreCommand(cmd, tokens) > 0;
+                });
+
+                if (tokens.length) {
+                    matched = matched
+                        .map(cmd => ({ cmd, score: scoreCommand(cmd, tokens) }))
+                        .sort((a, b) => b.score - a.score)
+                        .map(entry => entry.cmd);
+                }
+
+                if (matched.length) {
+                    if (isHelpQuery) {
+                        appendGroupHeading("Keyboard Shortcuts Reference", matched.length);
+                        matched.forEach(cmd => {
+                            qjResults.append(buildCommandRow(cmd));
+                            totalItems++;
+                        });
+                    } else if (tokens.length) {
+                        appendGroupHeading("Matching Shortcuts & Commands", matched.length);
+                        matched.forEach(cmd => {
+                            qjResults.append(buildCommandRow(cmd));
+                            totalItems++;
+                        });
+                    } else {
+                        const byCat = new Map();
+                        matched.forEach(cmd => {
+                            const key = cmd.cat || "display";
+                            if (!byCat.has(key)) byCat.set(key, []);
+                            byCat.get(key).push(cmd);
+                        });
+                        byCat.forEach((list, catKey) => {
+                            appendGroupHeading(QJ_GROUP_TITLES[catKey] || catKey, list.length);
+                            list.forEach(cmd => {
+                                qjResults.append(buildCommandRow(cmd));
+                                totalItems++;
+                            });
+                        });
+                    }
+                }
+            }
+
+            if (totalItems === 0 && qjActiveTab !== "employees") {
                 const empty = document.createElement("p");
                 empty.className = "qj-hint";
-                empty.textContent = "No active employees match that search.";
+                empty.textContent = qjEmpLoading
+                    ? "Searching employees and shortcuts…"
+                    : "No matching shortcuts or records. Try “bp”, “dark”, “csv”, or type “?” for keyboard chords.";
                 qjResults.append(empty);
                 qjActiveIdx = -1;
                 return;
             }
-            qjActiveIdx = 0;
-            items.forEach((emp, idx) => {
-                const row = document.createElement("div");
-                row.className = "qj-emp-row" + (idx === 0 ? " is-active" : "");
-                row.setAttribute("data-qj-chart-url", emp.chart_url);
 
-                const mainLink = document.createElement("a");
-                mainLink.className = "qj-emp-main";
-                mainLink.href = emp.chart_url;
-                const nameEl = document.createElement("strong");
-                nameEl.textContent = emp.full_name;
-                const metaEl = document.createElement("small");
-                metaEl.textContent = `${emp.employee_no} · ${emp.office}`;
-                mainLink.append(nameEl, metaEl);
-
-                const acts = document.createElement("div");
-                acts.className = "qj-emp-acts";
-
-                const aChart = document.createElement("a");
-                aChart.className = "qj-act-chip is-primary";
-                aChart.href = emp.chart_url;
-                aChart.textContent = "Chart";
-
-                const aHist = document.createElement("a");
-                aHist.className = "qj-act-chip";
-                aHist.href = emp.history_url;
-                aHist.textContent = "History";
-
-                const aVisit = document.createElement("a");
-                aVisit.className = "qj-act-chip";
-                aVisit.href = emp.visit_url;
-                aVisit.textContent = "+ Visit";
-
-                acts.append(aChart, aHist, aVisit);
-                row.append(mainLink, acts);
-                qjResults.append(row);
+            const renderedRows = Array.from(qjResults.querySelectorAll("[data-qj-item]"));
+            renderedRows.forEach((row, idx) => {
+                row.addEventListener("mouseenter", () => {
+                    qjActiveIdx = idx;
+                    syncQjHighlight();
+                });
             });
+
+            if (prevActiveId) {
+                const foundIdx = renderedRows.findIndex(r => r.getAttribute("data-qj-cmd-id") === prevActiveId);
+                qjActiveIdx = foundIdx >= 0 ? foundIdx : 0;
+            } else {
+                qjActiveIdx = 0;
+            }
+            syncQjHighlight();
         }
 
-        async function fetchQj(term) {
+        async function fetchQjEmployees(term) {
+            if (!qjEndpoint) return;
             if (qjAbort) qjAbort.abort();
             qjAbort = typeof AbortController !== "undefined" ? new AbortController() : null;
+            qjEmpLoading = true;
             const sep = qjEndpoint.includes("?") ? "&" : "?";
             const url = qjEndpoint + sep + "q=" + encodeURIComponent(term);
             try {
@@ -5424,37 +5807,83 @@ if (mobileSheets.length && mobileSheetTriggers.length) {
                 if (!resp.ok) return;
                 const data = await resp.json();
                 if (data && data.ok) {
-                    renderQjItems(data.items || []);
+                    qjEmployees = Array.isArray(data.items) ? data.items : [];
+                    qjEmpLoadedOnce = true;
                 }
             } catch {
                 // Ignore aborted fetch
+            } finally {
+                qjEmpLoading = false;
+                if (!qjModal.hidden) renderPalette();
             }
         }
 
-        function openQj() {
+        function setQjTab(tabId) {
+            qjActiveTab = tabId;
+            qjTabs.forEach(btn => {
+                const active = btn.getAttribute("data-qj-tab") === tabId;
+                btn.classList.toggle("is-active", active);
+                btn.setAttribute("aria-selected", active ? "true" : "false");
+            });
+            renderPalette();
+        }
+
+        function closeQj() {
+            if (qjModal.hidden) return;
+            qjModal.hidden = true;
+            document.body.classList.remove("qj-open");
+            if (qjToast) qjToast.hidden = true;
+            qjLastFocus?.focus();
+        }
+
+        function openQj(initialQuery = "") {
+            hideChordHud();
             qjLastFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
             qjModal.hidden = false;
             document.body.classList.add("qj-open");
+            setQjTab("all");
+            if (qjInput) {
+                qjInput.value = initialQuery;
+                qjInput.focus();
+                qjInput.select();
+            }
+            renderPalette();
+            if (qjEndpoint && (!qjEmpLoadedOnce || initialQuery !== "?")) {
+                fetchQjEmployees(initialQuery === "?" ? "" : initialQuery);
+            }
+        }
+
+        qjOpenBtns.forEach(btn => btn.addEventListener("click", () => openQj("")));
+        qjCloseBtns.forEach(btn => btn.addEventListener("click", closeQj));
+        qjClearBtn?.addEventListener("click", () => {
             if (qjInput) {
                 qjInput.value = "";
                 qjInput.focus();
             }
-            fetchQj("");
-        }
-
-        qjOpenBtns.forEach(btn => btn.addEventListener("click", openQj));
-        qjCloseBtns.forEach(btn => btn.addEventListener("click", closeQj));
+            renderPalette();
+            if (qjEndpoint) fetchQjEmployees("");
+        });
+        qjTabs.forEach(btn => {
+            btn.addEventListener("click", () => {
+                setQjTab(btn.getAttribute("data-qj-tab") || "all");
+                qjInput?.focus();
+            });
+        });
         qjModal.addEventListener("click", ev => {
             if (ev.target === qjModal) closeQj();
         });
 
         qjInput?.addEventListener("input", () => {
-            window.clearTimeout(qjTimer);
-            qjTimer = window.setTimeout(() => fetchQj(qjInput.value.trim()), 140);
+            const val = qjInput.value.trim();
+            renderPalette();
+            if (qjEndpoint && val !== "?") {
+                window.clearTimeout(qjTimer);
+                qjTimer = window.setTimeout(() => fetchQjEmployees(val), 115);
+            }
         });
 
         qjInput?.addEventListener("keydown", ev => {
-            const rows = Array.from(qjResults?.querySelectorAll(".qj-emp-row") || []);
+            const rows = Array.from(qjResults?.querySelectorAll("[data-qj-item]") || []);
             if (ev.key === "ArrowDown" && rows.length) {
                 ev.preventDefault();
                 qjActiveIdx = (qjActiveIdx + 1) % rows.length;
@@ -5463,21 +5892,115 @@ if (mobileSheets.length && mobileSheetTriggers.length) {
                 ev.preventDefault();
                 qjActiveIdx = (qjActiveIdx - 1 + rows.length) % rows.length;
                 syncQjHighlight();
+            } else if (ev.key === "Tab" && qjTabs.length > 1) {
+                ev.preventDefault();
+                const curIdx = qjTabs.findIndex(b => b.getAttribute("data-qj-tab") === qjActiveTab);
+                const nextIdx = (curIdx + (ev.shiftKey ? -1 : 1) + qjTabs.length) % qjTabs.length;
+                setQjTab(qjTabs[nextIdx].getAttribute("data-qj-tab") || "all");
             } else if (ev.key === "Enter" && rows[qjActiveIdx]) {
                 ev.preventDefault();
-                const href = rows[qjActiveIdx].getAttribute("data-qj-chart-url");
-                if (href) window.location.assign(href);
+                const activeRow = rows[qjActiveIdx];
+                if (activeRow.getAttribute("data-qj-item") === "emp") {
+                    const href = activeRow.getAttribute("data-qj-href");
+                    if (href) {
+                        closeQj();
+                        window.location.assign(href);
+                    }
+                } else {
+                    const cmdId = activeRow.getAttribute("data-qj-cmd-id");
+                    const cmd = qjCommands.find(c => c.id === cmdId);
+                    if (cmd) executeCommand(cmd);
+                }
             }
         });
 
+        function isTypingTarget(el) {
+            if (!(el instanceof HTMLElement)) return false;
+            if (el.isContentEditable) return true;
+            const tag = el.tagName;
+            return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+        }
+
         document.addEventListener("keydown", ev => {
-            if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "k") {
+            const keyLower = (ev.key || "").toLowerCase();
+
+            // Ctrl+K / Cmd+K toggles Command Palette from anywhere
+            if ((ev.ctrlKey || ev.metaKey) && keyLower === "k") {
                 ev.preventDefault();
-                if (qjModal.hidden) openQj();
+                if (qjModal.hidden) openQj("");
                 else closeQj();
-            } else if (ev.key === "Escape" && !qjModal.hidden) {
+                return;
+            }
+
+            // Escape closes open Command Palette or cancels pending G-chord
+            if (ev.key === "Escape") {
+                if (!qjModal.hidden) {
+                    ev.preventDefault();
+                    closeQj();
+                    return;
+                }
+                if (qjChordActive) {
+                    ev.preventDefault();
+                    hideChordHud();
+                    return;
+                }
+            }
+
+            // Alt+D toggles Dark / Light Mode instantly anywhere
+            if (ev.altKey && !ev.ctrlKey && !ev.metaKey && keyLower === "d") {
+                if (portalDisplayApi) {
+                    ev.preventDefault();
+                    const msg = portalDisplayApi.toggleTheme();
+                    if (!qjModal.hidden) {
+                        showQjToast(msg);
+                        renderPalette();
+                    } else {
+                        showChordHud(msg, [], 1500);
+                    }
+                }
+                return;
+            }
+
+            // Remaining single-key & G-chord shortcuts only fire outside text inputs and when modal is closed
+            if (!qjModal.hidden || ev.ctrlKey || ev.metaKey || ev.altKey || isTypingTarget(ev.target)) {
+                return;
+            }
+
+            if (qjChordActive) {
+                const targetCmd = qjGChords.get(keyLower);
+                hideChordHud();
+                if (targetCmd) {
+                    ev.preventDefault();
+                    executeCommand(targetCmd);
+                }
+                return;
+            }
+
+            if (ev.key === "/") {
                 ev.preventDefault();
-                closeQj();
+                openQj("");
+                return;
+            }
+
+            if (ev.key === "?") {
+                ev.preventDefault();
+                openQj("?");
+                return;
+            }
+
+            if (keyLower === "g" && qjGChords.size > 0) {
+                ev.preventDefault();
+                qjChordActive = true;
+                const hints = [];
+                const priority = qjMode === "clinic"
+                    ? [["H", "Overview"], ["B", "BP Rounds"], ["N", "New Visit"], ["Q", "Pending"], ["F", "Follow-ups"], ["C", "Consults"]]
+                    : (qjMode === "employee"
+                        ? [["H", "My Health"], ["U", "Upload Lab"], ["L", "Lab Trends"], ["N", "Ask Clinic"], ["A", "APE Profile"], ["M", "History"]]
+                        : [["H", "Directory"], ["A", "Audit Log"], ["W", "Switch Mode"], [",", "Settings"]]);
+                priority.forEach(([k, label]) => {
+                    if (qjGChords.has(k.toLowerCase())) hints.push([k, label]);
+                });
+                showChordHud("Go to…", hints, 2000);
             }
         });
     }
@@ -5756,4 +6279,460 @@ if (mobileSheets.length && mobileSheetTriggers.length) {
             });
         });
     });
+
+    // 20E. Scroll-Reactive iOS Frosted Glass Topbar State
+    // Gently deepens glass contrast & elevation after 12px of vertical scroll.
+    const glassTopbar = document.querySelector("body.workspace .topbar");
+    if (glassTopbar) {
+        let scrolledState = false;
+        const syncTopbarGlass = () => {
+            const next = window.scrollY > 12;
+            if (next !== scrolledState) {
+                scrolledState = next;
+                glassTopbar.classList.toggle("is-scrolled", next);
+            }
+        };
+        syncTopbarGlass();
+        window.addEventListener("scroll", syncTopbarGlass, { passive: true });
+    }
+
+    // 20F. Display & Accessibility Settings (Theme Light/Dark/System + Dynamic Font Scale)
+    // Syncs SameSite=Lax cookies so PHP emits zero-flash classes on <html> under strict CSP.
+    (function initDisplayPreferences() {
+        const root = document.documentElement;
+        const VALID_THEMES = new Set(["light", "dark", "system"]);
+        const VALID_FONTS = new Set(["sm", "md", "lg", "xl"]);
+        const FONT_META = {
+            sm: "Compact · 14px",
+            md: "Default · 15px",
+            lg: "Large · 16.5px",
+            xl: "Extra Large · 18px",
+        };
+        const THEME_META = { light: "Light", dark: "Dark", system: "System" };
+        const darkMql = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+
+        function setPrefCookie(name, value) {
+            const secure = window.location.protocol === "https:" ? "; Secure" : "";
+            document.cookie = `${name}=${encodeURIComponent(value)}; Path=/; Max-Age=31536000; SameSite=Lax${secure}`;
+        }
+
+        function currentThemePref() {
+            for (const t of VALID_THEMES) {
+                if (root.classList.contains(`theme-${t}`)) return t;
+            }
+            return "light";
+        }
+
+        function currentFontPref() {
+            for (const f of VALID_FONTS) {
+                if (root.classList.contains(`fs-${f}`)) return f;
+            }
+            return "md";
+        }
+
+        function applyResolvedDark(theme) {
+            const isDark = theme === "dark" || (theme === "system" && Boolean(darkMql && darkMql.matches));
+            root.classList.toggle("is-dark-active", isDark);
+            const metaTc = document.querySelector('meta[name="theme-color"]');
+            if (metaTc) {
+                metaTc.setAttribute("content", isDark ? "#000000" : "#f3f5f8");
+            }
+        }
+
+        // Sync initial OS preference for System mode immediately on boot
+        applyResolvedDark(currentThemePref());
+        if (darkMql && typeof darkMql.addEventListener === "function") {
+            darkMql.addEventListener("change", () => {
+                if (currentThemePref() === "system") {
+                    applyResolvedDark("system");
+                }
+            });
+        }
+
+        const FONT_STEPS = ["sm", "md", "lg", "xl"];
+        const panel = document.querySelector("[data-display-settings]");
+        const themeBtns = panel ? Array.from(panel.querySelectorAll("[data-set-theme]")) : [];
+        const fontBtns = panel ? Array.from(panel.querySelectorAll("[data-set-font]")) : [];
+        const hcBtn = panel ? panel.querySelector("[data-toggle-hc]") : null;
+        const cbBtn = panel ? panel.querySelector("[data-toggle-cb]") : null;
+        const themeLbl = panel ? panel.querySelector("[data-theme-label]") : null;
+        const fontLbl = panel ? panel.querySelector("[data-font-label]") : null;
+        const resetBtn = panel ? panel.querySelector("[data-disp-reset]") : null;
+        const savedPill = panel ? panel.querySelector("[data-disp-saved]") : null;
+        let savedTimer = null;
+
+        function currentHcPref() {
+            return root.classList.contains("a11y-hc");
+        }
+
+        function currentCbPref() {
+            return root.classList.contains("a11y-cb");
+        }
+
+        function flashSaved() {
+            if (!savedPill) return;
+            savedPill.classList.add("is-visible");
+            if (savedTimer) window.clearTimeout(savedTimer);
+            savedTimer = window.setTimeout(() => savedPill.classList.remove("is-visible"), 1800);
+        }
+
+        function syncSettingsUi(theme, font, hc, cb) {
+            if (!panel) return;
+            themeBtns.forEach(btn => {
+                const active = btn.getAttribute("data-set-theme") === theme;
+                btn.classList.toggle("is-selected", active);
+                btn.setAttribute("aria-checked", active ? "true" : "false");
+            });
+            fontBtns.forEach(btn => {
+                const active = btn.getAttribute("data-set-font") === font;
+                btn.classList.toggle("is-selected", active);
+                btn.setAttribute("aria-checked", active ? "true" : "false");
+            });
+            if (hcBtn) {
+                hcBtn.classList.toggle("is-on", hc);
+                hcBtn.setAttribute("aria-checked", hc ? "true" : "false");
+            }
+            if (cbBtn) {
+                cbBtn.classList.toggle("is-on", cb);
+                cbBtn.setAttribute("aria-checked", cb ? "true" : "false");
+            }
+            if (themeLbl) themeLbl.textContent = THEME_META[theme] || "Light";
+            if (fontLbl) fontLbl.textContent = FONT_META[font] || FONT_META.md;
+            if (resetBtn) resetBtn.hidden = theme === "light" && font === "md" && !hc && !cb;
+        }
+
+        function applyTheme(theme) {
+            if (!VALID_THEMES.has(theme)) return;
+            VALID_THEMES.forEach(t => root.classList.remove(`theme-${t}`));
+            root.classList.add(`theme-${theme}`);
+            applyResolvedDark(theme);
+            setPrefCookie("deped_ui_theme", theme);
+            syncSettingsUi(theme, currentFontPref(), currentHcPref(), currentCbPref());
+            flashSaved();
+        }
+
+        function applyFont(font) {
+            if (!VALID_FONTS.has(font)) return;
+            VALID_FONTS.forEach(f => root.classList.remove(`fs-${f}`));
+            root.classList.add(`fs-${font}`);
+            setPrefCookie("deped_ui_font", font);
+            syncSettingsUi(currentThemePref(), font, currentHcPref(), currentCbPref());
+            flashSaved();
+        }
+
+        function applyHc(enabled) {
+            root.classList.toggle("a11y-hc", Boolean(enabled));
+            setPrefCookie("deped_ui_hc", enabled ? "1" : "0");
+            syncSettingsUi(currentThemePref(), currentFontPref(), Boolean(enabled), currentCbPref());
+            flashSaved();
+        }
+
+        function applyCb(enabled) {
+            root.classList.toggle("a11y-cb", Boolean(enabled));
+            setPrefCookie("deped_ui_cb", enabled ? "1" : "0");
+            syncSettingsUi(currentThemePref(), currentFontPref(), currentHcPref(), Boolean(enabled));
+            flashSaved();
+        }
+
+        // Expose live display actions to the Ctrl+K Command Palette & Alt+D shortcut on every page
+        portalDisplayApi = {
+            getState() {
+                const font = currentFontPref();
+                return {
+                    theme: currentThemePref(),
+                    isDark: root.classList.contains("is-dark-active"),
+                    font,
+                    fontLabel: FONT_META[font] || FONT_META.md,
+                    hc: currentHcPref(),
+                    cb: currentCbPref(),
+                };
+            },
+            toggleTheme() {
+                const next = root.classList.contains("is-dark-active") ? "light" : "dark";
+                applyTheme(next);
+                return next === "dark" ? "Dark Mode enabled (OLED black)" : "Light Mode enabled";
+            },
+            toggleHc() {
+                const next = !currentHcPref();
+                applyHc(next);
+                return next ? "High-Contrast Mode enabled" : "High-Contrast Mode off";
+            },
+            toggleCb() {
+                const next = !currentCbPref();
+                applyCb(next);
+                return next ? "Colorblind-Safe Palette enabled" : "Colorblind-Safe Palette off";
+            },
+            stepFont(delta) {
+                const idx = Math.max(0, FONT_STEPS.indexOf(currentFontPref()));
+                const nextIdx = Math.min(FONT_STEPS.length - 1, Math.max(0, idx + delta));
+                const nextFont = FONT_STEPS[nextIdx];
+                if (nextIdx === idx) {
+                    return `Already at ${FONT_META[nextFont]}`;
+                }
+                applyFont(nextFont);
+                return `Text size: ${FONT_META[nextFont]}`;
+            },
+        };
+
+        if (!panel) return;
+
+        themeBtns.forEach(btn => {
+            btn.addEventListener("click", () => applyTheme(btn.getAttribute("data-set-theme") || "light"));
+        });
+        fontBtns.forEach(btn => {
+            btn.addEventListener("click", () => applyFont(btn.getAttribute("data-set-font") || "md"));
+        });
+        if (hcBtn) {
+            hcBtn.addEventListener("click", () => applyHc(!currentHcPref()));
+        }
+        if (cbBtn) {
+            cbBtn.addEventListener("click", () => applyCb(!currentCbPref()));
+        }
+        if (resetBtn) {
+            resetBtn.addEventListener("click", () => {
+                applyTheme("light");
+                applyFont("md");
+                applyHc(false);
+                applyCb(false);
+            });
+        }
+    })();
+
+    // 20G. Consultation Voice Dictation (Web Speech API — en-PH / fil-PH)
+    // Inserts editable transcribed text cleanly into consultation textareas; never auto-submits.
+    (function initVoiceDictation() {
+        const bars = Array.from(document.querySelectorAll("[data-voice-dictation]"));
+        if (!bars.length) return;
+
+        const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+        const isSecureOrigin = window.isSecureContext || window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1";
+        let activeStop = null;
+
+        function formatElapsed(sec) {
+            const m = Math.floor(sec / 60);
+            const s = sec % 60;
+            return `${m}:${s < 10 ? "0" : ""}${s}`;
+        }
+
+        function appendTranscript(textarea, chunk) {
+            const clean = String(chunk || "").trim();
+            if (!clean || !textarea) return;
+            const existing = textarea.value;
+            const needsSpace = existing.length > 0 && !/[\s\n]$/.test(existing);
+            const capped = existing.length === 0 || /[.!?]\s*$/.test(existing)
+                ? clean.charAt(0).toUpperCase() + clean.slice(1)
+                : clean;
+            const maxLen = parseInt(textarea.getAttribute("maxlength") || "0", 10);
+            let next = existing + (needsSpace ? " " : "") + capped;
+            if (maxLen > 0 && next.length > maxLen) {
+                next = next.slice(0, maxLen);
+            }
+            textarea.value = next;
+            textarea.dispatchEvent(new Event("input", { bubbles: true }));
+        }
+
+        bars.forEach(bar => {
+            const targetId = bar.getAttribute("data-vd-target") || "";
+            const textarea = targetId ? document.getElementById(targetId) : null;
+            const toggleBtn = bar.querySelector("[data-vd-toggle]");
+            const labelEl = bar.querySelector("[data-vd-label]");
+            const timerEl = bar.querySelector("[data-vd-timer]");
+            const statusEl = bar.querySelector("[data-vd-status]");
+            const micIc = bar.querySelector(".vd-ic-mic");
+            const stopIc = bar.querySelector(".vd-ic-stop");
+            const langBtns = Array.from(bar.querySelectorAll("[data-vd-lang]"));
+
+            if (!textarea || !toggleBtn) return;
+
+            let lang = "en-PH";
+            let recognition = null;
+            let listening = false;
+            let startedAt = 0;
+            let tickHandle = null;
+
+            if (!SpeechRec || !isSecureOrigin) {
+                toggleBtn.disabled = true;
+                bar.classList.add("is-unsupported");
+                if (statusEl) {
+                    statusEl.textContent = !isSecureOrigin
+                        ? "Voice dictation requires HTTPS (type normally below)"
+                        : "Voice dictation works in Chrome, Edge, or Safari";
+                }
+                return;
+            }
+
+            langBtns.forEach(lb => {
+                lb.addEventListener("click", () => {
+                    lang = lb.getAttribute("data-vd-lang") || "en-PH";
+                    langBtns.forEach(b => {
+                        const on = b === lb;
+                        b.classList.toggle("is-active", on);
+                        b.setAttribute("aria-pressed", on ? "true" : "false");
+                    });
+                    if (listening && statusEl) {
+                        statusEl.textContent = `Switched to ${lang === "fil-PH" ? "Filipino" : "English"} — stop and tap Dictate to restart`;
+                    }
+                });
+            });
+
+            function setUiListening(on, msg, isErr) {
+                listening = on;
+                bar.classList.toggle("is-listening", on);
+                bar.classList.toggle("is-error", Boolean(isErr));
+                toggleBtn.setAttribute("aria-pressed", on ? "true" : "false");
+                if (micIc) micIc.hidden = on;
+                if (stopIc) stopIc.hidden = !on;
+                if (labelEl) labelEl.textContent = on ? "Stop" : "Dictate";
+                if (timerEl) {
+                    timerEl.hidden = !on;
+                    if (!on) timerEl.textContent = "0:00";
+                }
+                if (statusEl && msg) {
+                    statusEl.textContent = msg;
+                }
+            }
+
+            function stopListening(quietMsg) {
+                if (tickHandle) {
+                    window.clearInterval(tickHandle);
+                    tickHandle = null;
+                }
+                const rec = recognition;
+                recognition = null;
+                if (rec) {
+                    try { rec.stop(); } catch (_) {}
+                }
+                if (activeStop === stopListening) activeStop = null;
+                setUiListening(false, quietMsg || "Review transcribed text before sending", false);
+            }
+
+            function startListening() {
+                if (activeStop && activeStop !== stopListening) {
+                    activeStop("Dictation paused");
+                }
+                try {
+                    const rec = new SpeechRec();
+                    rec.lang = lang;
+                    rec.continuous = true;
+                    rec.interimResults = true;
+                    rec.maxAlternatives = 1;
+
+                    rec.onstart = () => {
+                        startedAt = Date.now();
+                        activeStop = stopListening;
+                        setUiListening(true, `Listening (${lang === "fil-PH" ? "Filipino" : "English"})… speak clearly`, false);
+                        tickHandle = window.setInterval(() => {
+                            if (timerEl) {
+                                timerEl.textContent = formatElapsed(Math.floor((Date.now() - startedAt) / 1000));
+                            }
+                        }, 500);
+                    };
+
+                    rec.onresult = (ev) => {
+                        let interim = "";
+                        for (let i = ev.resultIndex; i < ev.results.length; i++) {
+                            const res = ev.results[i];
+                            const txt = res[0] ? res[0].transcript : "";
+                            if (res.isFinal) {
+                                appendTranscript(textarea, txt);
+                            } else {
+                                interim += txt;
+                            }
+                        }
+                        if (statusEl) {
+                            const trimmed = interim.trim();
+                            statusEl.textContent = trimmed
+                                ? `“${trimmed.slice(0, 90)}${trimmed.length > 90 ? "…" : ""}”`
+                                : `Listening (${lang === "fil-PH" ? "Filipino" : "English"})…`;
+                        }
+                    };
+
+                    rec.onerror = (ev) => {
+                        const code = ev.error || "unknown";
+                        const errMap = {
+                            "not-allowed": "Microphone permission denied — allow mic access in browser settings.",
+                            "service-not-allowed": "Speech recognition blocked by browser settings.",
+                            "no-speech": "No speech detected — tap Dictate and try again.",
+                            "audio-capture": "No microphone found on this device.",
+                            "network": "Speech service unreachable — check internet or type directly.",
+                        };
+                        if (code !== "aborted") {
+                            stopListening();
+                            setUiListening(false, errMap[code] || "Dictation paused — you can continue typing below.", true);
+                        }
+                    };
+
+                    rec.onend = () => {
+                        if (listening) {
+                            stopListening("Dictation complete — review & edit before sending");
+                        }
+                    };
+
+                    recognition = rec;
+                    rec.start();
+                } catch (_) {
+                    stopListening();
+                    setUiListening(false, "Could not start microphone — you can type directly below.", true);
+                }
+            }
+
+            toggleBtn.addEventListener("click", () => {
+                if (listening) {
+                    stopListening("Dictation stopped — review & edit before sending");
+                } else {
+                    startListening();
+                }
+            });
+        });
+
+        window.addEventListener("pagehide", () => {
+            if (activeStop) activeStop();
+        });
+    })();
+
+    // 20H. Offline Read-Aloud (Browser SpeechSynthesis) on Clinic Guidance Bubbles
+    (function initClinicReadAloud() {
+        const buttons = Array.from(document.querySelectorAll("[data-tts-read]"));
+        if (!buttons.length) return;
+        const synth = window.speechSynthesis;
+        if (!synth || typeof window.SpeechSynthesisUtterance !== "function") {
+            buttons.forEach(b => { b.hidden = true; });
+            return;
+        }
+        let activeBtn = null;
+        function resetAll() {
+            buttons.forEach(b => {
+                b.classList.remove("is-speaking");
+                b.setAttribute("aria-pressed", "false");
+                const lbl = b.querySelector("[data-tts-lbl]");
+                if (lbl) lbl.textContent = "Listen";
+            });
+            activeBtn = null;
+        }
+        buttons.forEach(btn => {
+            btn.addEventListener("click", () => {
+                if (activeBtn === btn) {
+                    synth.cancel();
+                    resetAll();
+                    return;
+                }
+                synth.cancel();
+                resetAll();
+                const text = (btn.getAttribute("data-tts-text") || "").trim();
+                if (!text) return;
+                const utt = new SpeechSynthesisUtterance(text);
+                utt.lang = "en-PH";
+                utt.rate = 0.98;
+                utt.onend = resetAll;
+                utt.onerror = resetAll;
+                activeBtn = btn;
+                btn.classList.add("is-speaking");
+                btn.setAttribute("aria-pressed", "true");
+                const lbl = btn.querySelector("[data-tts-lbl]");
+                if (lbl) lbl.textContent = "Stop";
+                synth.speak(utt);
+            });
+        });
+        window.addEventListener("pagehide", () => synth.cancel());
+    })();
 })();

@@ -807,6 +807,12 @@
                                                     <strong><?= h($msg['sender_name']) ?></strong>
                                                     <span><?= h($roleBadge) ?></span>
                                                     <time><?= h(date('H:i', strtotime((string)$msg['created_at']))) ?></time>
+                                                    <?php if (!$isPatient): ?>
+                                                        <button type="button" class="tts-read-btn" data-tts-read data-tts-text="<?= h((string)$msg['body']) ?>" aria-pressed="false" title="Read clinic guidance aloud">
+                                                            <?php ui_icon('volume', 'tts-ic'); ?>
+                                                            <span data-tts-lbl>Listen</span>
+                                                        </button>
+                                                    <?php endif; ?>
                                                 </header>
                                                 <p><?= nl2br(h($msg['body'])) ?></p>
                                             </article>
@@ -863,6 +869,7 @@
                                         'consultation_id' => $consult['id'],
                                         'consult_op' => $clinic ? 'clinic_reply' : 'employee_reply',
                                     ]) ?>
+                                    <?php voice_dictation_toolbar('consult-reply-input', $clinic ? 'Dictate clinic guidance' : 'Dictate reply to clinic', true); ?>
                                     <div class="consult-pill-composer cf-pill-composer">
                                         <label class="sr-only" for="consult-reply-input"><?= $clinic ? 'Guidance message to employee' : 'Reply message' ?></label>
                                         <textarea id="consult-reply-input"
@@ -926,10 +933,12 @@
                                 <form method="post" class="stack cf-inner-form" data-once-form data-clinic-assess-form>
                                     <?= form_action('consult_action', ['consultation_id' => $consult['id'], 'consult_op' => 'save_assessment']) ?>
 
-                                    <label class="cf-field">Clinical assessment
-                                        <textarea name="clinical_assessment" rows="3" maxlength="3000"
+                                    <div class="cf-field">
+                                        <label for="consult-assess-input">Clinical assessment</label>
+                                        <?php voice_dictation_toolbar('consult-assess-input', 'Dictate clinical assessment', true); ?>
+                                        <textarea id="consult-assess-input" name="clinical_assessment" rows="3" maxlength="3000"
                                                   placeholder="Document clinical impression, physical/lab synthesis, and triage reasoning (private to clinic staff)."><?= h($assTextVal) ?></textarea>
-                                    </label>
+                                    </div>
 
                                     <fieldset class="creq-hh-group cf-hh-card" data-diagnosis-scope>
                                         <legend>Clinician diagnosis <span class="opt-tag">(Optional · can save assessment while Pending)</span></legend>
@@ -965,10 +974,12 @@
                                         </div>
                                     </fieldset>
 
-                                    <label class="cf-field">Plan or clinical advice
-                                        <textarea name="clinical_plan" rows="3" maxlength="3000" data-assess-plan
+                                    <div class="cf-field">
+                                        <label for="consult-plan-input">Plan or clinical advice</label>
+                                        <?php voice_dictation_toolbar('consult-plan-input', 'Dictate clinical plan', true); ?>
+                                        <textarea id="consult-plan-input" name="clinical_plan" rows="3" maxlength="3000" data-assess-plan
                                                   placeholder="Follow-up labs, home monitoring, lifestyle counseling, or referral plan."><?= h($assPlanVal) ?></textarea>
-                                    </label>
+                                    </div>
 
                                     <label class="cf-field">Prescribed medicines <span class="opt-tag">(Optional)</span>
                                         <textarea name="clinical_prescription" rows="2" maxlength="1000"

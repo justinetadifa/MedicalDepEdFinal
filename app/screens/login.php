@@ -11,27 +11,102 @@
  * - 'setup' / 'problem':    Database setup notice (HTTP 503) and HTTP 403/404/413 error views.
  */
 ?>
-<?php if ($page === 'problem' && $user): ?>
-    <div class="page-heading">
-        <div><h1><?= h($title) ?></h1><p><?= h($detail) ?></p></div>
-        <div class="actions"><?php button(home_page($user), 'Back to workspace'); ?></div>
-    </div>
+<?php if ($page === 'problem'):
+    $problemCode = isset($status) ? (int)$status : (http_response_code() ?: 403);
+    $detailText = trim((string)($detail ?? 'This request could not be completed.'));
+    $isExpiredForm = stripos($detailText, 'expired') !== false || stripos($detailText, 'already submitted') !== false;
+    $isFileLimit = $problemCode === 413 || stripos($detailText, 'exceeds') !== false;
+
+    if ($isExpiredForm) {
+        $pIcon = 'clock';
+        $pTone = 'is-amber';
+        $pHeading = 'Form session expired';
+        $pHint = 'For security, portal forms expire automatically after inactivity or once submitted.';
+    } elseif ($isFileLimit) {
+        $pIcon = 'upload';
+        $pTone = 'is-amber';
+        $pHeading = 'File exceeds upload limit';
+        $pHint = 'Compress the PDF or capture a clear phone photo within the allowed size limit, then try again.';
+    } elseif ($problemCode === 404) {
+        $pIcon = 'search';
+        $pTone = 'is-blue';
+        $pHeading = 'Record or page not found';
+        $pHint = 'The link may have moved, expired, or no longer be available in this workspace.';
+    } elseif ($problemCode >= 500) {
+        $pIcon = 'shield';
+        $pTone = 'is-danger';
+        $pHeading = 'Unable to load resource';
+        $pHint = 'Please return to the portal and try again. Contact DepEd RO I ICT Unit if this persists.';
+    } else {
+        $pIcon = 'lock';
+        $pTone = 'is-danger';
+        $pHeading = 'Access unavailable';
+        $pHint = 'This section is restricted to authorized DepEd RO I workspace accounts.';
+    }
+    $primaryHref = $user ? url(home_page($user)) : url('login', ['panel' => 'signin']);
+    $primaryLabel = $user ? 'Back to workspace' : 'Return to sign in';
+?>
+    <?php if ($user): ?>
+        <div class="status-inline-wrap">
+            <section class="status-card is-inline" aria-labelledby="status-card-title">
+                <div class="status-card-bar" aria-hidden="true"></div>
+                <div class="status-inline-head">
+                    <span class="status-ic <?= h($pTone) ?>" aria-hidden="true"><?php ui_icon($pIcon); ?></span>
+                    <span class="status-code-pill <?= h($pTone) ?> numeric">HTTP <?= $problemCode ?></span>
+                </div>
+                <div class="status-body">
+                    <h1 id="status-card-title"><?= h($pHeading) ?></h1>
+                    <p class="status-lead"><?= h($detailText) ?></p>
+                    <p class="status-hint"><?= h($pHint) ?></p>
+                </div>
+                <div class="status-actions">
+                    <a class="status-btn-primary" href="<?= h($primaryHref) ?>">
+                        <span><?= h($primaryLabel) ?></span>
+                        <?php ui_icon('arrow-right', 'status-btn-ic'); ?>
+                    </a>
+                    <a class="status-btn-secondary" href="<?= h(url('security')) ?>">Account &amp; settings</a>
+                </div>
+            </section>
+        </div>
+    <?php else: ?>
+        <div class="status-hero-row">
+            <span class="status-ic <?= h($pTone) ?>" aria-hidden="true"><?php ui_icon($pIcon); ?></span>
+            <div class="status-body">
+                <h1 id="status-card-title"><?= h($pHeading) ?></h1>
+                <p class="status-lead"><?= h($detailText) ?></p>
+            </div>
+        </div>
+        <div class="status-note-box">
+            <p><?= h($pHint) ?></p>
+        </div>
+        <div class="status-actions">
+            <a class="status-btn-primary" href="<?= h($primaryHref) ?>">
+                <span><?= h($primaryLabel) ?></span>
+                <?php ui_icon('arrow-right', 'status-btn-ic'); ?>
+            </a>
+            <a class="status-btn-secondary" href="<?= h(url('login')) ?>">Portal home</a>
+        </div>
+    <?php endif; ?>
 <?php elseif ($page === 'setup'): ?>
-    <div class="auth-heading">
-        <h1><?= h($title) ?></h1>
-        <p>Start Apache and MySQL in XAMPP. Import <code>database/install.sql</code> and then <code>database/demo.sql</code> in phpMyAdmin to try the app.</p>
-        <p>Check the PDO MySQL extension and <code>app/config.local.php</code> if you use a custom database password or port.</p>
+    <div class="status-hero-row">
+        <span class="status-ic is-blue" aria-hidden="true"><?php ui_icon('shield'); ?></span>
+        <div class="status-body">
+            <h1 id="status-card-title"><?= h($title) ?></h1>
+            <p class="status-lead">The portal could not reach the MariaDB database yet.</p>
+        </div>
     </div>
-    <div class="actions auth-actions">
-        <a class="button primary" href="/phpmyadmin/">Open phpMyAdmin</a>
-        <?php button('login', 'Try again'); ?>
+    <ol class="status-steps">
+        <li>Start <strong>Apache</strong> and <strong>MySQL</strong> in the XAMPP Control Panel.</li>
+        <li>Import <code>database/install.sql</code> and <code>database/demo.sql</code> in phpMyAdmin.</li>
+        <li>Verify PDO MySQL and <code>app/config.local.php</code> if using a custom port or password.</li>
+    </ol>
+    <div class="status-actions">
+        <a class="status-btn-primary" href="<?= h(url('login')) ?>">
+            <span>Try again</span>
+            <?php ui_icon('refresh', 'status-btn-ic'); ?>
+        </a>
+        <a class="status-btn-secondary" href="/phpmyadmin/">Open phpMyAdmin</a>
     </div>
-<?php elseif ($page === 'problem'): ?>
-    <div class="auth-heading">
-        <h1><?= h($title) ?></h1>
-        <p><?= h($detail) ?></p>
-    </div>
-    <div class="actions auth-actions"><?php button('login', 'Back to sign in'); ?></div>
 <?php elseif ($page === 'welcome' && $user): ?>
     <?php
     $welcomeGreeting = trim((string)($_SESSION['welcome_greeting'] ?? ''));

@@ -3377,3 +3377,359 @@ a.sp-chip:hover {
     gap: 6px;
   }
 }
+
+/* ============================================================================
+ * True-Black Dark Mode Adaptation for Clinic Bento Dashboard (?page=clinic)
+ * Pure neutral carbon/black surfaces (zero blue haze), luminous bubble Venn,
+ * dark Clinic Calendar controls, and recessed Visit Rhythm tiles.
+ * ============================================================================ */
+html.is-dark-active .hrd-page,
+html.is-dark-active .hrd-shell,
+html.is-dark-active .hrd-dashboard {
+  color: #f5f5f7;
+}
+
+html.is-dark-active .hrd-title-main,
+html.is-dark-active .hrd-title-bold,
+html.is-dark-active .hrd-dot-title,
+html.is-dark-active .hrd-akpi strong,
+html.is-dark-active .hrd-pill-current,
+html.is-dark-active .hrd-pill-nav,
+html.is-dark-active .hrd-prog-numline strong,
+html.is-dark-active .hrd-mini-ring-pct,
+html.is-dark-active .hrd-bubble-stat strong,
+html.is-dark-active .hrd-bl-right strong,
+html.is-dark-active .overview-calendar-controls strong,
+html.is-dark-active .hrd-vt-val,
+html.is-dark-active .hrd-card h2,
+html.is-dark-active .hrd-card h3,
+html.is-dark-active .hrd-stat-num,
+html.is-dark-active .hrd-cal-month,
+html.is-dark-active .hrd-rhythm-num,
+html.is-dark-active .hrd-ape-num {
+  color: #ffffff;
+}
+
+html.is-dark-active .hrd-title-light,
+html.is-dark-active .hrd-subtitle,
+html.is-dark-active .hrd-akpi-lbl,
+html.is-dark-active .hrd-prog-numline small,
+html.is-dark-active .hrd-prog-denom,
+html.is-dark-active .hrd-bubble-kicker,
+html.is-dark-active .hrd-bl-name,
+html.is-dark-active .hrd-bl-sep,
+html.is-dark-active .hrd-vt-label,
+html.is-dark-active .hrd-vital-tile small,
+html.is-dark-active .hrd-check-sub,
+html.is-dark-active .hrd-cal-dow,
+html.is-dark-active .overview-weekdays span,
+html.is-dark-active .overview-calendar-legend,
+html.is-dark-active .hrd-micro-link {
+  color: #a1a1aa;
+}
+
+html.is-dark-active .hrd-card:not(.is-obsidian-clinic),
+html.is-dark-active .hrd-pill-switcher,
+html.is-dark-active .hrd-pill-ghost,
+html.is-dark-active .hrd-mini-stat,
+html.is-dark-active .hrd-rhythm-tile,
+html.is-dark-active .hrd-cal-nav,
+html.is-dark-active .hrd-tab:not(.is-active),
+html.is-dark-active .hrd-tab-pill:not(.is-active),
+html.is-dark-active .hrd-chip-btn {
+  background: #141416;
+  border-color: rgba(255, 255, 255, 0.10);
+  color: #f4f4f5;
+}
+
+html.is-dark-active .hrd-outline-btn,
+html.is-dark-active .overview-calendar-arrow,
+html.is-dark-active .hrd-round-icon-btn {
+  background: #1f1f22;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #f5f5f7;
+}
+
+html.is-dark-active .hrd-outline-btn:hover,
+html.is-dark-active .overview-calendar-arrow:hover,
+html.is-dark-active .hrd-round-icon-btn:hover {
+  background: #2c2c31;
+  border-color: rgba(255, 255, 255, 0.24);
+  color: #ffffff;
+}
+
+html.is-dark-active .hrd-card.is-obsidian-clinic {
+  background: #141416;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+html.is-dark-active .hrd-sub-kpi {
+  background: #1d1d20;
+  border-color: rgba(255, 255, 255, 0.09);
+}
+
+html.is-dark-active .hrd-prog-banner,
+html.is-dark-active .hrd-vital-tile,
+html.is-dark-active .hrd-mini-stat,
+html.is-dark-active .hrd-rhythm-tile,
+html.is-dark-active .hrd-donut-card {
+  background: #1c1c1f;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+}
+
+html.is-dark-active .hrd-vital-tile:hover {
+  background: #242428;
+  border-color: rgba(255, 255, 255, 0.16);
+}
+
+html.is-dark-active .hrd-soft-chip {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.11);
+  color: #d4d4d8;
+}
+
+html.is-dark-active .hrd-ring-track {
+  stroke: rgba(255, 255, 255, 0.11);
+}
+
+html.is-dark-active .hrd-tab.is-active,
+html.is-dark-active .hrd-tab-pill.is-active {
+  background: #ffffff;
+  color: #000000;
+  border-color: transparent;
+}
+
+/* Luminous Translucent Proportional Venn Bubbles on Pure Carbon */
+html.is-dark-active .hrd-venn-circle {
+  mix-blend-mode: screen;
+}
+
+html.is-dark-active .hrd-venn-circle.is-gold {
+  fill: rgba(245, 158, 11, 0.28);
+  stroke: rgba(251, 191, 36, 0.72);
+  stroke-width: 1.6;
+}
+
+html.is-dark-active .hrd-venn-circle.is-blue {
+  fill: rgba(59, 130, 246, 0.30);
+  stroke: rgba(96, 165, 250, 0.75);
+  stroke-width: 1.6;
+}
+
+html.is-dark-active .hrd-venn-circle.is-mint {
+  fill: rgba(16, 185, 129, 0.28);
+  stroke: rgba(52, 211, 153, 0.75);
+  stroke-width: 1.6;
+}
+
+html.is-dark-active .hrd-venn-pct.is-gold { fill: #fde68a; }
+html.is-dark-active .hrd-venn-pct.is-blue { fill: #bfdbfe; }
+html.is-dark-active .hrd-venn-pct.is-mint { fill: #a7f3d0; }
+html.is-dark-active .hrd-venn-empty { stroke: rgba(255, 255, 255, 0.22); }
+html.is-dark-active .hrd-venn-pct.is-empty { fill: #ffffff; }
+html.is-dark-active .hrd-venn-sub { fill: #a1a1aa; }
+
+html.is-dark-active .hrd-bubble-legend {
+  border-top: 1px solid rgba(255, 255, 255, 0.10);
+}
+
+html.is-dark-active .hrd-bl-trend.is-gold { color: #fbbf24; }
+html.is-dark-active .hrd-bl-trend.is-blue { color: #60a5fa; }
+html.is-dark-active .hrd-bl-trend.is-mint { color: #34d399; }
+
+html.is-dark-active .hrd-micro-tag.is-gold {
+  background: rgba(245, 158, 11, 0.18);
+  border: 1px solid rgba(251, 191, 36, 0.30);
+  color: #fcd34d;
+}
+
+html.is-dark-active .hrd-micro-tag.is-mint {
+  background: rgba(16, 185, 129, 0.18);
+  border: 1px solid rgba(52, 211, 153, 0.30);
+  color: #6ee7b7;
+}
+
+/* Clinic Calendar Days & Today Pill on True Black */
+html.is-dark-active .overview-calendar-days time {
+  color: #d4d4d8;
+}
+
+html.is-dark-active .overview-calendar-days time.has-visits {
+  background: rgba(59, 130, 246, 0.22);
+  color: #93c5fd;
+}
+
+html.is-dark-active .overview-calendar-days time[aria-current="date"] {
+  background: #ffffff;
+  color: #000000;
+  font-weight: 800;
+}
+
+html.is-dark-active .overview-calendar-legend::before {
+  background: #3b82f6;
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.24);
+}
+
+/* Visit Rhythm Lollipop & Analytics Capsule Charts on True Black */
+html.is-dark-active .hrd-gridline {
+  stroke: rgba(255, 255, 255, 0.08);
+}
+
+html.is-dark-active .hrd-gridline.is-base {
+  stroke: rgba(255, 255, 255, 0.14);
+}
+
+html.is-dark-active .hrd-axis-y,
+html.is-dark-active .hrd-axis-x,
+html.is-dark-active .hrd-axis-sub,
+html.is-dark-active .hrd-lolli-lbl,
+html.is-dark-active .hrd-cap-val.is-prev {
+  fill: #a1a1aa;
+}
+
+html.is-dark-active .hrd-axis-x.is-hi,
+html.is-dark-active .hrd-cap-val.is-curr {
+  fill: #ffffff;
+}
+
+html.is-dark-active .hrd-cap-bar.is-dark {
+  fill: #d4d4d8;
+}
+
+html.is-dark-active .hrd-cap-bar.is-muted {
+  fill: #26262a;
+}
+
+html.is-dark-active .hrd-callout-bg.is-gold { fill: rgba(245, 158, 11, 0.22); }
+html.is-dark-active .hrd-callout-bg.is-blue { fill: rgba(59, 130, 246, 0.24); }
+html.is-dark-active .hrd-callout-bg.is-mint { fill: rgba(16, 185, 129, 0.22); }
+html.is-dark-active .hrd-callout-bg.is-dark { fill: #26262a; }
+
+html.is-dark-active .hrd-callout-txt.is-gold { fill: #fcd34d; }
+html.is-dark-active .hrd-callout-txt.is-blue { fill: #93c5fd; }
+html.is-dark-active .hrd-callout-txt.is-mint { fill: #6ee7b7; }
+html.is-dark-active .hrd-callout-txt.is-dark { fill: #f5f5f7; }
+
+html.is-dark-active .hrd-pair-pill.is-down { fill: rgba(16, 185, 129, 0.22); }
+html.is-dark-active .hrd-pair-pill.is-up   { fill: rgba(245, 158, 11, 0.22); }
+html.is-dark-active .hrd-pair-pill.is-flat { fill: rgba(59, 130, 246, 0.24); }
+
+html.is-dark-active .hrd-pair-pill-txt.is-down { fill: #6ee7b7; }
+html.is-dark-active .hrd-pair-pill-txt.is-up   { fill: #fcd34d; }
+html.is-dark-active .hrd-pair-pill-txt.is-flat { fill: #93c5fd; }
+
+html.is-dark-active .hrd-lolli-stem {
+  stroke: rgba(255, 255, 255, 0.16);
+}
+
+html.is-dark-active .hrd-lolli-halo.is-muted {
+  fill: rgba(255, 255, 255, 0.06);
+}
+
+html.is-dark-active .hrd-lolli-dot.is-muted {
+  fill: #52525b;
+}
+
+html.is-dark-active .hrd-lolli-badge.is-mint  { fill: rgba(16, 185, 129, 0.22); }
+html.is-dark-active .hrd-lolli-badge.is-gold  { fill: rgba(245, 158, 11, 0.22); }
+html.is-dark-active .hrd-lolli-badge.is-blue  { fill: rgba(59, 130, 246, 0.24); }
+html.is-dark-active .hrd-lolli-badge.is-muted { fill: #26262a; }
+
+html.is-dark-active .hrd-lolli-badge-txt.is-mint  { fill: #6ee7b7; }
+html.is-dark-active .hrd-lolli-badge-txt.is-gold  { fill: #fcd34d; }
+html.is-dark-active .hrd-lolli-badge-txt.is-blue  { fill: #93c5fd; }
+html.is-dark-active .hrd-lolli-badge-txt.is-muted { fill: #e4e4e7; }
+
+html.is-dark-active .hrd-check-row {
+  color: #d4d4d8;
+}
+
+html.is-dark-active .hrd-check-row:hover,
+html.is-dark-active .hrd-check-row.is-focus {
+  background: rgba(255, 255, 255, 0.06);
+  color: #ffffff;
+}
+
+html.is-dark-active .hrd-check-circle:not(.is-checked) {
+  background: #1f1f22;
+  border-color: rgba(255, 255, 255, 0.24);
+}
+
+html.is-dark-active .hrd-check-meta {
+  background: rgba(255, 255, 255, 0.08);
+  color: #d4d4d8;
+}
+
+html.is-dark-active .hrd-check-meta.is-mint,
+html.is-dark-active .hrd-pill-delta.is-mint {
+  background: rgba(16, 185, 129, 0.20);
+  color: #6ee7b7;
+}
+
+html.is-dark-active .hrd-check-meta.is-gold,
+html.is-dark-active .hrd-pill-delta.is-gold {
+  background: rgba(245, 158, 11, 0.22);
+  color: #fcd34d;
+}
+
+html.is-dark-active .hrd-check-meta.is-blue,
+html.is-dark-active .hrd-pill-delta.is-blue {
+  background: rgba(59, 130, 246, 0.22);
+  color: #93c5fd;
+}
+
+html.is-dark-active .hrd-pill-cta {
+  background: #2563eb;
+  color: #ffffff;
+}
+
+/* High-Contrast & Colorblind-Safe Adaptations for Clinic Bento Dashboard */
+html.a11y-hc:not(.is-dark-active) .hrd-card:not(.is-obsidian-clinic),
+html.a11y-hc:not(.is-dark-active) .hrd-prog-banner,
+html.a11y-hc:not(.is-dark-active) .hrd-pill-switcher,
+html.a11y-hc:not(.is-dark-active) .hrd-pill-ghost,
+html.a11y-hc:not(.is-dark-active) .hrd-outline-btn,
+html.a11y-hc:not(.is-dark-active) .overview-calendar-arrow,
+html.a11y-hc:not(.is-dark-active) .hrd-tab:not(.is-active),
+html.a11y-hc:not(.is-dark-active) .hrd-round-icon-btn {
+  background: #ffffff;
+  border: 2px solid #000000;
+  color: #000000;
+  box-shadow: none;
+}
+
+html.a11y-hc:not(.is-dark-active) .hrd-title-light,
+html.a11y-hc:not(.is-dark-active) .hrd-subtitle,
+html.a11y-hc:not(.is-dark-active) .hrd-akpi-lbl,
+html.a11y-hc:not(.is-dark-active) .hrd-check-row {
+  color: #000000;
+}
+
+html.a11y-hc.is-dark-active .hrd-card:not(.is-obsidian-clinic),
+html.a11y-hc.is-dark-active .hrd-card.is-obsidian-clinic,
+html.a11y-hc.is-dark-active .hrd-prog-banner,
+html.a11y-hc.is-dark-active .hrd-vital-tile,
+html.a11y-hc.is-dark-active .hrd-pill-switcher,
+html.a11y-hc.is-dark-active .hrd-pill-ghost,
+html.a11y-hc.is-dark-active .hrd-outline-btn,
+html.a11y-hc.is-dark-active .overview-calendar-arrow,
+html.a11y-hc.is-dark-active .hrd-tab:not(.is-active),
+html.a11y-hc.is-dark-active .hrd-round-icon-btn {
+  background: #000000;
+  border: 2px solid #ffffff;
+  color: #ffffff;
+  box-shadow: none;
+}
+
+html.a11y-cb .hrd-cap-bar.is-gold {
+  fill: #d55e00;
+}
+
+html.a11y-cb .hrd-cap-bar.is-blue {
+  fill: #0072b2;
+}
+
+html.a11y-cb .hrd-check-circle.is-checked {
+  background: #0072b2;
+  border-color: #0072b2;
+}

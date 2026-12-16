@@ -696,27 +696,37 @@ if ($page === 'accounts') {
 }
 // --- 7. Clinic Quick-Search JSON API & Daily BP Rounds Endpoints ---
 
-// Lightweight clinic employee lookup used by the Ctrl+K quick-jump modal.
+// Lightweight clinic employee lookup used by the Ctrl+K command palette.
 if ($page === 'employee_quick_search' && $clinic) {
     $qTerm = trim(substr(query('q'), 0, 80));
     if ($qTerm !== '') {
         $like = '%' . $qTerm . '%';
-        $hits = rows($db, 'SELECT id, employee_no, full_name, office
+        $prefix = $qTerm . '%';
+        $hits = rows($db, 'SELECT id, employee_no, full_name, office, position
             FROM employees
-            WHERE active = 1 AND (full_name LIKE ? OR employee_no LIKE ? OR office LIKE ?)
-            ORDER BY full_name ASC LIMIT 8', [$like, $like, $like]);
+            WHERE active = 1 AND (full_name LIKE ? OR employee_no LIKE ? OR office LIKE ? OR position LIKE ?)
+            ORDER BY
+                CASE
+                    WHEN employee_no = ? THEN 0
+                    WHEN full_name LIKE ? OR employee_no LIKE ? THEN 1
+                    ELSE 2
+                END,
+                full_name ASC
+            LIMIT 8', [$like, $like, $like, $like, $qTerm, $prefix, $prefix]);
     } else {
-        $hits = rows($db, 'SELECT id, employee_no, full_name, office
+        $hits = rows($db, 'SELECT id, employee_no, full_name, office, position
             FROM employees
             WHERE active = 1
-            ORDER BY full_name ASC LIMIT 8');
+            ORDER BY full_name ASC LIMIT 6');
     }
     $items = array_map(static fn(array $e): array => [
         'id' => (int)$e['id'],
         'full_name' => (string)$e['full_name'],
         'employee_no' => (string)$e['employee_no'],
         'office' => (string)$e['office'],
+        'position' => (string)($e['position'] ?? ''),
         'chart_url' => url('chart', ['id' => (int)$e['id']]),
+        'ape_url' => url('profile', ['id' => (int)$e['id']]),
         'history_url' => url('history', ['id' => (int)$e['id']]),
         'visit_url' => url('visit_new', ['employee' => (int)$e['id']]),
     ], $hits);

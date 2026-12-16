@@ -32,8 +32,10 @@ Every Clinic Doctor, Clinic Nurse, and ICT Admin with a linked DepEd employee re
 - **Annual Physical Exams and Clinic Visits (`?page=ape`, `?page=profile`, `?page=visits`, `?page=visit_new`)**
   - Tracks employee APE health profiles, lab submissions, and clinician assessments separately per cycle year.
   - Records official SOAP clinic visits with printable **F010** treatment register, **F023** health examination record, **APE health profile & assessment** (`?page=print_ape`), and approved laboratory result views (`Print / Save as PDF`).
-- **Online Employee Consultations (`?page=consult_new`, `?page=consults`, `?page=consult`)**
-  - Supports general requests and result-linked check-ins with APE-prefilled health history, urgent red-flag warnings, urgency-sorted clinic triage, and SQL-level exclusion of private clinic internal notes and unshared diagnoses from employee views.
+- **Online Employee Consultations & Voice Dictation (`?page=consult_new`, `?page=consults`, `?page=consult`)**
+  - Supports general requests and result-linked check-ins with APE-prefilled health history, urgent red-flag warnings, urgency-sorted clinic triage, browser Web Speech API voice dictation (`en-PH` / `fil-PH` review-before-send) plus offline read-aloud (`speechSynthesis`) on clinic replies, and SQL-level exclusion of private clinic internal notes and unshared diagnoses from employee views.
+- **Display & Accessibility Settings (`?page=security`)**
+  - Zero-flash Light / Dark / System appearance modes (with matching iOS frosted-glass desktop & mobile navigation and always-white official print styles), 4-step Dynamic Type font scaling (`14px`–`18px`), WCAG AAA **High-contrast mode**, and an Okabe-Ito **Colorblind-safe palette & non-color indicators** (`✓ / ▲ / ◆ / ▼` symbols + dashed vs. solid chart patterns).
 - **Clinic Follow-Ups & Preventive Recall (`?page=followups`, `?page=export_followups`)**
   - Aggregates overdue/upcoming scheduled follow-ups (from visits and consultations) alongside 90-day preventive recalls for elevated BP (≥ 140/90 mmHg) and approved out-of-range lab findings, auto-clearing items once a subsequent visit or normal BP reading is recorded.
 - **Traceable Clinical Findings (`app/clinical_flags.php`, `app/clinical_policy.php`)**

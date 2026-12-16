@@ -151,7 +151,7 @@ deped-medical-v2/
 | `consults.php` / `consult-request-form.php` | `consults`, `consult`, `consult_new`, `checkin` |
 | `followups.php` | `followups` (Clinic follow-up & preventive recall queue + CSV export link) |
 | `audit.php` | `audit` (ICT Security & RA 10173 Audit Console: lockouts, access trail, mail ledger) |
-| `security.php` | `security` (Profile photo, password, device session revocation, and employee RA 10173 access log) |
+| `security.php` | `security` (Account & settings: profile photo, Light/Dark/System theme, Dynamic Type font scale, High-Contrast mode, Okabe-Ito Colorblind-Safe indicators, password, workspace switcher, device session revocation, and employee RA 10173 access log) |
 | `print.php` | `print_result`, `print_visit` (F023), `print_register` (F010), `print_ape` (APE Profile & Assessment) |
 
 ### Python OCR & Client Assets

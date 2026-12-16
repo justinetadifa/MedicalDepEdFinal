@@ -23,11 +23,14 @@ if ($shell) {
         : ($user['role'] === 'ict' ? 'ICT workspace' : 'Clinic workspace');
     $home = home_page($user);
     $clinicConsultBadge = 0;
+    $clinicPendingLabsBadge = 0;
+    $clinicFuBadge = 0;
     $employeeConsultBadge = 0;
     if ($workspaceMode === 'staff' && is_clinic($user) && isset($db)) {
         $cBadgeRow = row($db, "SELECT COUNT(*) AS c FROM consultations WHERE status <> 'resolved'");
         $clinicConsultBadge = (int)($cBadgeRow['c'] ?? 0);
-        $clinicFuBadge = 0;
+        $pBadgeRow = row($db, "SELECT COUNT(*) AS c FROM lab_reports WHERE review_status = 'needs_review'");
+        $clinicPendingLabsBadge = (int)($pBadgeRow['c'] ?? 0);
         if (function_exists('clinic_followup_queue')) {
             $navFu = isset($clinicFollowups) && is_array($clinicFollowups) ? $clinicFollowups : clinic_followup_queue($db);
             $clinicFuBadge = (int)($navFu['counts']['overdue'] ?? 0) + (int)($navFu['counts']['due_soon'] ?? 0);
@@ -135,13 +138,17 @@ if ($shell) {
     preg_match('/^\X/u', trim($user['display_name']), $initial);
     $userAvatarUrl = account_avatar_url($user);
 }
+$uiPrefs = function_exists('ui_display_preferences') ? ui_display_preferences() : ['theme' => 'light', 'font' => 'md', 'html_classes' => 'theme-light fs-md'];
+$metaThemeColor = $uiPrefs['theme'] === 'dark'
+    ? '#000000'
+    : (!$shell ? '#1238a8' : (($workspaceMode === 'employee' && $page === 'health') ? '#f3f5f8' : '#e6e3db'));
 ?>
 <!doctype html>
-<html lang="en">
+<html lang="en" class="<?= h($uiPrefs['html_classes']) ?>">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-    <meta name="theme-color" content="<?= !$shell ? '#1238a8' : (($workspaceMode === 'employee' && $page === 'health') ? '#f3f5f8' : '#e6e3db') ?>">
+    <meta name="theme-color" content="<?= h($metaThemeColor) ?>">
     <title><?= h($title) ?> · Employee Health</title>
     <!-- Browser tab favicon (zoomed & sharpened from browserLogo.png); UI/print headers use assets/medical-logo.png -->
     <link rel="icon" type="image/png" sizes="256x256" href="<?= h(asset_url('assets/browser-icon.png')) ?>">
@@ -156,8 +163,11 @@ if ($shell) {
     <?php endif; ?>
     <script src="<?= h(asset_url('assets/app.js')) ?>" defer></script>
 </head>
-<?php $heroStage = $welcomeSplash || (!$shell && in_array($page, ['login', 'verify'], true)); ?>
-<body class="<?= $shell ? trim('workspace' . ($workspaceMode === 'employee' ? ' workspace-employee' : '') . ($workspaceMode === 'employee' && $page === 'health' ? ' emp-mobile-hero-page' : '')) : ($heroStage ? 'auth-page hero-landing' : 'auth-page') ?>">
+<?php
+$heroStage = $welcomeSplash || (!$shell && in_array($page, ['login', 'verify'], true));
+$statusStage = !$shell && !$heroStage;
+?>
+<body class="<?= $shell ? trim('workspace' . ($workspaceMode === 'employee' ? ' workspace-employee' : '') . ($workspaceMode === 'employee' && $page === 'health' ? ' emp-mobile-hero-page' : '')) : ($heroStage ? 'auth-page hero-landing' : 'auth-page auth-status-page') ?>">
 <?php if ($shell): ?>
     <a class="skip-link" href="#main-content">Skip to content</a>
     <!-- Unified top pill navigation shell inspired by the modern dashboard layout, branded in DepEd Blue & Gold -->
@@ -225,13 +235,15 @@ if ($shell) {
             <?php endforeach; ?>
         </nav>
         <div class="topbar-tools">
-            <?php if ($clinic): ?>
-                <button type="button" class="qj-trigger-btn" data-qj-open aria-label="Quick jump to employee or clinic tool" title="Find employee (Ctrl+K)">
-                    <?php ui_icon('search', 'qj-trig-ic'); ?>
-                    <span class="qj-trig-lbl">Find employee</span>
-                    <kbd class="qj-kbd">Ctrl K</kbd>
-                </button>
-            <?php endif; ?>
+            <button type="button"
+                    class="qj-trigger-btn"
+                    data-qj-open
+                    aria-label="<?= h($clinic ? 'Find employee or open command shortcuts' : 'Open quick jump and shortcuts') ?>"
+                    title="<?= h($clinic ? 'Find employee & shortcuts (Ctrl+K)' : 'Quick jump & shortcuts (Ctrl+K)') ?>">
+                <?php ui_icon('search', 'qj-trig-ic'); ?>
+                <span class="qj-trig-lbl"><?= h($clinic ? 'Find employee' : 'Quick jump') ?></span>
+                <kbd class="qj-kbd" data-qj-kbd>Ctrl K</kbd>
+            </button>
             <?php if (can_switch_workspace($user)):
                 $wsStaffLabel = $user['role'] === 'ict' ? 'ICT Workspace' : 'Clinic Workspace';
                 $wsStaffShort = $user['role'] === 'ict' ? 'ICT View' : 'Clinic View';
@@ -248,7 +260,7 @@ if ($shell) {
                 </form>
             <?php endif; ?>
             <?php if ($config['demo_mode']): ?><span class="system-label">Practice data</span><?php endif; ?>
-            <a class="topbar-account<?= $page === 'security' ? ' is-current' : '' ?>" href="<?= h(url('security')) ?>" title="Account, profile picture, and password settings">
+            <a class="topbar-account<?= $page === 'security' ? ' is-current' : '' ?>" href="<?= h(url('security')) ?>" title="Account, display settings, dark mode, font size, and password">
                 <span class="avatar<?= $userAvatarUrl ? ' has-photo' : '' ?>" aria-hidden="true">
                     <?php if ($userAvatarUrl): ?>
                         <img class="avatar-img" src="<?= h($userAvatarUrl) ?>" alt="">
@@ -447,12 +459,29 @@ if ($shell) {
     <a class="skip-link" href="#main-content">Skip to content</a>
     <div class="hero-stage" id="main-content" tabindex="-1">
 <?php else: ?>
-    <div class="auth-shell">
-    <main class="auth">
-        <div class="brand auth-brand">
-            <img class="brand-logo" src="assets/enhanced-logo.png" alt="DepEd Regional Office I Employee Health Portal logo">
-            <span><strong>Employee Health</strong><small>DepEd · Regional Office I</small></span>
-        </div>
+    <a class="skip-link" href="#main-content">Skip to content</a>
+    <div class="status-stage" id="main-content" tabindex="-1">
+        <main class="status-card" aria-labelledby="status-card-title">
+            <div class="status-card-bar" aria-hidden="true"></div>
+            <div class="status-brand-row">
+                <a class="status-brand" href="<?= h(url('login')) ?>">
+                    <span class="status-brand-mark" aria-hidden="true">
+                        <img src="assets/medical-logo.png" alt="">
+                    </span>
+                    <span class="status-brand-copy">
+                        <strong>Employee Health</strong>
+                        <small>DepEd · Regional Office I</small>
+                    </span>
+                </a>
+                <?php if ($page === 'setup'): ?>
+                    <span class="status-code-pill is-blue">503 · Setup</span>
+                <?php elseif ($page === 'problem'):
+                    $problemCode = isset($status) ? (int)$status : (http_response_code() ?: 403);
+                    $problemPillTone = $problemCode >= 500 ? 'is-danger' : ($problemCode === 404 ? 'is-neutral' : 'is-amber');
+                ?>
+                    <span class="status-code-pill <?= h($problemPillTone) ?> numeric">HTTP <?= $problemCode ?></span>
+                <?php endif; ?>
+            </div>
 <?php endif; ?>
 
 <?php if ($shell && can_switch_workspace($user) && $workspaceMode === 'employee'): ?>
@@ -514,9 +543,12 @@ require __DIR__ . '/screens/' . $screen . '.php';
 ?>
 <?php if ($heroStage): ?>
     </div>
+<?php elseif ($statusStage): ?>
+        </main>
+        <p class="status-stage-foot">Department of Education · Regional Office I · Medical &amp; Dental Unit</p>
+    </div>
 <?php else: ?>
 </main>
-<?php if (!$shell) require __DIR__ . '/screens/login-art.php'; ?>
 </div>
 <?php endif; ?>
 <?php if ($shell && in_array($page, ['report', 'review', 'diagnostics', 'chart', 'reports', 'bp_round'], true) && function_exists('render_xray_lightbox_modal')) {
@@ -525,27 +557,210 @@ require __DIR__ . '/screens/' . $screen . '.php';
 <?php if ($shell && in_array($page, ['intake', 'bp_rounds'], true) && function_exists('portal_scan_stage')) {
     portal_scan_stage();
 } ?>
-<?php if ($shell && $clinic): ?>
-    <!-- Clinic Quick-Jump Employee & Tool Command Palette (Ctrl+K) -->
-    <div class="qj-backdrop" data-qj-modal data-qj-endpoint="<?= h(url('employee_quick_search')) ?>" role="dialog" aria-modal="true" aria-label="Quick jump to employee" hidden>
+<?php if ($shell):
+    $qjCommands = [];
+    $qjTabs = [];
+    $qjPinned = [];
+    $qjPlaceholder = 'Jump to tools, pages, or display settings…';
+
+    if ($clinic) {
+        $qjPlaceholder = 'Search employees, clinic tools, panels, exports, or theme…';
+        $qjTabs = [
+            ['id' => 'all', 'label' => 'All'],
+            ['id' => 'employees', 'label' => 'Employees'],
+            ['id' => 'clinical', 'label' => 'Clinical'],
+            ['id' => 'diagnostics', 'label' => 'Diagnostics'],
+            ['id' => 'exports', 'label' => 'Exports'],
+            ['id' => 'display', 'label' => 'Display'],
+        ];
+        $qjPinned = [
+            ['label' => 'Scan BP sheet', 'href' => url('bp_rounds'), 'chord' => 'G B', 'primary' => true],
+            ['label' => 'Record visit', 'href' => url('visit_new'), 'chord' => 'G N', 'primary' => false],
+            ['label' => 'Pending labs', 'href' => url('reports', ['status' => 'needs_review']), 'chord' => 'G Q', 'badge' => $clinicPendingLabsBadge, 'primary' => false],
+            ['label' => 'Follow-ups', 'href' => url('followups'), 'chord' => 'G F', 'badge' => $clinicFuBadge, 'primary' => false],
+            ['label' => 'Consultations', 'href' => url('consults'), 'chord' => 'G C', 'badge' => $clinicConsultBadge, 'primary' => false],
+        ];
+        $qjCommands = [
+            // Clinical Workflow Actions
+            ['id' => 'clinic-bp', 'cat' => 'clinical', 'icon' => 'health', 'label' => 'Daily BP Rounds — Scan paper sheet', 'sub' => 'Upload or photograph office BP sheet for RapidOCR & review', 'href' => url('bp_rounds'), 'chord' => 'g b', 'keys' => 'bp blood pressure rounds scan sheet camera ocr'],
+            ['id' => 'clinic-visit-new', 'cat' => 'clinical', 'icon' => 'upload', 'label' => 'Record clinic visit / treatment', 'sub' => 'Log vitals, SOAP notes, prescription & disposition', 'href' => url('visit_new'), 'chord' => 'g n', 'keys' => 'new visit treatment soap rx consultation record'],
+            ['id' => 'clinic-pending', 'cat' => 'clinical', 'icon' => 'report', 'label' => 'Pending lab review queue', 'sub' => 'Compare original scans & approve extracted values by division', 'href' => url('reports', ['status' => 'needs_review']), 'chord' => 'g q', 'badge' => $clinicPendingLabsBadge > 0 ? ($clinicPendingLabsBadge . ' queued') : 'Clear', 'tone' => $clinicPendingLabsBadge > 0 ? 'amber' : 'ok', 'keys' => 'pending review approve queue labs triage division'],
+            ['id' => 'clinic-followups', 'cat' => 'clinical', 'icon' => 'clock', 'label' => 'Follow-ups & preventive recall', 'sub' => 'Overdue clinic follow-ups, high BP >=140/90 & flagged labs', 'href' => url('followups'), 'chord' => 'g f', 'badge' => $clinicFuBadge > 0 ? ($clinicFuBadge . ' due') : '', 'tone' => 'amber', 'keys' => 'followup recall overdue high bp alert schedule'],
+            ['id' => 'clinic-consults', 'cat' => 'clinical', 'icon' => 'message', 'label' => 'Consultations & triage queue', 'sub' => 'Reply to employee health check-ins & clinical guidance threads', 'href' => url('consults'), 'chord' => 'g c', 'badge' => $clinicConsultBadge > 0 ? ($clinicConsultBadge . ' active') : '', 'tone' => 'blue', 'keys' => 'consults messages chat triage inbox employee check-in'],
+            ['id' => 'clinic-home', 'cat' => 'clinical', 'icon' => 'overview', 'label' => 'Clinic overview dashboard', 'sub' => 'Pulse metrics, 12-month analytics, APE Venn & calendar', 'href' => url('clinic'), 'chord' => 'g h', 'keys' => 'home dashboard overview pulse calendar'],
+            ['id' => 'clinic-employees', 'cat' => 'clinical', 'icon' => 'users', 'label' => 'Employees clinical directory', 'sub' => 'Browse active DepEd RO I personnel charts & histories', 'href' => url('employees'), 'chord' => 'g e', 'keys' => 'employees staff roster directory people charts'],
+            ['id' => 'clinic-ape', 'cat' => 'clinical', 'icon' => 'calendar', 'label' => 'Annual Physical Exams (APE roster)', 'sub' => 'Track 2026 APE profiles, labs, and physician assessments', 'href' => url('ape'), 'chord' => 'g a', 'keys' => 'ape annual physical exam roster compliance'],
+            ['id' => 'clinic-visits', 'cat' => 'clinical', 'icon' => 'visit', 'label' => 'Treatment records & visit register', 'sub' => 'Monthly log of clinic visits, vitals & medications', 'href' => url('visits'), 'chord' => 'g v', 'keys' => 'visits register treatment log history'],
+            ['id' => 'clinic-summary', 'cat' => 'clinical', 'icon' => 'chart', 'label' => 'Clinic summaries & division stats', 'sub' => 'Monthly volume, compliance percentages & division breakdown', 'href' => url('summary'), 'chord' => 'g s', 'keys' => 'summary statistics analytics compliance division report'],
+
+            // Diagnostics & Laboratory Panels
+            ['id' => 'diag-lab', 'cat' => 'diagnostics', 'icon' => 'flask', 'label' => 'All uploaded laboratory results', 'sub' => 'Chemistry, Hematology, Urinalysis & Endocrinology results', 'href' => url('diagnostics', ['cat' => 'laboratory', 'view' => 'results']), 'chord' => 'g l', 'keys' => 'lab laboratory results diagnostic tests'],
+            ['id' => 'diag-chem', 'cat' => 'diagnostics', 'icon' => 'flask', 'label' => 'Chemistry panel results', 'sub' => 'FBS, HbA1c, lipid profile, creatinine, uric acid, SGPT/SGOT', 'href' => url('diagnostics', ['cat' => 'laboratory', 'view' => 'results', 'panel' => 'Chemistry']), 'keys' => 'chemistry fbs glucose cholesterol lipid hba1c creatinine'],
+            ['id' => 'diag-hema', 'cat' => 'diagnostics', 'icon' => 'flask', 'label' => 'Hematology (CBC) panel results', 'sub' => 'Hemoglobin, hematocrit, WBC, RBC & platelet counts', 'href' => url('diagnostics', ['cat' => 'laboratory', 'view' => 'results', 'panel' => 'Hematology']), 'keys' => 'hematology cbc hemoglobin platelet wbc'],
+            ['id' => 'diag-urin', 'cat' => 'diagnostics', 'icon' => 'flask', 'label' => 'Urinalysis panel results', 'sub' => 'Physical, chemical & microscopic urine examinations', 'href' => url('diagnostics', ['cat' => 'laboratory', 'view' => 'results', 'panel' => 'Urinalysis']), 'keys' => 'urinalysis urine'],
+            ['id' => 'diag-endo', 'cat' => 'diagnostics', 'icon' => 'flask', 'label' => 'Endocrinology / Tumor Markers', 'sub' => 'TSH, FT3, FT4, PSA and endocrine laboratory studies', 'href' => url('diagnostics', ['cat' => 'laboratory', 'view' => 'results', 'panel' => 'Endocrinology/Tumor Markers']), 'keys' => 'endocrinology thyroid tsh ft4 psa tumor'],
+            ['id' => 'diag-lab-interp', 'cat' => 'diagnostics', 'icon' => 'notes', 'label' => 'Laboratory interpretations', 'sub' => 'Write and review clinical interpretations for lab reports', 'href' => url('diagnostics', ['cat' => 'laboratory', 'view' => 'interpretation']), 'keys' => 'interpretation remarks notes laboratory'],
+            ['id' => 'diag-ecg', 'cat' => 'diagnostics', 'icon' => 'ecg', 'label' => 'ECG results & tracings', 'sub' => 'Inspect employee-submitted 12-lead ECG reports', 'href' => url('diagnostics', ['cat' => 'ecg', 'view' => 'results']), 'keys' => 'ecg ekg heart tracing rhythm'],
+            ['id' => 'diag-xray', 'cat' => 'diagnostics', 'icon' => 'xray', 'label' => 'Chest X-Ray results & imaging', 'sub' => 'Inspect uploaded radiologic films and official readings', 'href' => url('diagnostics', ['cat' => 'xray', 'view' => 'results']), 'keys' => 'xray x-ray chest radiology imaging'],
+            ['id' => 'diag-tx-interp', 'cat' => 'diagnostics', 'icon' => 'notes', 'label' => 'Treatment interpretations & plans', 'sub' => 'Review visit assessments, medications and follow-up plans', 'href' => url('diagnostics', ['cat' => 'treatment', 'view' => 'interpretation']), 'keys' => 'treatment interpretation assessment plan'],
+
+            // Exports & Printable Forms
+            ['id' => 'exp-print-reg', 'cat' => 'exports', 'icon' => 'print', 'label' => 'Print monthly clinic visit register', 'sub' => 'Official formatted print sheet for current month visits', 'href' => url('print_register'), 'keys' => 'print register pdf monthly visits logbook'],
+            ['id' => 'exp-ape-csv', 'cat' => 'exports', 'icon' => 'download', 'label' => 'Export APE compliance roster (CSV)', 'sub' => 'Download DepEd RO I annual physical exam spreadsheet', 'href' => url('export_ape'), 'keys' => 'export csv excel ape spreadsheet download'],
+            ['id' => 'exp-fu-csv', 'cat' => 'exports', 'icon' => 'download', 'label' => 'Export follow-ups & recalls (CSV)', 'sub' => 'Download overdue follow-ups and high-risk recall queue', 'href' => url('export_followups'), 'keys' => 'export csv followups recall spreadsheet'],
+            ['id' => 'exp-sum-csv', 'cat' => 'exports', 'icon' => 'download', 'label' => 'Export clinic summary statistics (CSV)', 'sub' => 'Download division and monthly clinic summary dataset', 'href' => url('export_summary'), 'keys' => 'export csv summary stats'],
+            ['id' => 'exp-con-csv', 'cat' => 'exports', 'icon' => 'download', 'label' => 'Export consultations log (CSV)', 'sub' => 'Download consultation triage and resolution ledger', 'href' => url('export_consults'), 'keys' => 'export csv consultations triage'],
+        ];
+    } elseif ($workspaceMode === 'employee') {
+        $qjPlaceholder = 'Jump to uploads, labs, history, consults, or theme…';
+        $qjTabs = [
+            ['id' => 'all', 'label' => 'All'],
+            ['id' => 'actions', 'label' => 'Actions'],
+            ['id' => 'records', 'label' => 'My Records'],
+            ['id' => 'display', 'label' => 'Display'],
+        ];
+        $qjPinned = [
+            ['label' => 'Upload lab', 'href' => url('intake', ['type' => 'laboratory']), 'chord' => 'G U', 'primary' => true],
+            ['label' => 'Ask clinic', 'href' => url('consult_new'), 'chord' => 'G N', 'primary' => false],
+            ['label' => 'My labs', 'href' => url('diagnostics', ['cat' => 'laboratory', 'view' => 'results']), 'chord' => 'G L', 'primary' => false],
+            ['label' => 'APE profile', 'href' => url('profile'), 'chord' => 'G A', 'primary' => false],
+        ];
+        $qjCommands = [
+            // Employee Actions
+            ['id' => 'emp-up-lab', 'cat' => 'actions', 'icon' => 'upload', 'label' => 'Upload laboratory result (PDF / Camera)', 'sub' => 'Scan or upload blood chemistry, CBC, urinalysis & more', 'href' => url('intake', ['type' => 'laboratory']), 'chord' => 'g u', 'keys' => 'upload scan camera pdf lab laboratory photo'],
+            ['id' => 'emp-up-ecg', 'cat' => 'actions', 'icon' => 'ecg', 'label' => 'Upload ECG tracing', 'sub' => 'Submit your 12-lead ECG result for clinic review', 'href' => url('intake', ['type' => 'ecg']), 'keys' => 'upload ecg ekg heart tracing'],
+            ['id' => 'emp-up-xray', 'cat' => 'actions', 'icon' => 'xray', 'label' => 'Upload Chest X-Ray', 'sub' => 'Submit your chest X-Ray film or radiologist reading', 'href' => url('intake', ['type' => 'xray']), 'keys' => 'upload xray x-ray chest film'],
+            ['id' => 'emp-consult-new', 'cat' => 'actions', 'icon' => 'message', 'label' => 'Request clinic consultation', 'sub' => 'Send symptoms or lab questions to the DepEd RO I clinic', 'href' => url('consult_new'), 'chord' => 'g n', 'keys' => 'consult ask doctor nurse message request voice'],
+            ['id' => 'emp-print-ape', 'cat' => 'actions', 'icon' => 'print', 'label' => 'Print my APE Health Profile (F010)', 'sub' => 'Open official printable Annual Physical Exam sheet', 'href' => url('print_ape'), 'keys' => 'print f010 ape pdf profile certificate'],
+
+            // My Records
+            ['id' => 'emp-home', 'cat' => 'records', 'icon' => 'health', 'label' => 'My health dashboard', 'sub' => 'BP trends, APE readiness gauge & clinical summary', 'href' => url('health'), 'chord' => 'g h', 'keys' => 'home dashboard health bp vitals'],
+            ['id' => 'emp-labs', 'cat' => 'records', 'icon' => 'flask', 'label' => 'Laboratory results & trend studio', 'sub' => 'Interactive charts across reviewed lab panels', 'href' => url('diagnostics', ['cat' => 'laboratory', 'view' => 'results']), 'chord' => 'g l', 'keys' => 'labs laboratory trends charts chemistry cbc'],
+            ['id' => 'emp-reports', 'cat' => 'records', 'icon' => 'report', 'label' => 'My uploaded reports', 'sub' => 'Check pending & approved PDF/photo submissions', 'href' => url('reports'), 'chord' => 'g r', 'keys' => 'reports uploads pending approved status'],
+            ['id' => 'emp-history', 'cat' => 'records', 'icon' => 'history', 'label' => 'Past medical history timeline', 'sub' => 'Chronological record of visits, BP rounds & diagnostics', 'href' => url('history'), 'chord' => 'g m', 'keys' => 'history timeline past visits vitals bp'],
+            ['id' => 'emp-ape', 'cat' => 'records', 'icon' => 'calendar', 'label' => 'My 2026 APE health profile', 'sub' => 'Update medical history, allergies, medications & emergency contact', 'href' => url('profile'), 'chord' => 'g a', 'keys' => 'ape profile allergies medications blood type'],
+            ['id' => 'emp-consults', 'cat' => 'records', 'icon' => 'message', 'label' => 'My consultations & clinic replies', 'sub' => 'Read clinician advice and continue active threads', 'href' => url('consults'), 'chord' => 'g c', 'badge' => $employeeConsultBadge > 0 ? ($employeeConsultBadge . ' reply') : '', 'tone' => 'blue', 'keys' => 'consultations replies inbox messages'],
+        ];
+    } else {
+        // ICT Workspace (strictly non-clinical account & security tools)
+        $qjPlaceholder = 'Jump to user directory, filters, audit log, or theme…';
+        $qjTabs = [
+            ['id' => 'all', 'label' => 'All'],
+            ['id' => 'directory', 'label' => 'Directory'],
+            ['id' => 'exports', 'label' => 'Exports'],
+            ['id' => 'display', 'label' => 'Display'],
+        ];
+        $qjPinned = [
+            ['label' => 'User directory', 'href' => url('accounts'), 'chord' => 'G H', 'primary' => true],
+            ['label' => 'Security & audit', 'href' => url('audit'), 'chord' => 'G A', 'badge' => (int)($ictLockCount ?? 0), 'primary' => false],
+            ['label' => 'Export audit CSV', 'href' => url('export_audit'), 'primary' => false],
+        ];
+        $qjCommands = [
+            ['id' => 'ict-accounts', 'cat' => 'directory', 'icon' => 'account', 'label' => 'ICT User Account Directory', 'sub' => 'Provision DepEd emails, reset passwords & assign workspace roles', 'href' => url('accounts'), 'chord' => 'g h', 'keys' => 'users accounts directory provision add employee password'],
+            ['id' => 'ict-perm', 'cat' => 'directory', 'icon' => 'users', 'label' => 'Filter: Permanent plantilla personnel', 'sub' => 'Show Permanent DepEd Regional Office I accounts', 'href' => url('accounts', ['emp_cat' => 'permanent']), 'keys' => 'permanent plantilla filter personnel'],
+            ['id' => 'ict-cos', 'cat' => 'directory', 'icon' => 'users', 'label' => 'Filter: Non-Plantilla (COS)', 'sub' => 'Show Contract of Service accounts', 'href' => url('accounts', ['emp_cat' => 'cos']), 'keys' => 'cos contract of service non-plantilla filter'],
+            ['id' => 'ict-jo', 'cat' => 'directory', 'icon' => 'users', 'label' => 'Filter: Non-Plantilla (JO)', 'sub' => 'Show Job Order accounts', 'href' => url('accounts', ['emp_cat' => 'jo']), 'keys' => 'jo job order non-plantilla filter'],
+            ['id' => 'ict-audit', 'cat' => 'directory', 'icon' => 'shield', 'label' => 'Security, lockouts & RA 10173 audit log', 'sub' => 'Clear login lockouts, inspect OTP mail log & access audit', 'href' => url('audit'), 'chord' => 'g a', 'badge' => !empty($ictLockCount) ? ($ictLockCount . ' locked') : '', 'tone' => 'amber', 'keys' => 'audit security lockouts otp mail ra 10173 privacy'],
+            ['id' => 'ict-export-audit', 'cat' => 'exports', 'icon' => 'download', 'label' => 'Export RA 10173 audit ledger (CSV)', 'sub' => 'Download security and record-access audit spreadsheet', 'href' => url('export_audit'), 'keys' => 'export csv audit log download compliance'],
+        ];
+    }
+
+    // Shared Workspace Switcher + Live Instant Display & Accessibility Commands
+    if (can_switch_workspace($user)) {
+        $wsSwitchLabel = $workspaceMode === 'staff'
+            ? 'Switch to My Health (Employee Workspace)'
+            : 'Return to ' . ($user['role'] === 'ict' ? 'ICT Workspace' : 'Clinic Workspace');
+        $wsSwitchSub = $workspaceMode === 'staff'
+            ? 'View and upload your own personal DepEd medical records'
+            : 'Return to your operational ' . ($user['role'] === 'ict' ? 'ICT administration' : 'clinic care') . ' tools';
+        $qjCommands[] = [
+            'id' => 'cmd-switch-ws',
+            'cat' => 'display',
+            'icon' => $workspaceMode === 'staff' ? 'health' : ($user['role'] === 'ict' ? 'shield' : 'overview'),
+            'label' => $wsSwitchLabel,
+            'sub' => $wsSwitchSub,
+            'action' => 'switch_workspace',
+            'chord' => 'g w',
+            'keys' => 'switch workspace my health clinic ict personal mode',
+        ];
+    }
+
+    array_push(
+        $qjCommands,
+        ['id' => 'cmd-theme', 'cat' => 'display', 'icon' => 'eye', 'label' => 'Toggle Dark / Light Mode', 'sub' => 'Switch instantly between pure black OLED dark and crisp light', 'action' => 'toggle_theme', 'chord' => 'alt+d', 'state' => 'theme', 'keys' => 'dark mode light theme black oled night appearance'],
+        ['id' => 'cmd-hc', 'cat' => 'display', 'icon' => 'shield', 'label' => 'Toggle High-Contrast Mode', 'sub' => 'Force crisp 2px borders and maximum text contrast', 'action' => 'toggle_hc', 'state' => 'hc', 'keys' => 'high contrast accessibility low vision outdoor bright borders'],
+        ['id' => 'cmd-cb', 'cat' => 'display', 'icon' => 'chart', 'label' => 'Toggle Colorblind-Safe Palette & Icons', 'sub' => 'Apply Okabe-Ito colors with check/triangle/diamond badges & dashed charts', 'action' => 'toggle_cb', 'state' => 'cb', 'keys' => 'colorblind palette accessibility okabe ito icons dashed'],
+        ['id' => 'cmd-font-up', 'cat' => 'display', 'icon' => 'notes', 'label' => 'Increase text size', 'sub' => 'Scale portal typography up (Compact → Default → Large → Extra Large)', 'action' => 'font_up', 'state' => 'font', 'keys' => 'font size larger bigger zoom text readability'],
+        ['id' => 'cmd-font-down', 'cat' => 'display', 'icon' => 'notes', 'label' => 'Decrease text size', 'sub' => 'Scale portal typography down cleanly', 'action' => 'font_down', 'state' => 'font', 'keys' => 'font size smaller compact zoom text'],
+        ['id' => 'cmd-settings', 'cat' => 'display', 'icon' => 'lock', 'label' => 'Account, appearance & password settings', 'sub' => 'Profile photo, theme, text size, sessions & password', 'href' => url('security'), 'chord' => 'g ,', 'keys' => 'settings account security password photo privacy sessions']
+    );
+    $qjCommandsJson = json_encode($qjCommands, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '[]';
+?>
+    <!-- Unified Raycast/Spotlight-Style Command Palette & Keyboard Shortcuts (Ctrl+K / Cmd+K / ?) -->
+    <div class="qj-backdrop"
+         data-qj-modal
+         data-qj-mode="<?= h($clinic ? 'clinic' : ($workspaceMode === 'employee' ? 'employee' : 'ict')) ?>"
+         <?= $clinic ? 'data-qj-endpoint="' . h(url('employee_quick_search')) . '"' : '' ?>
+         data-qj-commands="<?= h($qjCommandsJson) ?>"
+         role="dialog"
+         aria-modal="true"
+         aria-label="Command palette and keyboard shortcuts"
+         hidden>
         <div class="qj-dialog">
             <div class="qj-search-row">
                 <?php ui_icon('search', 'qj-search-ic'); ?>
-                <input type="search" class="qj-input" data-qj-input placeholder="Search employee name, ID, or office…" autocomplete="off" aria-label="Search employees">
+                <input type="search"
+                       class="qj-input"
+                       data-qj-input
+                       placeholder="<?= h($qjPlaceholder) ?>"
+                       autocomplete="off"
+                       spellcheck="false"
+                       aria-label="Search commands and shortcuts">
+                <button type="button" class="qj-clear-btn" data-qj-clear hidden aria-label="Clear search">Clear</button>
                 <button type="button" class="qj-esc-btn" data-qj-close>Esc</button>
             </div>
-            <div class="qj-shortcuts" aria-label="Clinic quick actions">
-                <a class="qj-sc-pill is-dark" href="<?= h(url('bp_rounds')) ?>">Scan BP sheet</a>
-                <a class="qj-sc-pill" href="<?= h(url('followups')) ?>">Follow-ups</a>
-                <a class="qj-sc-pill" href="<?= h(url('visit_new')) ?>">Record clinic visit</a>
-                <a class="qj-sc-pill" href="<?= h(url('reports', ['status' => 'needs_review'])) ?>">Pending labs</a>
-                <a class="qj-sc-pill" href="<?= h(url('consults')) ?>">Consultations</a>
+
+            <div class="qj-tabs" role="tablist" aria-label="Filter shortcut categories">
+                <?php foreach ($qjTabs as $tIdx => $tab): ?>
+                    <button type="button"
+                            class="qj-tab<?= $tIdx === 0 ? ' is-active' : '' ?>"
+                            role="tab"
+                            aria-selected="<?= $tIdx === 0 ? 'true' : 'false' ?>"
+                            data-qj-tab="<?= h($tab['id']) ?>">
+                        <?= h($tab['label']) ?>
+                    </button>
+                <?php endforeach; ?>
             </div>
-            <div class="qj-results" data-qj-results aria-live="polite">
-                <p class="qj-hint">Type a name, employee ID, or office to jump straight to their chart, history, or new visit.</p>
+
+            <div class="qj-shortcuts" aria-label="Pinned quick actions">
+                <?php foreach ($qjPinned as $pin): ?>
+                    <a class="qj-sc-pill<?= !empty($pin['primary']) ? ' is-primary' : '' ?>" href="<?= h($pin['href']) ?>">
+                        <span><?= h($pin['label']) ?></span>
+                        <?php if (!empty($pin['badge'])): ?>
+                            <span class="qj-sc-badge numeric"><?= (int)$pin['badge'] ?></span>
+                        <?php elseif (!empty($pin['chord'])): ?>
+                            <kbd class="qj-sc-kbd"><?= h($pin['chord']) ?></kbd>
+                        <?php endif; ?>
+                    </a>
+                <?php endforeach; ?>
+            </div>
+
+            <div class="qj-toast" data-qj-toast role="status" aria-live="polite" hidden></div>
+
+            <div class="qj-results" data-qj-results aria-live="polite"></div>
+
+            <div class="qj-footer" aria-hidden="true">
+                <span class="qj-ft-item"><kbd>↑</kbd><kbd>↓</kbd> Navigate</span>
+                <span class="qj-ft-item"><kbd>↵</kbd> Open / Run</span>
+                <span class="qj-ft-item"><kbd>Tab</kbd> Filter</span>
+                <span class="qj-ft-item"><kbd>G</kbd> + key Chords</span>
+                <span class="qj-ft-item"><kbd>Alt</kbd><kbd>D</kbd> Theme</span>
             </div>
         </div>
     </div>
+
+    <!-- Subtle Floating Chord Hint HUD (briefly visible after pressing 'G' outside an input) -->
+    <div class="qj-chord-hud" data-qj-chord-hud role="status" aria-live="polite" hidden></div>
 <?php endif; ?>
 </body>
 </html>
