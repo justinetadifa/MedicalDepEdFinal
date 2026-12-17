@@ -29,7 +29,7 @@ if ($shell) {
     if ($workspaceMode === 'staff' && is_clinic($user) && isset($db)) {
         $cBadgeRow = row($db, "SELECT COUNT(*) AS c FROM consultations WHERE status <> 'resolved'");
         $clinicConsultBadge = (int)($cBadgeRow['c'] ?? 0);
-        $pBadgeRow = row($db, "SELECT COUNT(*) AS c FROM lab_reports WHERE review_status = 'needs_review'");
+        $pBadgeRow = row($db, "SELECT COUNT(*) AS c FROM reports WHERE review_status = 'needs_review'");
         $clinicPendingLabsBadge = (int)($pBadgeRow['c'] ?? 0);
         if (function_exists('clinic_followup_queue')) {
             $navFu = isset($clinicFollowups) && is_array($clinicFollowups) ? $clinicFollowups : clinic_followup_queue($db);

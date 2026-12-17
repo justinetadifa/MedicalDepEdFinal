@@ -702,9 +702,9 @@ if ($page === 'employee_quick_search' && $clinic) {
     if ($qTerm !== '') {
         $like = '%' . $qTerm . '%';
         $prefix = $qTerm . '%';
-        $hits = rows($db, 'SELECT id, employee_no, full_name, office, position
+        $hits = rows($db, 'SELECT id, employee_no, full_name, office, position_title
             FROM employees
-            WHERE active = 1 AND (full_name LIKE ? OR employee_no LIKE ? OR office LIKE ? OR position LIKE ?)
+            WHERE active = 1 AND (full_name LIKE ? OR employee_no LIKE ? OR office LIKE ? OR position_title LIKE ?)
             ORDER BY
                 CASE
                     WHEN employee_no = ? THEN 0
@@ -714,7 +714,7 @@ if ($page === 'employee_quick_search' && $clinic) {
                 full_name ASC
             LIMIT 8', [$like, $like, $like, $like, $qTerm, $prefix, $prefix]);
     } else {
-        $hits = rows($db, 'SELECT id, employee_no, full_name, office, position
+        $hits = rows($db, 'SELECT id, employee_no, full_name, office, position_title
             FROM employees
             WHERE active = 1
             ORDER BY full_name ASC LIMIT 6');
@@ -724,7 +724,7 @@ if ($page === 'employee_quick_search' && $clinic) {
         'full_name' => (string)$e['full_name'],
         'employee_no' => (string)$e['employee_no'],
         'office' => (string)$e['office'],
-        'position' => (string)($e['position'] ?? ''),
+        'position' => (string)($e['position_title'] ?? ''),
         'chart_url' => url('chart', ['id' => (int)$e['id']]),
         'ape_url' => url('profile', ['id' => (int)$e['id']]),
         'history_url' => url('history', ['id' => (int)$e['id']]),

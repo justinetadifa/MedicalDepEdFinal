@@ -5700,11 +5700,17 @@ if (mobileSheets.length && mobileSheetTriggers.length) {
 
             let totalItems = 0;
 
-            // 1. Live Employee Matches (Clinic Workspace only)
+            // 1. Live Employee Matches (Clinic Workspace only; pre-filter cached results immediately so stale hits never steal Enter)
             if (showEmployees) {
-                if (qjEmployees.length) {
-                    const empSlice = (qjActiveTab === "all" && !tokens.length) ? qjEmployees.slice(0, 4) : qjEmployees;
-                    appendGroupHeading(tokens.length ? "Matching Employees" : "Quick Employee Lookup", qjEmployees.length);
+                const visibleEmps = tokens.length
+                    ? qjEmployees.filter(emp => {
+                        const hay = `${emp.full_name || ""} ${emp.employee_no || ""} ${emp.office || ""} ${emp.position || ""}`.toLowerCase();
+                        return tokens.every(tok => hay.includes(tok));
+                    })
+                    : qjEmployees;
+                if (visibleEmps.length) {
+                    const empSlice = (qjActiveTab === "all" && !tokens.length) ? visibleEmps.slice(0, 4) : visibleEmps;
+                    appendGroupHeading(tokens.length ? "Matching Employees" : "Quick Employee Lookup", visibleEmps.length);
                     empSlice.forEach(emp => {
                         qjResults.append(buildEmployeeRow(emp));
                         totalItems++;
