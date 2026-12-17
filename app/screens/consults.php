@@ -61,9 +61,13 @@
                 </div>
 
                 <div class="cf-toolbar">
-                    <a class="cf-outline-cta" href="<?= h(url('export_consults', ['status' => $consultFilter])) ?>">
+                    <a class="cf-outline-cta" href="<?= h(url('export_consults', ['format' => 'xlsx', 'status' => $consultFilter])) ?>">
                         <?php ui_icon('download', 'cf-pen-ic'); ?>
-                        <span>Export CSV</span>
+                        <span>Excel (.xlsx)</span>
+                    </a>
+                    <a class="cf-outline-cta" href="<?= h(url('print_consults', ['status' => $consultFilter])) ?>">
+                        <?php ui_icon('print', 'cf-pen-ic'); ?>
+                        <span>PDF</span>
                     </a>
                     <a class="cf-round-btn" href="<?= h(url('clinic')) ?>" aria-label="Back to Clinic overview" title="Clinic overview">
                         <?php ui_icon('overview', 'cf-pen-ic'); ?>

@@ -34,7 +34,7 @@ if ($action === 'switch_workspace') {
 if ($workspaceMode === 'employee') {
     $permitted = ['upload', 'upload_batch_item', 'sample', 'save_profile', 'submit_checkin', 'create_consultation', 'consult_action', 'change_password', 'revoke_other_sessions', 'accept_privacy_consent', 'upload_avatar', 'remove_avatar'];
 } elseif ($user['role'] === 'ict') {
-    $permitted = ['ict_provision_account', 'ict_update_employment', 'ict_reset_general_password', 'ict_unlock_login', 'assign_access', 'toggle_account_status', 'link_account_employee', 'change_password', 'revoke_other_sessions', 'accept_privacy_consent', 'upload_avatar', 'remove_avatar'];
+    $permitted = ['ict_provision_account', 'ict_update_employment', 'ict_archive_personnel', 'ict_restore_personnel', 'ict_reset_general_password', 'ict_unlock_login', 'assign_access', 'toggle_account_status', 'link_account_employee', 'change_password', 'revoke_other_sessions', 'accept_privacy_consent', 'upload_avatar', 'remove_avatar'];
 } else {
     $permitted = ['save_report', 'save_interpretation', 'retry_ocr', 'receive_paper', 'save_profile',
         'assess_ape', 'save_visit', 'consult_action', 'change_password', 'revoke_other_sessions', 'accept_privacy_consent', 'upload_avatar', 'remove_avatar',
@@ -820,8 +820,15 @@ if ($action === 'revoke_other_sessions') {
 
 // --- Self-Service Profile Picture Upload & Removal (all authenticated workspaces) ---
 if ($action === 'upload_avatar') {
+    $wantsJson = post('response_mode') === 'json';
     $freshAcc = row($db, 'SELECT id, avatar_key FROM accounts WHERE id = ? AND enabled = 1', [$actor]);
     if (!$freshAcc) {
+        if ($wantsJson) {
+            http_response_code(403);
+            header('Content-Type: application/json; charset=utf-8');
+            echo json_encode(['ok' => false, 'message' => 'Account is unavailable.']);
+            exit;
+        }
         problem(403, 'Account is unavailable.');
     }
     $newKey = null;
@@ -834,14 +841,35 @@ if ($action === 'upload_avatar') {
             delete_avatar_file($config, $oldKey);
         }
         flash('Your profile picture has been updated.');
+        if ($wantsJson) {
+            header('Content-Type: application/json; charset=utf-8');
+            echo json_encode([
+                'ok' => true,
+                'message' => 'Your profile picture has been updated.',
+                'avatar_url' => url('avatar', ['v' => substr($newKey, 0, 12)]),
+            ]);
+            exit;
+        }
     } catch (DomainException $error) {
         if ($newKey !== null) {
             delete_avatar_file($config, $newKey);
+        }
+        if ($wantsJson) {
+            http_response_code(422);
+            header('Content-Type: application/json; charset=utf-8');
+            echo json_encode(['ok' => false, 'message' => $error->getMessage()]);
+            exit;
         }
         flash($error->getMessage(), 'error');
     } catch (Throwable) {
         if ($newKey !== null) {
             delete_avatar_file($config, $newKey);
+        }
+        if ($wantsJson) {
+            http_response_code(500);
+            header('Content-Type: application/json; charset=utf-8');
+            echo json_encode(['ok' => false, 'message' => 'Could not save your profile picture right now. Try again.']);
+            exit;
         }
         flash('Could not save your profile picture right now. Try again.', 'error');
     }
@@ -1175,6 +1203,111 @@ if ($action === 'ict_unlock_login') {
         flash('Could not clear that login lockout right now.', 'error');
     }
     redirect('audit');
+}
+
+// --- ICT Personnel Archive & Restore (Retired, Resigned, Transferred, Separated, End of Contract) ---
+if ($action === 'ict_archive_personnel') {
+    if ($user['role'] !== 'ict' || $workspaceMode !== 'staff') {
+        problem(403, 'Only ICT staff can archive separated or retired personnel.');
+    }
+    $targetEmpId = max(0, (int)post('employee_id'));
+    $reasonKey = strtolower(trim(post('archive_reason')));
+    $sepDate = trim(post('separation_date'));
+    $archNote = substr(trim(post('archive_note')), 0, 250);
+    if (!isset(ARCHIVE_REASONS[$reasonKey])) {
+        flash('Choose a valid archive / separation reason.', 'error');
+        redirect('accounts');
+    }
+    if ($sepDate !== '' && (!valid_date($sepDate) || (int)substr($sepDate, 0, 4) < 1900 || (int)substr($sepDate, 0, 4) > 2099)) {
+        flash('Enter a valid separation / effectivity date (YYYY-MM-DD).', 'error');
+        redirect('accounts');
+    }
+    $db->beginTransaction();
+    try {
+        $emp = row($db, 'SELECT * FROM employees WHERE id = ? FOR UPDATE', [$targetEmpId]);
+        if (!$emp) {
+            throw new DomainException('That employee record could not be found.');
+        }
+        if ((int)$emp['active'] === 0) {
+            throw new DomainException($emp['full_name'] . ' is already in the Personnel Archive.');
+        }
+        $linkedAccs = rows($db, 'SELECT * FROM accounts WHERE employee_id = ? FOR UPDATE', [$targetEmpId]);
+        foreach ($linkedAccs as $lAcc) {
+            if ((int)$lAcc['id'] === $actor) {
+                throw new DomainException('You cannot archive your own currently signed-in ICT record.');
+            }
+            if ($lAcc['role'] === 'ict' && (int)$lAcc['enabled'] === 1) {
+                $activeIct = (int)row($db, "SELECT COUNT(*) AS c FROM accounts WHERE role = 'ict' AND enabled = 1")['c'];
+                if ($activeIct <= 1) {
+                    throw new DomainException('Cannot archive the last active ICT administrator.');
+                }
+            }
+        }
+        $now = date('Y-m-d H:i:s');
+        execute($db, 'UPDATE employees SET active = 0, archive_reason = ?, separation_date = ?, archived_at = ?, archived_by = ?, archive_note = ? WHERE id = ?', [
+            $reasonKey,
+            $sepDate !== '' ? $sepDate : date('Y-m-d'),
+            $now,
+            $actor,
+            $archNote,
+            $targetEmpId,
+        ]);
+        foreach ($linkedAccs as $lAcc) {
+            $lId = (int)$lAcc['id'];
+            execute($db, 'UPDATE accounts SET enabled = 0 WHERE id = ?', [$lId]);
+            execute($db, 'DELETE FROM login_codes WHERE account_id = ?', [$lId]);
+            bump_account_session_version($db, $lId);
+            record_event($db, $actor, 'account', $lId, 'account_disabled_on_archive');
+        }
+        record_event($db, $actor, 'employee', $targetEmpId, 'archived:' . $reasonKey);
+        record_access_audit($db, $user, $config, 'ict_archive_personnel', 'employee', $targetEmpId, $targetEmpId);
+        $db->commit();
+        flash('Archived ' . $emp['full_name'] . ' (' . $emp['employee_no'] . ') as ' . archive_reason_label($reasonKey) . '. Portal sign-in was disabled and historical medical/audit records remain preserved.');
+    } catch (DomainException $error) {
+        $db->rollBack();
+        flash($error->getMessage(), 'error');
+    } catch (PDOException) {
+        $db->rollBack();
+        flash('Could not archive that personnel record right now.', 'error');
+    }
+    redirect('accounts', ['scope' => 'archived']);
+}
+
+if ($action === 'ict_restore_personnel') {
+    if ($user['role'] !== 'ict' || $workspaceMode !== 'staff') {
+        problem(403, 'Only ICT staff can restore archived personnel.');
+    }
+    $targetEmpId = max(0, (int)post('employee_id'));
+    $restoreLogin = post('restore_login') === '1';
+    $db->beginTransaction();
+    try {
+        $emp = row($db, 'SELECT * FROM employees WHERE id = ? FOR UPDATE', [$targetEmpId]);
+        if (!$emp) {
+            throw new DomainException('That employee record could not be found.');
+        }
+        if ((int)$emp['active'] === 1) {
+            throw new DomainException($emp['full_name'] . ' is already active.');
+        }
+        execute($db, "UPDATE employees SET active = 1, archive_reason = '', separation_date = NULL, archived_at = NULL, archived_by = NULL, archive_note = '' WHERE id = ?", [$targetEmpId]);
+        if ($restoreLogin) {
+            $linkedAccs = rows($db, 'SELECT id FROM accounts WHERE employee_id = ? FOR UPDATE', [$targetEmpId]);
+            foreach ($linkedAccs as $lAcc) {
+                execute($db, 'UPDATE accounts SET enabled = 1 WHERE id = ?', [(int)$lAcc['id']]);
+                record_event($db, $actor, 'account', (int)$lAcc['id'], 'account_restored');
+            }
+        }
+        record_event($db, $actor, 'employee', $targetEmpId, 'restored');
+        record_access_audit($db, $user, $config, 'ict_restore_personnel', 'employee', $targetEmpId, $targetEmpId);
+        $db->commit();
+        flash('Restored ' . $emp['full_name'] . ' (' . $emp['employee_no'] . ') to Active Personnel.' . ($restoreLogin ? ' Linked portal sign-in was re-enabled.' : ''));
+    } catch (DomainException $error) {
+        $db->rollBack();
+        flash($error->getMessage(), 'error');
+    } catch (PDOException) {
+        $db->rollBack();
+        flash('Could not restore that personnel record right now.', 'error');
+    }
+    redirect('accounts', ['scope' => 'active']);
 }
 
 // --- 8. Clinic Daily BP Rounds ("Scan BP sheet") Actions (Strictly Clinic-Only) ---

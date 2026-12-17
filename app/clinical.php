@@ -31,6 +31,100 @@ const VISIT_REASONS = [
     'Laboratory interpretation', 'Minor injury management', 'Medication refill', 'Follow-up checkup', 'Preventive care',
 ];
 const DISPOSITIONS = ['Treated', 'Advised', 'Referred to OPD', 'Referred elsewhere', 'Follow-up scheduled', 'Other'];
+const ARCHIVE_REASONS = [
+    'retired' => 'Retired',
+    'resigned' => 'Resigned',
+    'transferred' => 'Transferred / Detailed Out',
+    'end_of_contract' => 'End of Contract (COS / JO)',
+    'separated' => 'Separated / Dropped from Rolls',
+    'other' => 'Other',
+];
+
+/** Return a clean display label for an employee archive / separation reason code. */
+function archive_reason_label(string $reason): string
+{
+    $key = strtolower(trim($reason));
+    return ARCHIVE_REASONS[$key] ?? ($key !== '' ? ucwords(str_replace('_', ' ', $key)) : 'Archived');
+}
+
+/**
+ * Query the HR Personnel Masterlist / Archive for ICT directory display and non-clinical exports.
+ * Strictly returns directory and account status columns only — zero clinical data.
+ *
+ * @return array{rows:array<int,array<string,mixed>>,counts:array{active:int,archived:int,all:int,permanent:int,non_plantilla:int,cos:int,jo:int}}
+ */
+function personnel_directory_rows(PDO $db, string $scope = 'active', string $empCat = 'all', string $search = '', string $reason = ''): array
+{
+    $scope = in_array($scope, ['active', 'archived', 'all'], true) ? $scope : 'active';
+    $empCat = in_array($empCat, ['all', 'permanent', 'non_plantilla', 'cos', 'jo'], true) ? $empCat : 'all';
+    $reason = isset(ARCHIVE_REASONS[$reason]) ? $reason : '';
+    $pattern = '%' . trim($search) . '%';
+
+    $allRows = rows($db, "SELECT e.id, e.employee_no, e.full_name, e.office, e.position_title, e.employment_status,
+            e.sex, e.active, e.archive_reason, e.separation_date, e.archived_at, e.archived_by, e.archive_note,
+            arch.display_name AS archived_by_name,
+            a.id AS account_id, a.email, a.role, a.enabled AS account_enabled
+        FROM employees e
+        LEFT JOIN accounts a ON a.employee_id = e.id
+        LEFT JOIN accounts arch ON arch.id = e.archived_by
+        WHERE e.full_name LIKE ? OR e.employee_no LIKE ? OR e.office LIKE ?
+           OR e.position_title LIKE ? OR COALESCE(a.email, '') LIKE ?
+        ORDER BY e.active DESC, COALESCE(e.archived_at, '1970-01-01') DESC, e.office ASC, e.full_name ASC", [
+        $pattern, $pattern, $pattern, $pattern, $pattern,
+    ]);
+
+    $counts = ['active' => 0, 'archived' => 0, 'all' => 0, 'permanent' => 0, 'non_plantilla' => 0, 'cos' => 0, 'jo' => 0];
+    $filtered = [];
+
+    foreach ($allRows as $r) {
+        $isActive = (int)($r['active'] ?? 1) === 1;
+        $parsed = parse_employment_status((string)($r['employment_status'] ?? ''));
+        $r['emp_parsed'] = $parsed;
+        $r['archive_reason_label'] = $isActive ? '' : archive_reason_label((string)($r['archive_reason'] ?? ''));
+
+        $counts['all']++;
+        if ($isActive) {
+            $counts['active']++;
+        } else {
+            $counts['archived']++;
+        }
+
+        $matchScope = match ($scope) {
+            'active' => $isActive,
+            'archived' => !$isActive,
+            default => true,
+        };
+        if (!$matchScope) {
+            continue;
+        }
+        if ($reason !== '' && ($isActive || (string)($r['archive_reason'] ?? '') !== $reason)) {
+            continue;
+        }
+
+        if ($parsed['key'] === 'permanent') {
+            $counts['permanent']++;
+        } elseif ($parsed['key'] === 'cos') {
+            $counts['non_plantilla']++;
+            $counts['cos']++;
+        } elseif ($parsed['key'] === 'jo') {
+            $counts['non_plantilla']++;
+            $counts['jo']++;
+        }
+
+        $matchCat = match ($empCat) {
+            'permanent' => $parsed['key'] === 'permanent',
+            'non_plantilla' => $parsed['category'] === 'non_plantilla',
+            'cos' => $parsed['key'] === 'cos',
+            'jo' => $parsed['key'] === 'jo',
+            default => true,
+        };
+        if ($matchCat) {
+            $filtered[] = $r;
+        }
+    }
+
+    return ['rows' => $filtered, 'counts' => $counts];
+}
 
 /** Read a trimmed POST text field and enforce maximum byte length and required presence. */
 function field(string $key, int $max, bool $required = false): string
@@ -175,7 +269,8 @@ function store_ape(PDO $db, int $id, int $year, int $actor, bool $assessment): v
 function ape_list(PDO $db, int $year, string $search): array
 {
     $pattern = '%' . $search . '%';
-    return rows($db, "SELECT e.id, e.full_name, e.employee_no, e.office, p.profile_received_at, p.assessed_at,
+    return rows($db, "SELECT e.id, e.full_name, e.employee_no, e.office, e.position_title, e.employment_status,
+        p.profile_received_at, p.assessed_at,
         COALESCE(l.received, 0) AS labs_received, COALESCE(l.approved, 0) AS labs_approved
         FROM employees e LEFT JOIN ape_profiles p ON p.employee_id = e.id AND p.ape_year = ?
         LEFT JOIN (SELECT employee_id, COUNT(*) AS received,
@@ -183,6 +278,191 @@ function ape_list(PDO $db, int $year, string $search): array
                    FROM reports WHERE ape_year = ? AND document_type = 'laboratory' GROUP BY employee_id) l ON l.employee_id = e.id
         WHERE e.active = 1 AND (e.full_name LIKE ? OR e.office LIKE ? OR e.employee_no LIKE ?)
         ORDER BY e.office, e.full_name, e.id", [$year, $year, $pattern, $pattern, $pattern]);
+}
+
+const APE_GAP_LABELS = [
+    'all' => 'All active personnel',
+    'not_submitted' => 'Not yet submitted / incomplete',
+    'missing_profile' => 'No APE profile submitted',
+    'missing_labs' => 'No laboratory report uploaded',
+    'awaiting_assessment' => 'Awaiting clinician assessment',
+    'assessed' => 'Assessed / completed',
+];
+
+/**
+ * Filter active employees' APE compliance rows by submission gap, division, and employment category.
+ * Automatically excludes archived/retired personnel so non-submitter counts stay exact.
+ *
+ * @return array{
+ *   rows:array<int,array<string,mixed>>,
+ *   counts:array<string,int>,
+ *   divisions:array<string,string>
+ * }
+ */
+function ape_list_filtered(PDO $db, int $year, string $search = '', string $gap = 'all', string $division = '', string $empCat = 'all'): array
+{
+    $gap = isset(APE_GAP_LABELS[$gap]) ? $gap : 'all';
+    $empCat = in_array($empCat, ['all', 'permanent', 'non_plantilla', 'cos', 'jo'], true) ? $empCat : 'all';
+    $division = trim($division);
+
+    $raw = ape_list($db, $year, $search);
+    $counts = [
+        'all' => 0,
+        'not_submitted' => 0,
+        'missing_profile' => 0,
+        'missing_labs' => 0,
+        'awaiting_assessment' => 0,
+        'assessed' => 0,
+    ];
+    $divisions = [];
+    $filtered = [];
+
+    foreach ($raw as $item) {
+        $div = office_division((string)($item['office'] ?? ''));
+        $parsed = parse_employment_status((string)($item['employment_status'] ?? ''));
+        $hasProfile = $item['profile_received_at'] !== null;
+        $hasLabs = (int)($item['labs_received'] ?? 0) > 0;
+        $isAssessed = $item['assessed_at'] !== null;
+
+        $missing = [];
+        if (!$hasProfile) {
+            $missing[] = 'APE profile';
+        }
+        if (!$hasLabs) {
+            $missing[] = 'Lab report';
+        }
+        if ($hasProfile && $hasLabs && !$isAssessed) {
+            $missing[] = 'Clinic assessment';
+        }
+
+        $item['division_key'] = $div['key'];
+        $item['division_label'] = $div['name'];
+        $item['emp_parsed'] = $parsed;
+        $item['missing_items'] = $missing;
+        $item['missing_summary'] = $isAssessed ? 'Complete' : ('Missing: ' . implode(', ', $missing));
+        $item['is_incomplete'] = !$hasProfile || !$hasLabs;
+
+        $divisions[$div['key']] = $div['name'];
+
+        // Apply division & employment category before computing gap pill counts so counts reflect active scope.
+        if ($division !== '' && $div['key'] !== $division && strcasecmp((string)$item['office'], $division) !== 0) {
+            continue;
+        }
+        $matchCat = match ($empCat) {
+            'permanent' => $parsed['key'] === 'permanent',
+            'non_plantilla' => $parsed['category'] === 'non_plantilla',
+            'cos' => $parsed['key'] === 'cos',
+            'jo' => $parsed['key'] === 'jo',
+            default => true,
+        };
+        if (!$matchCat) {
+            continue;
+        }
+
+        $counts['all']++;
+        if (!$hasProfile || !$hasLabs) {
+            $counts['not_submitted']++;
+        }
+        if (!$hasProfile) {
+            $counts['missing_profile']++;
+        }
+        if (!$hasLabs) {
+            $counts['missing_labs']++;
+        }
+        if (!$isAssessed) {
+            $counts['awaiting_assessment']++;
+        } else {
+            $counts['assessed']++;
+        }
+
+        $matchGap = match ($gap) {
+            'not_submitted' => !$hasProfile || !$hasLabs,
+            'missing_profile' => !$hasProfile,
+            'missing_labs' => !$hasLabs,
+            'awaiting_assessment' => !$isAssessed,
+            'assessed' => $isAssessed,
+            default => true,
+        };
+        if ($matchGap) {
+            $filtered[] = $item;
+        }
+    }
+
+    asort($divisions);
+    return ['rows' => $filtered, 'counts' => $counts, 'divisions' => $divisions];
+}
+
+/**
+ * Format active non-submitter / filtered APE rows into three instant clipboard-ready layouts:
+ *  - 'grouped':  Grouped by Office / Division (ideal for Viber, Messenger, email follow-ups)
+ *  - 'numbered': Plain numbered list (ideal for DepEd Memoranda & Word documents)
+ *  - 'tsv':      Tab-separated columns (paste straight into Excel or Google Sheets)
+ */
+function build_nonsubmitters_copy_payload(array $rows, int $year, string $gapLabel = 'Not Yet Submitted / Incomplete', string $scopeNote = ''): array
+{
+    $asOf = date('M j, Y');
+    $count = count($rows);
+    $headerLine = "DepEd Regional Office I — {$year} APE {$gapLabel} (as of {$asOf})";
+    if ($scopeNote !== '') {
+        $headerLine .= " · {$scopeNote}";
+    }
+
+    if ($count === 0) {
+        $empty = "{$headerLine}\nAll active personnel in this filter have submitted their requirements.";
+        return ['count' => 0, 'grouped' => $empty, 'numbered' => $empty, 'tsv' => "Employee ID\tFull Name\tOffice / Unit\tEmployment Status\tMissing Requirements"];
+    }
+
+    // 1. Grouped by Office / Unit (Chat & Memo ready)
+    $byOffice = [];
+    foreach ($rows as $r) {
+        $off = trim((string)($r['office'] ?? '')) ?: 'Unassigned Office';
+        $byOffice[$off][] = $r;
+    }
+    ksort($byOffice);
+    $groupedLines = [$headerLine, "Total: {$count} active " . ($count === 1 ? 'employee' : 'employees'), ''];
+    foreach ($byOffice as $offName => $list) {
+        $groupedLines[] = $offName . ' (' . count($list) . ')';
+        foreach ($list as $idx => $r) {
+            $miss = (string)($r['missing_summary'] ?? 'Pending');
+            $groupedLines[] = ($idx + 1) . '. ' . $r['full_name'] . ' (' . $r['employee_no'] . ') — ' . $miss;
+        }
+        $groupedLines[] = '';
+    }
+
+    // 2. Plain Numbered List (Word / DepEd Memo)
+    $numLines = [$headerLine, "Total: {$count} active " . ($count === 1 ? 'employee' : 'employees'), ''];
+    foreach ($rows as $idx => $r) {
+        $miss = (string)($r['missing_summary'] ?? 'Pending');
+        $numLines[] = ($idx + 1) . '. ' . $r['full_name'] . ' (' . $r['employee_no'] . ') — ' . $r['office'] . ' — ' . $miss;
+    }
+
+    // 3. Tab-Separated Spreadsheet Paste (Excel / Google Sheets)
+    $tsvLines = ["Employee ID\tFull Name\tOffice / Unit\tEmployment Status\tHealth Profile\tLabs Uploaded\tAssessment\tMissing Requirements"];
+    foreach ($rows as $r) {
+        $parsed = $r['emp_parsed'] ?? parse_employment_status((string)($r['employment_status'] ?? ''));
+        $profTxt = $r['profile_received_at'] !== null ? 'Received' : 'Not submitted';
+        $labTxt = (int)($r['labs_received'] ?? 0) > 0 ? ((int)$r['labs_received'] . ' uploaded') : 'None';
+        $assTxt = $r['assessed_at'] !== null ? 'Assessed' : 'Pending';
+        $miss = (string)($r['missing_summary'] ?? 'Pending');
+        $cleanCell = static fn(string $v): string => str_replace(["\t", "\r", "\n"], ' ', $v);
+        $tsvLines[] = implode("\t", array_map($cleanCell, [
+            (string)$r['employee_no'],
+            (string)$r['full_name'],
+            (string)$r['office'],
+            (string)$parsed['badge'],
+            $profTxt,
+            $labTxt,
+            $assTxt,
+            $miss,
+        ]));
+    }
+
+    return [
+        'count' => $count,
+        'grouped' => rtrim(implode("\n", $groupedLines)),
+        'numbered' => rtrim(implode("\n", $numLines)),
+        'tsv' => implode("\n", $tsvLines),
+    ];
 }
 
 /**

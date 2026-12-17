@@ -5,24 +5,85 @@
  * - 'profile': Employee or clinic APE health profile form and separate clinician assessment panel.
  */
 ?>
-<?php if ($page === 'ape'): ?>
+<?php if ($page === 'ape'):
+    $curGap = $apeGap ?? 'all';
+    $curDiv = $apeDiv ?? '';
+    $curCat = $apeEmpCat ?? 'all';
+    $gCounts = $apeGapCounts ?? ['all' => count($apeRoster), 'not_submitted' => 0, 'missing_profile' => 0, 'missing_labs' => 0, 'awaiting_assessment' => 0, 'assessed' => 0];
+    $copyData = $apeCopyPayload ?? ['count' => 0, 'grouped' => '', 'numbered' => '', 'tsv' => ''];
+    $apeQueryBase = array_filter([
+        'year' => $year,
+        'gap' => $curGap === 'all' ? '' : $curGap,
+        'division' => $curDiv,
+        'emp_cat' => $curCat === 'all' ? '' : $curCat,
+        'q' => $search,
+    ]);
+    $copyJson = json_encode($copyData, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '{}';
+?>
     <div class="page-heading">
-        <div><h1>Annual physical exams</h1>
-            <p>Track health profiles, lab results, and clinical assessments for <?= $year ?>.</p></div>
-        <div class="actions">
-            <a class="button secondary" href="<?= h(url('export_ape', ['year' => $year, 'q' => $search])) ?>"><?php ui_icon('download'); ?><span>Export CSV</span></a>
+        <div>
+            <h1>Annual physical exams</h1>
+            <p>Track active personnel health profiles, lab submissions, and clinician assessments for <?= $year ?>. Retired/archived staff are automatically excluded.</p>
+        </div>
+        <div class="actions exp-btn-group">
+            <button type="button" class="button primary" data-copy-list-open>
+                <?php ui_icon('notes'); ?><span>Copy Non-Submitters (<?= (int)$copyData['count'] ?>)</span>
+            </button>
+            <a class="button secondary" href="<?= h(url('export_ape', $apeQueryBase + ['format' => 'xlsx'])) ?>">
+                <?php ui_icon('download'); ?><span>Excel (.xlsx)</span>
+            </a>
+            <a class="button secondary" href="<?= h(url('print_ape_roster', $apeQueryBase)) ?>">
+                <?php ui_icon('print'); ?><span>Print / Save PDF</span>
+            </a>
         </div>
     </div>
+
+    <!-- Submission Gap Quick Filter Strip -->
+    <nav class="consult-filter-pills ape-gap-pills" aria-label="Filter APE roster by submission status">
+        <?php foreach ([
+            'all' => ['All Active', (int)$gCounts['all'], ''],
+            'not_submitted' => ['Not Yet Submitted', (int)$gCounts['not_submitted'], 'is-warn'],
+            'missing_profile' => ['No APE Profile', (int)$gCounts['missing_profile'], ''],
+            'missing_labs' => ['No Lab Report', (int)$gCounts['missing_labs'], ''],
+            'awaiting_assessment' => ['Awaiting Assessment', (int)$gCounts['awaiting_assessment'], ''],
+            'assessed' => ['Assessed', (int)$gCounts['assessed'], ''],
+        ] as $gKey => [$gLbl, $gNum, $gTone]): ?>
+            <a class="consult-fpill <?= h($gTone) ?><?= $curGap === $gKey ? ' is-active' : '' ?>"
+               href="<?= h(url('ape', array_filter(['year' => $year, 'gap' => $gKey === 'all' ? '' : $gKey, 'division' => $curDiv, 'emp_cat' => $curCat === 'all' ? '' : $curCat, 'q' => $search]))) ?>">
+                <span><?= h($gLbl) ?></span>
+                <strong class="numeric"><?= $gNum ?></strong>
+            </a>
+        <?php endforeach; ?>
+    </nav>
+
     <section class="card">
-        <form method="get" class="directory-search search-bar">
+        <form method="get" class="directory-search search-bar ape-filter-bar">
             <input type="hidden" name="page" value="ape">
+            <?php if ($curGap !== 'all'): ?><input type="hidden" name="gap" value="<?= h($curGap) ?>"><?php endif; ?>
             <label>APE year<input type="number" class="year-input" name="year" min="1900" max="2099" value="<?= $year ?>" required></label>
+            <label>Division / office
+                <select name="division">
+                    <option value="">All divisions</option>
+                    <?php foreach ($apeDivisions ?? [] as $dKey => $dLbl): ?>
+                        <option value="<?= h($dKey) ?>" <?= $curDiv === $dKey ? 'selected' : '' ?>><?= h($dLbl) ?></option>
+                    <?php endforeach; ?>
+                </select>
+            </label>
+            <label>Classification
+                <select name="emp_cat">
+                    <option value="all" <?= $curCat === 'all' ? 'selected' : '' ?>>All active</option>
+                    <option value="permanent" <?= $curCat === 'permanent' ? 'selected' : '' ?>>Permanent</option>
+                    <option value="non_plantilla" <?= $curCat === 'non_plantilla' ? 'selected' : '' ?>>Non-Plantilla</option>
+                    <option value="cos" <?= $curCat === 'cos' ? 'selected' : '' ?>>COS</option>
+                    <option value="jo" <?= $curCat === 'jo' ? 'selected' : '' ?>>JO</option>
+                </select>
+            </label>
             <label class="search-field">Find employee or office<input name="q" maxlength="100" value="<?= h($search) ?>" placeholder="Name, employee ID, or office"></label>
             <button class="button secondary align-end">Apply</button>
         </form>
         <div class="table-scroll" tabindex="0" role="region" aria-label="Annual physical exam roster"><table><thead><tr><th>Employee</th><th>Office</th><th>Health profile</th><th>Lab results</th><th>Assessment</th><th></th></tr></thead><tbody>
         <?php foreach ($apeRoster as $item): ?>
-            <tr><td><strong><?= h($item['full_name']) ?></strong><small><?= h($item['employee_no']) ?></small></td>
+            <tr><td><strong><?= h($item['full_name']) ?></strong><small class="numeric"><?= h($item['employee_no']) ?> · <?= h($item['emp_parsed']['badge'] ?? '') ?></small></td>
                 <td><?= h($item['office']) ?></td>
                 <td><?php checkpoint($item['profile_received_at'] !== null, 'Received', 'Awaiting profile'); ?></td>
                 <td><?php checkpoint((int)$item['labs_received'] > 0, (int)$item['labs_received'] . ' received', 'Awaiting labs'); ?>
@@ -30,22 +91,63 @@
                 <td><?php checkpoint($item['assessed_at'] !== null, 'Assessed', 'Awaiting assessment'); ?></td>
                 <td><a class="table-link" href="<?= h(url('profile', ['id' => $item['id'], 'year' => $year])) ?>">Open</a></td></tr>
         <?php endforeach; ?>
-        <?php if (!$apeRoster): ?><tr><td class="empty" colspan="6">No employees match the search.</td></tr><?php endif; ?>
+        <?php if (!$apeRoster): ?><tr><td class="empty" colspan="6">No active employees match this filter.</td></tr><?php endif; ?>
         </tbody></table></div>
     </section>
-<?php elseif ($page === 'employees'): ?>
+
+    <!-- One-Click Copy & Paste Non-Submitters Modal (Chat, Memo & Excel TSV Ready) -->
+    <div class="portal-modal-backdrop" data-copy-list-modal data-copy-payload="<?= h($copyJson) ?>" role="dialog" aria-modal="true" aria-labelledby="copy-list-title" hidden>
+        <div class="portal-modal-card is-wide">
+            <div class="portal-modal-head">
+                <div>
+                    <span class="diag-kicker"><?php ui_icon('notes', 'diag-kicker-icon'); ?><span><?= $year ?> APE Follow-Up List · Active Personnel Only</span></span>
+                    <h2 id="copy-list-title">Copy &amp; paste non-submitters (<?= (int)$copyData['count'] ?>)</h2>
+                </div>
+                <button type="button" class="qj-esc-btn" data-copy-list-close aria-label="Close">Esc</button>
+            </div>
+            <div class="copy-fmt-tabs" role="tablist" aria-label="Choose copy format">
+                <button type="button" class="copy-fmt-tab is-active" role="tab" aria-selected="true" data-copy-fmt="grouped">Grouped by Office (Chat / Viber)</button>
+                <button type="button" class="copy-fmt-tab" role="tab" aria-selected="false" data-copy-fmt="numbered">Numbered List (Memo / Word)</button>
+                <button type="button" class="copy-fmt-tab" role="tab" aria-selected="false" data-copy-fmt="tsv">Spreadsheet Columns (Excel / Sheets)</button>
+            </div>
+            <textarea class="copy-preview-area" data-copy-textarea readonly rows="12" aria-label="Formatted non-submitters list"><?= h($copyData['grouped']) ?></textarea>
+            <div class="copy-feedback-toast" data-copy-toast role="status" aria-live="polite" hidden></div>
+            <div class="portal-modal-actions is-split">
+                <div class="exp-btn-group">
+                    <a class="button secondary" href="<?= h(url('export_ape', array_filter(['format' => 'xlsx', 'year' => $year, 'gap' => $curGap === 'all' ? 'not_submitted' : $curGap, 'division' => $curDiv, 'emp_cat' => $curCat === 'all' ? '' : $curCat, 'q' => $search]))) ?>">
+                        <?php ui_icon('download'); ?><span>Excel (.xlsx)</span>
+                    </a>
+                    <a class="button secondary" href="<?= h(url('print_ape_roster', array_filter(['year' => $year, 'gap' => $curGap === 'all' ? 'not_submitted' : $curGap, 'division' => $curDiv, 'emp_cat' => $curCat === 'all' ? '' : $curCat, 'q' => $search]))) ?>">
+                        <?php ui_icon('print'); ?><span>Print / Save PDF</span>
+                    </a>
+                </div>
+                <button type="button" class="button primary" data-copy-do>Copy list to clipboard</button>
+            </div>
+        </div>
+    </div>
+<?php elseif ($page === 'employees'):
+    $showArch = !empty($showArchivedEmp);
+    $archCnt = (int)($archivedEmpCount ?? 0);
+?>
     <div class="page-heading">
         <div>
             <h1>Employees</h1>
             <p>Search the DepEd RO I roster to open employee charts, APE profiles, and clinic visit histories.</p>
         </div>
-        <span class="emp-ict-note" role="note">
-            <?php ui_icon('shield', 'emp-ict-note-ic'); ?>
-            <span>New employees are provisioned by <strong>DepEd RO I – ICT Unit</strong></span>
-        </span>
+        <div class="actions exp-btn-group">
+            <?php if ($archCnt > 0): ?>
+                <a class="button secondary" href="<?= h(url('employees', array_filter(['q' => $search, 'archived' => $showArch ? '' : '1']))) ?>">
+                    <span><?= $showArch ? 'Hide archived (' . $archCnt . ')' : 'Show archived (' . $archCnt . ')' ?></span>
+                </a>
+            <?php endif; ?>
+            <span class="emp-ict-note" role="note">
+                <?php ui_icon('shield', 'emp-ict-note-ic'); ?>
+                <span>Provisioning &amp; archiving managed by <strong>ICT Unit</strong></span>
+            </span>
+        </div>
     </div>
     <section class="card">
-        <div class="directory-search"><?php filter_field('employees', $search, [], 'Search name, employee ID, or office'); ?></div>
+        <div class="directory-search"><?php filter_field('employees', $search, $showArch ? ['archived' => '1'] : [], 'Search name, employee ID, or office'); ?></div>
         <div class="table-scroll" tabindex="0" role="region" aria-label="Employee roster">
             <table>
                 <thead>
@@ -58,8 +160,11 @@
                 </thead>
                 <tbody>
                     <?php foreach ($employees as $entry): ?>
-                        <?php $empStatus = parse_employment_status((string)($entry['employment_status'] ?? '')); ?>
-                        <tr>
+                        <?php
+                        $empStatus = parse_employment_status((string)($entry['employment_status'] ?? ''));
+                        $isEmpActive = (int)($entry['active'] ?? 1) === 1;
+                        ?>
+                        <tr class="<?= $isEmpActive ? '' : 'ict-row-archived' ?>">
                             <td>
                                 <strong><?= h($entry['full_name']) ?></strong>
                                 <small class="numeric"><?= h($entry['employee_no']) ?></small>
@@ -67,12 +172,17 @@
                             <td><?= h($entry['office']) ?></td>
                             <td>
                                 <span class="fu-src-chip"><?= h($empStatus['badge']) ?></span>
+                                <?php if (!$isEmpActive): ?>
+                                    <span class="status needs_review">Archived · <?= h(archive_reason_label((string)($entry['archive_reason'] ?? ''))) ?></span>
+                                <?php endif; ?>
                             </td>
                             <td>
                                 <div class="fu-row-actions">
                                     <a class="table-link" href="<?= h(url('chart', ['id' => $entry['id']])) ?>">Open chart</a>
                                     <a class="table-link" href="<?= h(url('profile', ['id' => $entry['id']])) ?>">APE profile</a>
-                                    <a class="table-link" href="<?= h(url('visit_new', ['employee' => $entry['id']])) ?>">Record visit</a>
+                                    <?php if ($isEmpActive): ?>
+                                        <a class="table-link" href="<?= h(url('visit_new', ['employee' => $entry['id']])) ?>">Record visit</a>
+                                    <?php endif; ?>
                                 </div>
                             </td>
                         </tr>

@@ -31,6 +31,10 @@ if ($page === 'bp_rounds'):
                 </span>
                 <h1>Scan BP sheet</h1>
                 <p>Capture a paper round sheet with one or multiple offices, verify flagged rows beside the original, and save confirmed BP readings straight to employee health histories.</p>
+                <div class="bpr-export-links exp-btn-group">
+                    <a class="button secondary" href="<?= h(url('export_bp_rounds', ['format' => 'xlsx'])) ?>"><?php ui_icon('download'); ?><span>Export BP Register (.xlsx)</span></a>
+                    <a class="button secondary" href="<?= h(url('print_bp_rounds')) ?>"><?php ui_icon('print'); ?><span>Print / Save PDF</span></a>
+                </div>
             </div>
             <div class="bpr-hero-stats" aria-label="BP rounds summary">
                 <div class="bpr-stat-tile is-ice">

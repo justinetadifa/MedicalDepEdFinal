@@ -17,7 +17,13 @@ CREATE TABLE IF NOT EXISTS employees (
   position_title VARCHAR(120) NOT NULL DEFAULT '',
   employment_status VARCHAR(80) NOT NULL DEFAULT '',
   active TINYINT NOT NULL DEFAULT 1,
-  INDEX employee_name (full_name)
+  archive_reason VARCHAR(32) NOT NULL DEFAULT '',
+  separation_date DATE NULL,
+  archived_at DATETIME NULL,
+  archived_by INT UNSIGNED NULL,
+  archive_note VARCHAR(255) NOT NULL DEFAULT '',
+  INDEX employee_name (full_name),
+  INDEX employee_active_office (active, office, full_name)
 ) ENGINE=InnoDB;
 
 -- Portal user accounts provisioned by ICT; employee_id links an account 1:1 to a DepEd employee record.

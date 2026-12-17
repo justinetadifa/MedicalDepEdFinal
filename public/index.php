@@ -38,7 +38,7 @@ session_start([
 // --- 2. Module Loading, Configuration Overlay & Database Health Check ---
 
 $app = dirname(__DIR__) . '/app';
-foreach (['Database', 'security', 'crypto', 'mailer', 'records', 'audit', 'clinical', 'clinical_policy', 'clinical_flags', 'consultations', 'followups', 'auth', 'scans', 'bp_rounds', 'ecg_view', 'xray_view', 'swiss_widgets', 'ui'] as $module) {
+foreach (['Database', 'security', 'crypto', 'mailer', 'records', 'audit', 'clinical', 'export_xlsx', 'clinical_policy', 'clinical_flags', 'consultations', 'followups', 'auth', 'scans', 'bp_rounds', 'ecg_view', 'xray_view', 'swiss_widgets', 'ui'] as $module) {
     require $app . '/' . $module . '.php';
 }
 $config = require $app . '/config.php';
@@ -139,12 +139,14 @@ if ($action !== '') {
 if ($workspaceMode === 'employee') {
     $available = ['welcome', 'health', 'history', 'diagnostics', 'profile', 'reports', 'report', 'intake', 'source', 'avatar', 'print_result', 'print_ape', 'consults', 'consult', 'consult_new', 'checkin', 'security'];
 } elseif ($user['role'] === 'ict') {
-    $available = ['welcome', 'accounts', 'audit', 'export_audit', 'security', 'avatar'];
+    $available = ['welcome', 'accounts', 'audit', 'export_audit', 'export_personnel', 'print_personnel', 'security', 'avatar'];
 } else {
     $available = ['welcome', 'clinic', 'ape', 'history', 'diagnostics', 'profile', 'chart', 'reports', 'report', 'review', 'source', 'avatar', 'employees',
-        'visits', 'visit', 'visit_new', 'summary', 'print_result', 'print_visit', 'print_register', 'print_ape', 'consults', 'consult', 'followups', 'security',
+        'visits', 'visit', 'visit_new', 'summary', 'print_result', 'print_visit', 'print_register', 'print_ape',
+        'print_ape_roster', 'print_summary', 'print_followups', 'print_consults', 'print_diagnostics', 'print_bp_rounds',
+        'consults', 'consult', 'followups', 'security',
         'bp_rounds', 'bp_round', 'bp_round_source', 'employee_quick_search',
-        'export_ape', 'export_summary', 'export_consults', 'export_followups'];
+        'export_ape', 'export_summary', 'export_consults', 'export_followups', 'export_diagnostics', 'export_bp_rounds'];
 }
 if (!in_array($page, $available, true)) {
     problem(403, 'This page is unavailable in your workspace.');
@@ -594,7 +596,7 @@ if (in_array($page, ['reports', 'clinic'], true)) {
         $fuAttentionCount = (int)($clinicFollowups['counts']['overdue'] ?? 0) + (int)($clinicFollowups['counts']['due_soon'] ?? 0) + (int)($clinicFollowups['counts']['recall'] ?? 0);
     }
 }
-if (($page === 'followups' || $page === 'export_followups') && $clinic) {
+if (($page === 'followups' || $page === 'export_followups' || $page === 'print_followups') && $clinic) {
     $rawFuBucket = query('bucket', 'all');
     $fuBucket = in_array($rawFuBucket, ['all', 'overdue', 'due_soon', 'recall', 'upcoming'], true) ? $rawFuBucket : 'all';
     $qFuDiv = query('division');
@@ -605,11 +607,13 @@ if (($page === 'followups' || $page === 'export_followups') && $clinic) {
         'q' => $search,
     ]);
     if ($page === 'export_followups') {
-        record_event($db, (int)$user['id'], 'export', 0, 'csv_followups');
-        record_access_audit($db, $user, $config, 'export_csv', 'export_followups', 0, null);
-        $csvRows = [];
+        $fmt = strtolower(query('format', 'csv')) === 'xlsx' ? 'xlsx' : 'csv';
+        record_event($db, (int)$user['id'], 'export', 0, $fmt . '_followups');
+        record_access_audit($db, $user, $config, 'export_' . $fmt, 'export_followups', 0, null);
+        $expHeaders = ['Status', 'Due / Event Date', 'Employee ID', 'Full Name', 'Office', 'Contact', 'Source', 'Summary', 'Details'];
+        $expRows = [];
         foreach ($clinicFollowups['items'] as $it) {
-            $csvRows[] = [
+            $expRows[] = [
                 $it['status_label'],
                 $it['due_date'],
                 $it['employee_no'],
@@ -621,16 +625,60 @@ if (($page === 'followups' || $page === 'export_followups') && $clinic) {
                 $it['detail'],
             ];
         }
-        deliver_csv('deped_ro1_clinic_followups_' . date('Ymd') . '.csv', [
-            'Status', 'Due / Event Date', 'Employee ID', 'Full Name', 'Office', 'Contact', 'Source', 'Summary', 'Details',
-        ], $csvRows);
+        if ($fmt === 'xlsx') {
+            deliver_xlsx('deped_ro1_clinic_followups_' . date('Ymd') . '.xlsx', [[
+                'title' => 'Follow-Ups & Recall',
+                'heading' => 'DepEd Regional Office I — Clinic Follow-Ups & Preventive Recall Queue',
+                'subtitle' => 'Generated ' . date('M j, Y g:i A') . ' · Filter: ' . ucfirst(str_replace('_', ' ', $fuBucket)) . ($fuDivision !== '' ? ' · ' . (DEPED_DIVISIONS[$fuDivision]['name'] ?? $fuDivision) : '') . ' · Confidential (RA 10173)',
+                'headers' => $expHeaders,
+                'rows' => $expRows,
+                'summary' => ['TOTAL', count($expRows) . ' item(s)', '', '', '', '', '', '', ''],
+            ]]);
+        }
+        deliver_csv('deped_ro1_clinic_followups_' . date('Ymd') . '.csv', $expHeaders, $expRows);
     }
-    record_access_audit($db, $user, $config, 'view_followups', 'followups', 0, null);
+    record_access_audit($db, $user, $config, $page === 'print_followups' ? 'print_followups' : 'view_followups', 'followups', 0, null);
 }
-if ($page === 'ape' || $page === 'summary') {
-    $apeRoster = ape_list($db, $year, $page === 'ape' ? $search : '');
+if (in_array($page, ['ape', 'summary', 'print_ape_roster', 'print_summary'], true)) {
+    $rawApeGap = query('gap', 'all');
+    $apeGap = isset(APE_GAP_LABELS[$rawApeGap]) ? $rawApeGap : 'all';
+    $apeDiv = trim(query('division'));
+    $rawApeEmpCat = query('emp_cat', 'all');
+    $apeEmpCat = in_array($rawApeEmpCat, ['all', 'permanent', 'non_plantilla', 'cos', 'jo'], true) ? $rawApeEmpCat : 'all';
+
+    if ($page === 'ape' || $page === 'print_ape_roster') {
+        $apeFiltered = ape_list_filtered($db, $year, $search, $apeGap, $apeDiv, $apeEmpCat);
+        $apeRoster = $apeFiltered['rows'];
+        $apeGapCounts = $apeFiltered['counts'];
+        $apeDivisions = $apeFiltered['divisions'];
+        // Build clipboard copy payload strictly from incomplete/non-submitter rows when viewing 'all', or exact active filtered rows when viewing a specific gap.
+        $copyTargetRows = ($apeGap === 'all')
+            ? array_values(array_filter($apeRoster, static fn(array $r): bool => !empty($r['is_incomplete'])))
+            : $apeRoster;
+        $copyGapLabel = ($apeGap === 'all') ? 'Pending / Incomplete Submissions' : (APE_GAP_LABELS[$apeGap] ?? 'APE Roster');
+        $copyScopeParts = [];
+        if ($apeDiv !== '' && isset($apeDivisions[$apeDiv])) {
+            $copyScopeParts[] = $apeDivisions[$apeDiv];
+        }
+        if ($apeEmpCat !== 'all') {
+            $copyScopeParts[] = strtoupper(str_replace('_', '-', $apeEmpCat));
+        }
+        $apeCopyPayload = build_nonsubmitters_copy_payload($copyTargetRows, $year, $copyGapLabel, implode(' · ', $copyScopeParts));
+        if ($page === 'print_ape_roster') {
+            record_access_audit($db, $user, $config, 'print_ape_roster', 'ape', $year, null);
+        }
+    } else {
+        $apeFiltered = ape_list_filtered($db, $year, '', 'all', '', 'all');
+        $apeRoster = $apeFiltered['rows'];
+        $apeGapCounts = $apeFiltered['counts'];
+        $nonSubmitterRows = array_values(array_filter($apeRoster, static fn(array $r): bool => !empty($r['is_incomplete'])));
+        $apeCopyPayload = build_nonsubmitters_copy_payload($nonSubmitterRows, $year, 'Not Yet Submitted / Incomplete', '');
+        if ($page === 'print_summary') {
+            record_access_audit($db, $user, $config, 'print_summary', 'summary', $year, null);
+        }
+    }
 }
-if (in_array($page, ['visits', 'summary', 'print_register'], true)) {
+if (in_array($page, ['visits', 'summary', 'print_register', 'print_summary'], true)) {
     [$month, $from, $before] = month_bounds();
     $registerDay = query('day');
     if ($page === 'print_register' && valid_date($registerDay)) {
@@ -647,51 +695,152 @@ if ($page === 'visit' || $page === 'print_visit') {
     record_access_audit($db, $user, $config, 'view_' . $page, 'visit', (int)$visit['id'], (int)$visit['employee_id']);
 }
 if ($page === 'employees') {
+    $showArchivedEmp = query('archived') === '1';
     $term = '%' . $search . '%';
-    $employees = rows($db, 'SELECT * FROM employees WHERE full_name LIKE ? OR employee_no LIKE ? OR office LIKE ?
-        ORDER BY full_name LIMIT 100', [$term, $term, $term]);
+    $archivedEmpCount = (int)(row($db, 'SELECT COUNT(*) AS c FROM employees WHERE active = 0')['c'] ?? 0);
+    $employees = rows($db, 'SELECT * FROM employees
+        WHERE ' . ($showArchivedEmp ? '1 = 1' : 'active = 1') . '
+          AND (full_name LIKE ? OR employee_no LIKE ? OR office LIKE ?)
+        ORDER BY active DESC, full_name LIMIT 150', [$term, $term, $term]);
 }
-if ($page === 'accounts') {
+if (in_array($page, ['accounts', 'export_personnel', 'print_personnel'], true) && $user['role'] === 'ict' && $workspaceMode === 'staff') {
+    $rawScope = query('scope', 'active');
+    $selectedScope = in_array($rawScope, ['active', 'archived', 'all'], true) ? $rawScope : 'active';
     $rawEmpCat = query('emp_cat', 'all');
     $selectedEmpCat = in_array($rawEmpCat, ['all', 'permanent', 'non_plantilla', 'cos', 'jo'], true) ? $rawEmpCat : 'all';
-    $term = '%' . $search . '%';
-    $allAccounts = rows($db, 'SELECT a.id, a.display_name, a.email, a.role, a.enabled, a.employee_id,
-        a.must_change_password, (a.password_hash IS NOT NULL AND a.password_hash <> \'\') AS has_password,
-        e.employee_no, e.office, e.employment_status, e.sex
-        FROM accounts a LEFT JOIN employees e ON e.id = a.employee_id
-        WHERE a.display_name LIKE ? OR a.email LIKE ? OR COALESCE(e.employee_no, \'\') LIKE ? OR COALESCE(e.office, \'\') LIKE ?
-        ORDER BY a.id DESC LIMIT 250', [$term, $term, $term, $term]);
+    $rawArchReason = query('reason');
+    $selectedArchReason = isset(ARCHIVE_REASONS[$rawArchReason]) ? $rawArchReason : '';
 
-    $accountCatCounts = ['all' => 0, 'permanent' => 0, 'non_plantilla' => 0, 'cos' => 0, 'jo' => 0];
-    $accounts = [];
-    foreach ($allAccounts as $accItem) {
-        $parsed = parse_employment_status((string)($accItem['employment_status'] ?? ''));
-        $accItem['emp_parsed'] = $parsed;
-        $accountCatCounts['all']++;
-        if ($parsed['key'] === 'permanent') {
-            $accountCatCounts['permanent']++;
-        } elseif ($parsed['key'] === 'cos') {
-            $accountCatCounts['non_plantilla']++;
-            $accountCatCounts['cos']++;
-        } elseif ($parsed['key'] === 'jo') {
-            $accountCatCounts['non_plantilla']++;
-            $accountCatCounts['jo']++;
-        }
-        $matchCat = match ($selectedEmpCat) {
-            'permanent' => $parsed['key'] === 'permanent',
-            'non_plantilla' => $parsed['category'] === 'non_plantilla',
-            'cos' => $parsed['key'] === 'cos',
-            'jo' => $parsed['key'] === 'jo',
-            default => true,
+    $personnelDir = personnel_directory_rows($db, $selectedScope, $selectedEmpCat, $search, $selectedArchReason);
+    $personnelRows = $personnelDir['rows'];
+    $personnelCounts = $personnelDir['counts'];
+
+    if ($page === 'export_personnel') {
+        $fmt = strtolower(query('format', 'xlsx')) === 'csv' ? 'csv' : 'xlsx';
+        $scopeTitle = match ($selectedScope) {
+            'archived' => 'Archived & Separated Personnel',
+            'all' => 'Complete Personnel Masterlist (Active & Archived)',
+            default => 'Active Personnel Directory',
         };
-        if ($matchCat) {
-            $accounts[] = $accItem;
+        record_event($db, (int)$user['id'], 'export', 0, $fmt . '_personnel_' . $selectedScope);
+        record_access_audit($db, $user, $config, 'export_' . $fmt, 'export_personnel', 0, null);
+
+        $headers = [
+            'Employee ID', 'Full Name', 'Office / Unit', 'Position Title', 'Employment Status',
+            'Sex', 'Directory Status', 'Separation Reason', 'Effective Date', 'Archive Note',
+            'Portal Email', 'Workspace Role', 'Login Status',
+        ];
+        $expRows = [];
+        foreach ($personnelRows as $p) {
+            $isAct = (int)$p['active'] === 1;
+            $expRows[] = [
+                (string)$p['employee_no'],
+                (string)$p['full_name'],
+                (string)$p['office'],
+                (string)($p['position_title'] ?: '—'),
+                (string)($p['emp_parsed']['badge'] ?? $p['employment_status']),
+                (string)($p['sex'] ?: '—'),
+                $isAct ? 'Active' : 'Archived',
+                $isAct ? '—' : (string)$p['archive_reason_label'],
+                (!$isAct && !empty($p['separation_date'])) ? (string)$p['separation_date'] : '—',
+                (!$isAct && !empty($p['archive_note'])) ? (string)$p['archive_note'] : '—',
+                (string)($p['email'] ?: 'Unlinked'),
+                !empty($p['role']) ? (ROLE_LABELS[$p['role']] ?? (string)$p['role']) : '—',
+                !empty($p['account_id']) ? ((int)$p['account_enabled'] === 1 ? 'Enabled' : 'Disabled') : 'No account',
+            ];
         }
+        $fnameBase = 'deped_ro1_personnel_' . $selectedScope . '_' . date('Ymd');
+        if ($fmt === 'xlsx') {
+            $sheets = [[
+                'title' => match ($selectedScope) {
+                    'archived' => 'Archived Personnel',
+                    'all' => 'Personnel Masterlist',
+                    default => 'Active Personnel',
+                },
+                'heading' => 'DepEd Regional Office I — ' . $scopeTitle,
+                'subtitle' => 'Generated ' . date('M j, Y g:i A') . ' by ' . $user['display_name'] . ' (ICT Unit) · Non-clinical directory records only',
+                'headers' => $headers,
+                'rows' => $expRows,
+                'summary' => ['TOTAL', count($expRows) . ' personnel record(s)', '', '', '', '', '', '', '', '', '', '', ''],
+            ]];
+            // When exporting the Complete Masterlist, also include a dedicated Archived/Separated sheet for fast HR review.
+            if ($selectedScope === 'all') {
+                $archOnly = array_values(array_filter($personnelRows, static fn(array $r): bool => (int)$r['active'] === 0));
+                $archSheetRows = [];
+                foreach ($archOnly as $ap) {
+                    $archSheetRows[] = [
+                        (string)$ap['employee_no'],
+                        (string)$ap['full_name'],
+                        (string)$ap['office'],
+                        (string)($ap['position_title'] ?: '—'),
+                        (string)($ap['emp_parsed']['badge'] ?? $ap['employment_status']),
+                        (string)$ap['archive_reason_label'],
+                        !empty($ap['separation_date']) ? (string)$ap['separation_date'] : '—',
+                        !empty($ap['archived_at']) ? substr((string)$ap['archived_at'], 0, 10) : '—',
+                        (string)($ap['archived_by_name'] ?: '—'),
+                        (string)($ap['archive_note'] ?: '—'),
+                    ];
+                }
+                $sheets[] = [
+                    'title' => 'Archived & Separated',
+                    'heading' => 'DepEd Regional Office I — Archived / Separated Personnel',
+                    'subtitle' => 'Retired, resigned, transferred, and separated personnel · Historical records preserved',
+                    'headers' => ['Employee ID', 'Full Name', 'Office / Unit', 'Position Title', 'Employment Status', 'Separation Reason', 'Effective Date', 'Archived On', 'Archived By', 'Remarks'],
+                    'rows' => $archSheetRows,
+                    'summary' => ['TOTAL', count($archSheetRows) . ' archived record(s)', '', '', '', '', '', '', '', ''],
+                ];
+            }
+            deliver_xlsx($fnameBase . '.xlsx', $sheets);
+        }
+        deliver_csv($fnameBase . '.csv', $headers, $expRows);
     }
-    $employeeChoices = employee_choices($db);
-    $allLinkedMap = [];
-    foreach (rows($db, 'SELECT id, employee_id FROM accounts WHERE employee_id IS NOT NULL') as $lk) {
-        $allLinkedMap[(int)$lk['employee_id']] = (int)$lk['id'];
+
+    if ($page === 'print_personnel') {
+        record_access_audit($db, $user, $config, 'print_personnel', 'personnel', 0, null);
+    }
+
+    if ($page === 'accounts') {
+        $term = '%' . $search . '%';
+        $allAccounts = rows($db, "SELECT a.id, a.display_name, a.email, a.role, a.enabled, a.employee_id,
+            a.must_change_password, (a.password_hash IS NOT NULL AND a.password_hash <> '') AS has_password,
+            e.employee_no, e.office, e.employment_status, e.sex, e.active AS employee_active,
+            e.archive_reason, e.separation_date, e.archived_at, e.archive_note
+            FROM accounts a LEFT JOIN employees e ON e.id = a.employee_id
+            WHERE (e.id IS NULL OR e.active = 1)
+              AND (a.display_name LIKE ? OR a.email LIKE ? OR COALESCE(e.employee_no, '') LIKE ? OR COALESCE(e.office, '') LIKE ?)
+            ORDER BY a.id DESC LIMIT 250", [$term, $term, $term, $term]);
+
+        $accountCatCounts = ['all' => 0, 'permanent' => 0, 'non_plantilla' => 0, 'cos' => 0, 'jo' => 0];
+        $accounts = [];
+        foreach ($allAccounts as $accItem) {
+            $parsed = parse_employment_status((string)($accItem['employment_status'] ?? ''));
+            $accItem['emp_parsed'] = $parsed;
+            $accountCatCounts['all']++;
+            if ($parsed['key'] === 'permanent') {
+                $accountCatCounts['permanent']++;
+            } elseif ($parsed['key'] === 'cos') {
+                $accountCatCounts['non_plantilla']++;
+                $accountCatCounts['cos']++;
+            } elseif ($parsed['key'] === 'jo') {
+                $accountCatCounts['non_plantilla']++;
+                $accountCatCounts['jo']++;
+            }
+            $matchCat = match ($selectedEmpCat) {
+                'permanent' => $parsed['key'] === 'permanent',
+                'non_plantilla' => $parsed['category'] === 'non_plantilla',
+                'cos' => $parsed['key'] === 'cos',
+                'jo' => $parsed['key'] === 'jo',
+                default => true,
+            };
+            if ($matchCat) {
+                $accounts[] = $accItem;
+            }
+        }
+        $employeeChoices = employee_choices($db);
+        $allLinkedMap = [];
+        foreach (rows($db, 'SELECT id, employee_id FROM accounts WHERE employee_id IS NOT NULL') as $lk) {
+            $allLinkedMap[(int)$lk['employee_id']] = (int)$lk['id'];
+        }
     }
 }
 // --- 7. Clinic Quick-Search JSON API & Daily BP Rounds Endpoints ---
@@ -760,45 +909,144 @@ if ($page === 'bp_round' && $clinic) {
 if ($page === 'visit_new') {
     $employees = employee_choices($db);
 }
-// --- 8. Clinic-Only CSV Exports & View Dispatch ---
+// --- 8. Clinic & ICT Exports (Native Excel .xlsx & Formula-Safe .csv) + Printable Medical Registers ---
 
-// All export_* routes are restricted to clinic roles via the $available allowlist above and logged to record_events.
 if ($page === 'export_ape' && $clinic) {
-    $roster = ape_list($db, $year, $search);
-    record_event($db, (int)$user['id'], 'export', $year, 'csv_ape_roster');
-    record_access_audit($db, $user, $config, 'export_csv', 'export_ape', $year, null);
-    $csvRows = [];
+    $fmt = strtolower(query('format', 'csv')) === 'xlsx' ? 'xlsx' : 'csv';
+    $rawApeGap = query('gap', 'all');
+    $apeGap = isset(APE_GAP_LABELS[$rawApeGap]) ? $rawApeGap : 'all';
+    $apeDiv = trim(query('division'));
+    $rawApeEmpCat = query('emp_cat', 'all');
+    $apeEmpCat = in_array($rawApeEmpCat, ['all', 'permanent', 'non_plantilla', 'cos', 'jo'], true) ? $rawApeEmpCat : 'all';
+
+    $filtered = ape_list_filtered($db, $year, $search, $apeGap, $apeDiv, $apeEmpCat);
+    $roster = $filtered['rows'];
+    record_event($db, (int)$user['id'], 'export', $year, $fmt . '_ape_roster_' . $apeGap);
+    record_access_audit($db, $user, $config, 'export_' . $fmt, 'export_ape', $year, null);
+
+    $headers = [
+        'Employee ID', 'Full Name', 'Office / Unit', 'Employment Status', 'APE Year',
+        'Health Profile', 'Labs Uploaded', 'Labs Approved', 'Clinical Assessment', 'Submission Status',
+    ];
+    $expRows = [];
     foreach ($roster as $item) {
-        $csvRows[] = [
+        $expRows[] = [
             $item['employee_no'],
             $item['full_name'],
             $item['office'],
+            (string)($item['emp_parsed']['badge'] ?? ''),
             (string)$year,
             $item['profile_received_at'] !== null ? 'Received' : 'Awaiting profile',
-            (string)(int)$item['labs_received'],
-            (string)(int)$item['labs_approved'],
+            (int)$item['labs_received'],
+            (int)$item['labs_approved'],
             $item['assessed_at'] !== null ? 'Assessed' : 'Awaiting assessment',
+            (string)($item['missing_summary'] ?? ''),
         ];
     }
-    deliver_csv("deped_ro1_ape_roster_{$year}.csv", [
-        'Employee ID', 'Full Name', 'Office', 'APE Year', 'Health Profile', 'Labs Uploaded', 'Labs Approved', 'Clinical Assessment',
-    ], $csvRows);
+    $slug = $apeGap === 'all' ? "deped_ro1_ape_roster_{$year}" : "deped_ro1_ape_{$apeGap}_{$year}";
+    if ($fmt === 'xlsx') {
+        $sheets = [[
+            'title' => $apeGap === 'all' ? ($year . ' APE Roster') : 'APE Non-Submitters',
+            'heading' => 'DepEd Regional Office I — ' . $year . ' APE: ' . (APE_GAP_LABELS[$apeGap] ?? 'Roster'),
+            'subtitle' => 'Generated ' . date('M j, Y g:i A') . ' · Active personnel only (archived staff excluded) · Confidential (RA 10173)',
+            'headers' => $headers,
+            'rows' => $expRows,
+            'summary' => ['TOTAL', count($expRows) . ' active employee(s)', '', '', '', '', '', '', '', ''],
+        ]];
+        deliver_xlsx($slug . '.xlsx', $sheets);
+    }
+    deliver_csv($slug . '.csv', $headers, $expRows);
 }
+
 if ($page === 'export_summary' && $clinic) {
-    $roster = ape_list($db, $year, '');
+    $fmt = strtolower(query('format', 'csv')) === 'xlsx' ? 'xlsx' : 'csv';
+    $filteredAll = ape_list_filtered($db, $year, '', 'all', '', 'all');
+    $roster = $filteredAll['rows'];
     [$month, $from, $before] = month_bounds();
     $monthVisitsList = visit_list($db, $from, $before, '');
-    record_event($db, (int)$user['id'], 'export', $year, 'csv_clinic_summary');
-    record_access_audit($db, $user, $config, 'export_csv', 'export_summary', $year, null);
+    record_event($db, (int)$user['id'], 'export', $year, $fmt . '_clinic_summary');
+    record_access_audit($db, $user, $config, 'export_' . $fmt, 'export_summary', $year, null);
+
     $officeTotals = [];
+    $totR = $totP = $totL = $totA = 0;
     foreach ($roster as $item) {
         $office = $item['office'];
         $officeTotals[$office] ??= ['roster' => 0, 'profiles' => 0, 'labs' => 0, 'assessed' => 0];
         $officeTotals[$office]['roster']++;
-        $officeTotals[$office]['profiles'] += $item['profile_received_at'] !== null ? 1 : 0;
-        $officeTotals[$office]['labs'] += (int)$item['labs_received'] > 0 ? 1 : 0;
-        $officeTotals[$office]['assessed'] += $item['assessed_at'] !== null ? 1 : 0;
+        $pIn = $item['profile_received_at'] !== null ? 1 : 0;
+        $lIn = (int)$item['labs_received'] > 0 ? 1 : 0;
+        $aIn = $item['assessed_at'] !== null ? 1 : 0;
+        $officeTotals[$office]['profiles'] += $pIn;
+        $officeTotals[$office]['labs'] += $lIn;
+        $officeTotals[$office]['assessed'] += $aIn;
+        $totR++;
+        $totP += $pIn;
+        $totL += $lIn;
+        $totA += $aIn;
     }
+
+    $services = [];
+    foreach ($monthVisitsList as $v) {
+        $services[$v['reason']] = ($services[$v['reason']] ?? 0) + 1;
+    }
+    arsort($services);
+
+    if ($fmt === 'xlsx') {
+        $officeSheetRows = [];
+        foreach ($officeTotals as $office => $tot) {
+            $pct = $tot['roster'] > 0 ? (int)round(100 * $tot['assessed'] / $tot['roster']) : 0;
+            $officeSheetRows[] = [$office, $tot['roster'], $tot['profiles'], $tot['labs'], $tot['assessed'], max(0, $tot['roster'] - $tot['assessed']), $pct . '%'];
+        }
+        $totPct = $totR > 0 ? (int)round(100 * $totA / $totR) : 0;
+
+        $serviceSheetRows = [];
+        foreach ($services as $reason => $cnt) {
+            $serviceSheetRows[] = [$reason, $cnt];
+        }
+
+        $nonSubRows = [];
+        foreach ($roster as $item) {
+            if (!empty($item['is_incomplete'])) {
+                $nonSubRows[] = [
+                    $item['employee_no'],
+                    $item['full_name'],
+                    $item['office'],
+                    (string)($item['emp_parsed']['badge'] ?? ''),
+                    $item['profile_received_at'] !== null ? 'Received' : 'Not submitted',
+                    (int)$item['labs_received'] > 0 ? ((int)$item['labs_received'] . ' uploaded') : 'None',
+                    (string)$item['missing_summary'],
+                ];
+            }
+        }
+
+        deliver_xlsx("deped_ro1_clinic_summary_{$year}_{$month}.xlsx", [
+            [
+                'title' => 'Office APE Compliance',
+                'heading' => "DepEd Regional Office I — {$year} APE Compliance by Office",
+                'subtitle' => 'Generated ' . date('M j, Y g:i A') . ' · Active personnel only · Confidential (RA 10173)',
+                'headers' => ['Office / Unit', 'Active Roster', 'Profiles Received', 'Labs Uploaded', 'Assessed', 'Remaining', 'Completion %'],
+                'rows' => $officeSheetRows,
+                'summary' => ['REGIONAL OFFICE TOTAL', $totR, $totP, $totL, $totA, max(0, $totR - $totA), $totPct . '%'],
+            ],
+            [
+                'title' => 'Monthly Clinic Services',
+                'heading' => 'DepEd Regional Office I — Monthly Clinic Services (' . $month . ')',
+                'subtitle' => 'Recorded clinic visits from ' . $from . ' · Confidential (RA 10173)',
+                'headers' => ['Reason / Service Category', 'Visits Recorded'],
+                'rows' => $serviceSheetRows ?: [['No clinic visits recorded in ' . $month, 0]],
+                'summary' => ['TOTAL VISITS', count($monthVisitsList)],
+            ],
+            [
+                'title' => 'Not Yet Submitted',
+                'heading' => "DepEd Regional Office I — {$year} APE Not Yet Submitted / Incomplete",
+                'subtitle' => 'Active employees missing APE profile or laboratory report · As of ' . date('M j, Y'),
+                'headers' => ['Employee ID', 'Full Name', 'Office / Unit', 'Employment Status', 'Health Profile', 'Lab Results', 'Missing Requirements'],
+                'rows' => $nonSubRows,
+                'summary' => ['TOTAL PENDING', count($nonSubRows) . ' active employee(s)', '', '', '', '', ''],
+            ],
+        ]);
+    }
+
     $csvRows = [];
     foreach ($officeTotals as $office => $tot) {
         $pct = $tot['roster'] > 0 ? (int)round(100 * $tot['assessed'] / $tot['roster']) : 0;
@@ -812,53 +1060,203 @@ if ($page === 'export_summary' && $clinic) {
             $pct . '%',
         ];
     }
-    $services = [];
-    foreach ($monthVisitsList as $v) {
-        $services[$v['reason']] = ($services[$v['reason']] ?? 0) + 1;
-    }
-    arsort($services);
     foreach ($services as $reason => $cnt) {
-        $csvRows[] = [
-            'Monthly Clinic Service (' . $month . ')',
-            $reason,
-            (string)$cnt,
-            '', '', '', '',
-        ];
+        $csvRows[] = ['Monthly Clinic Service (' . $month . ')', $reason, (string)$cnt, '', '', '', ''];
     }
     deliver_csv("deped_ro1_clinic_summary_{$year}_{$month}.csv", [
         'Section', 'Office / Service', 'Personnel / Visits', 'Profiles Received', 'Labs Received', 'Assessed', 'Completion %',
     ], $csvRows);
 }
-if ($page === 'export_consults' && $clinic) {
+
+if (($page === 'export_consults' || $page === 'print_consults') && $clinic) {
     $cFilter = in_array(query('status', 'active'), ['active', 'mine', 'urgent', 'escalated', 'waiting', 'resolved'], true)
         ? query('status', 'active') : 'active';
-    $queue = clinic_consultation_queue($db, $user, $cFilter);
-    record_event($db, (int)$user['id'], 'export', 0, 'csv_consultations');
-    record_access_audit($db, $user, $config, 'export_csv', 'export_consults', 0, null);
-    $csvRows = [];
-    foreach ($queue as $item) {
-        $csvRows[] = [
-            '#' . $item['id'],
-            $item['employee_no'],
-            $item['full_name'],
-            $item['office'],
-            consultation_reason_display($item),
-            $item['source_kind'] !== 'general' ? $item['trigger_metric'] : '—',
-            trim($item['trigger_value'] . ' ' . $item['trigger_unit']),
-            $item['trigger_range'],
-            $item['trigger_measured_at'] ?: '—',
-            CONSULT_PRIORITY_LABELS[$item['priority']] ?? $item['priority'],
-            !empty($item['red_flag_triggered']) ? 'Yes' : 'No',
-            CONSULT_STATUS_LABELS[$item['status']] ?? $item['status'],
-            $item['assigned_role'] === 'doctor' ? 'Doctor' : 'Nurse',
-            $item['last_activity_at'],
+    $consultPrintQueue = clinic_consultation_queue($db, $user, $cFilter);
+    if ($page === 'export_consults') {
+        $fmt = strtolower(query('format', 'csv')) === 'xlsx' ? 'xlsx' : 'csv';
+        record_event($db, (int)$user['id'], 'export', 0, $fmt . '_consultations');
+        record_access_audit($db, $user, $config, 'export_' . $fmt, 'export_consults', 0, null);
+        $headers = [
+            'Case', 'Employee ID', 'Employee', 'Office', 'Reason', 'Linked Result', 'Value', 'Reference Range',
+            'Measured Date', 'Priority', 'Red-Flag', 'Status', 'Assigned', 'Last Activity',
         ];
+        $expRows = [];
+        foreach ($consultPrintQueue as $item) {
+            $expRows[] = [
+                '#' . $item['id'],
+                $item['employee_no'],
+                $item['full_name'],
+                $item['office'],
+                consultation_reason_display($item),
+                $item['source_kind'] !== 'general' ? $item['trigger_metric'] : '—',
+                trim($item['trigger_value'] . ' ' . $item['trigger_unit']),
+                $item['trigger_range'],
+                $item['trigger_measured_at'] ?: '—',
+                CONSULT_PRIORITY_LABELS[$item['priority']] ?? $item['priority'],
+                !empty($item['red_flag_triggered']) ? 'Yes' : 'No',
+                CONSULT_STATUS_LABELS[$item['status']] ?? $item['status'],
+                $item['assigned_role'] === 'doctor' ? 'Doctor' : 'Nurse',
+                $item['last_activity_at'],
+            ];
+        }
+        if ($fmt === 'xlsx') {
+            deliver_xlsx("deped_ro1_consultations_{$cFilter}_" . date('Ymd') . '.xlsx', [[
+                'title' => 'Consultations Queue',
+                'heading' => 'DepEd Regional Office I — Online Consultations & Triage Ledger',
+                'subtitle' => 'Generated ' . date('M j, Y g:i A') . ' · Filter: ' . ucfirst($cFilter) . ' · Confidential (RA 10173)',
+                'headers' => $headers,
+                'rows' => $expRows,
+                'summary' => ['TOTAL', count($expRows) . ' consultation(s)', '', '', '', '', '', '', '', '', '', '', '', ''],
+            ]]);
+        }
+        deliver_csv("deped_ro1_consultations_{$cFilter}.csv", $headers, $expRows);
     }
-    deliver_csv("deped_ro1_consultations_{$cFilter}.csv", [
-        'Case', 'Employee ID', 'Employee', 'Office', 'Reason', 'Linked Result', 'Value', 'Reference Range',
-        'Measured Date', 'Priority', 'Red-Flag', 'Status', 'Assigned', 'Last Activity',
-    ], $csvRows);
+    record_access_audit($db, $user, $config, 'print_consults', 'consultations', 0, null);
 }
+
+if (($page === 'export_diagnostics' || $page === 'print_diagnostics') && $clinic) {
+    $rawDiagCat = query('cat', 'laboratory');
+    $diagCat = in_array($rawDiagCat, ['laboratory', 'ecg', 'xray', 'treatment'], true) ? $rawDiagCat : 'laboratory';
+    $rawDiagPanel = query('panel');
+    $diagPanel = in_array($rawDiagPanel, LAB_PANELS, true) ? $rawDiagPanel : '';
+    $diagFrom = valid_date(query('from')) ? query('from') : '';
+    $diagTo = valid_date(query('to')) ? query('to') : '';
+    $rawDiagStatus = query('status', 'all');
+    $diagStatus = in_array($rawDiagStatus, ['all', 'needs_review', 'reviewed'], true) ? $rawDiagStatus : 'all';
+    $diagEmpId = max(0, (int)query('employee'));
+
+    $diagPrintRows = [];
+    if ($diagCat === 'laboratory') {
+        $allLab = diagnostic_lab_rows($db, $diagEmpId ?: null, $search, $diagFrom, $diagTo);
+        $diagPrintRows = $diagPanel !== ''
+            ? array_values(array_filter($allLab, static fn(array $r): bool => $r['resolved_panel'] === $diagPanel))
+            : $allLab;
+    } elseif ($diagCat === 'ecg' || $diagCat === 'xray') {
+        $diagPrintRows = diagnostic_reports_by_type($db, $diagCat, $diagEmpId ?: null, $search, $diagStatus, $diagFrom, $diagTo);
+    } else {
+        $diagPrintRows = diagnostic_treatments($db, $diagEmpId ?: null, $search, $diagFrom, $diagTo);
+    }
+
+    if ($page === 'export_diagnostics') {
+        $fmt = strtolower(query('format', 'xlsx')) === 'csv' ? 'csv' : 'xlsx';
+        record_event($db, (int)$user['id'], 'export', 0, $fmt . '_diagnostics_' . $diagCat);
+        record_access_audit($db, $user, $config, 'export_' . $fmt, 'export_diagnostics', 0, $diagEmpId ?: null);
+
+        if ($diagCat === 'laboratory') {
+            $headers = ['Result Date', 'Employee ID', 'Employee Name', 'Office', 'Panel', 'Test / Analyte', 'Result', 'Unit', 'Reference Range', 'Laboratory', 'Remark'];
+            $expRows = [];
+            foreach ($diagPrintRows as $r) {
+                $expRows[] = [
+                    (string)($r['report_date'] ?: substr((string)$r['created_at'], 0, 10)),
+                    (string)$r['employee_no'],
+                    (string)$r['full_name'],
+                    (string)$r['office'],
+                    (string)$r['resolved_panel'],
+                    (string)$r['test_name'],
+                    (string)$r['result_value'],
+                    (string)($r['unit'] ?? ''),
+                    (string)($r['reference_range'] ?? ''),
+                    (string)($r['laboratory'] ?? ''),
+                    (string)($r['remark'] ?? ''),
+                ];
+            }
+        } elseif ($diagCat === 'ecg' || $diagCat === 'xray') {
+            $headers = ['Date', 'Employee ID', 'Employee Name', 'Office', 'Type', 'Facility', 'Review Status', 'Clinic Interpretation'];
+            $expRows = [];
+            foreach ($diagPrintRows as $r) {
+                $expRows[] = [
+                    (string)($r['report_date'] ?: substr((string)$r['created_at'], 0, 10)),
+                    (string)$r['employee_no'],
+                    (string)$r['full_name'],
+                    (string)$r['office'],
+                    strtoupper($diagCat),
+                    (string)($r['laboratory'] ?? ''),
+                    $r['review_status'] === 'reviewed' ? 'Approved' : 'Pending review',
+                    (string)($r['clinic_notes'] ?? ''),
+                ];
+            }
+        } else {
+            $headers = ['Visit Date', 'Employee ID', 'Employee Name', 'Office', 'Reason', 'Vitals', 'Assessment', 'Plan / Treatment', 'Disposition', 'Attending Staff'];
+            $expRows = [];
+            foreach ($diagPrintRows as $r) {
+                $expRows[] = [
+                    (string)$r['visit_date'],
+                    (string)$r['employee_no'],
+                    (string)$r['full_name'],
+                    (string)$r['office'],
+                    (string)$r['reason'],
+                    vitals_label($r),
+                    (string)($r['assessment'] ?? ''),
+                    trim(implode(' · ', array_filter([(string)($r['plan'] ?? ''), (string)($r['treatment'] ?? '')]))),
+                    (string)($r['disposition'] ?? ''),
+                    (string)($r['provider_name'] ?? ''),
+                ];
+            }
+        }
+        $fname = "deped_ro1_{$diagCat}_records_" . date('Ymd');
+        if ($fmt === 'xlsx') {
+            deliver_xlsx($fname . '.xlsx', [[
+                'title' => ucfirst($diagCat) . ' Records',
+                'heading' => 'DepEd Regional Office I — ' . ucfirst($diagCat) . ' Clinical Register' . ($diagPanel !== '' ? ' (' . $diagPanel . ')' : ''),
+                'subtitle' => 'Generated ' . date('M j, Y g:i A') . ' · Confidential Medical Record (RA 10173)',
+                'headers' => $headers,
+                'rows' => $expRows,
+                'summary' => ['TOTAL', count($expRows) . ' record(s)'],
+            ]]);
+        }
+        deliver_csv($fname . '.csv', $headers, $expRows);
+    }
+    record_access_audit($db, $user, $config, 'print_diagnostics', 'diagnostics', 0, $diagEmpId ?: null);
+}
+
+if (($page === 'export_bp_rounds' || $page === 'print_bp_rounds') && $clinic) {
+    $bpExportRows = rows($db, "SELECT vr.measured_date, vr.measured_time, e.employee_no, e.full_name,
+            COALESCE(NULLIF(vr.office_at_reading, ''), e.office) AS office,
+            vr.systolic, vr.diastolic, vr.pulse, vr.source_kind, vr.recorded_by_name
+        FROM vital_readings vr
+        JOIN employees e ON e.id = vr.employee_id
+        ORDER BY vr.measured_date DESC, vr.id DESC LIMIT 500");
+    if ($page === 'export_bp_rounds') {
+        $fmt = strtolower(query('format', 'xlsx')) === 'csv' ? 'csv' : 'xlsx';
+        record_event($db, (int)$user['id'], 'export', 0, $fmt . '_bp_rounds');
+        record_access_audit($db, $user, $config, 'export_' . $fmt, 'export_bp_rounds', 0, null);
+        $headers = ['Date', 'Time', 'Employee ID', 'Full Name', 'Office / Unit', 'Systolic (mmHg)', 'Diastolic (mmHg)', 'BP Reading', 'Pulse (bpm)', 'Classification', 'Recorded By', 'Source'];
+        $expRows = [];
+        foreach ($bpExportRows as $r) {
+            $sys = (int)$r['systolic'];
+            $dia = (int)$r['diastolic'];
+            $cls = ($sys >= 140 || $dia >= 90) ? 'Elevated (>=140/90)' : (($sys >= 130 || $dia >= 85) ? 'Borderline' : 'Normal');
+            $expRows[] = [
+                (string)$r['measured_date'],
+                (string)($r['measured_time'] ?: '—'),
+                (string)$r['employee_no'],
+                (string)$r['full_name'],
+                (string)$r['office'],
+                $sys,
+                $dia,
+                $sys . '/' . $dia . ' mmHg',
+                !empty($r['pulse']) ? (int)$r['pulse'] : '—',
+                $cls,
+                (string)($r['recorded_by_name'] ?: 'Clinic Staff'),
+                ($r['source_kind'] ?? '') === 'manual' ? 'Manual Entry' : 'Daily BP Rounds',
+            ];
+        }
+        $fname = 'deped_ro1_daily_bp_rounds_' . date('Ymd');
+        if ($fmt === 'xlsx') {
+            deliver_xlsx($fname . '.xlsx', [[
+                'title' => 'Daily BP Readings',
+                'heading' => 'DepEd Regional Office I — Daily Blood Pressure Rounds Register',
+                'subtitle' => 'Generated ' . date('M j, Y g:i A') . ' · Confirmed clinic measurements · Confidential (RA 10173)',
+                'headers' => $headers,
+                'rows' => $expRows,
+                'summary' => ['TOTAL', count($expRows) . ' reading(s)'],
+            ]]);
+        }
+        deliver_csv($fname . '.csv', $headers, $expRows);
+    }
+    record_access_audit($db, $user, $config, 'print_bp_rounds', 'bp_rounds', 0, null);
+}
+
 if ($page === 'security' && $workspaceMode === 'employee' && $ownId !== null) {
     $myAccessLog = employee_record_access_log($db, $ownId, (int)$user['id'], 12);
 }
@@ -875,12 +1273,14 @@ if (($page === 'audit' || $page === 'export_audit') && $user['role'] === 'ict' &
         'mail' => in_array($rawMailFilter, ['all', 'sent', 'failed', 'skipped_demo'], true) ? $rawMailFilter : 'all',
     ];
     if ($page === 'export_audit') {
+        $fmt = strtolower(query('format', 'csv')) === 'xlsx' ? 'xlsx' : 'csv';
         $auditExportRows = ict_audit_log_entries($db, $auditFilters, 1000);
-        record_event($db, (int)$user['id'], 'export', 0, 'csv_audit_log');
-        record_access_audit($db, $user, $config, 'export_csv', 'export_audit', 0, null);
-        $csvRows = [];
+        record_event($db, (int)$user['id'], 'export', 0, $fmt . '_audit_log');
+        record_access_audit($db, $user, $config, 'export_' . $fmt, 'export_audit', 0, null);
+        $headers = ['Log ID', 'Timestamp', 'Actor', 'Actor Email', 'Role', 'Activity', 'Resource Type', 'Resource ID', 'Subject Employee ID', 'Subject Office', 'IP Fingerprint'];
+        $expRows = [];
         foreach ($auditExportRows as $ev) {
-            $csvRows[] = [
+            $expRows[] = [
                 (string)$ev['id'],
                 $ev['created_at'],
                 $ev['actor_name'],
@@ -894,9 +1294,17 @@ if (($page === 'audit' || $page === 'export_audit') && $user['role'] === 'ict' &
                 $ev['ip_fingerprint'],
             ];
         }
-        deliver_csv('deped_ro1_ra10173_audit_' . date('Ymd') . '.csv', [
-            'Log ID', 'Timestamp', 'Actor', 'Actor Email', 'Role', 'Activity', 'Resource Type', 'Resource ID', 'Subject Employee ID', 'Subject Office', 'IP Fingerprint',
-        ], $csvRows);
+        if ($fmt === 'xlsx') {
+            deliver_xlsx('deped_ro1_ra10173_audit_' . date('Ymd') . '.xlsx', [[
+                'title' => 'RA 10173 Audit Log',
+                'heading' => 'DepEd Regional Office I — RA 10173 Security & Record Access Audit Ledger',
+                'subtitle' => 'Generated ' . date('M j, Y g:i A') . ' by ' . $user['display_name'] . ' (ICT Unit)',
+                'headers' => $headers,
+                'rows' => $expRows,
+                'summary' => ['TOTAL', count($expRows) . ' event(s)'],
+            ]]);
+        }
+        deliver_csv('deped_ro1_ra10173_audit_' . date('Ymd') . '.csv', $headers, $expRows);
     }
     $auditKpis = ict_audit_summary_kpis($db);
     $activeLockouts = ict_active_lockouts($db);

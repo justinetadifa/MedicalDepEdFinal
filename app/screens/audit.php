@@ -42,8 +42,9 @@ $mailStatusMeta = static function (string $status): array {
         <h1>Security &amp; audit console</h1>
         <p>Monitor login lockouts, outbound email delivery, and metadata-only record access logs. ICT has zero access to clinical contents.</p>
     </div>
-    <div class="actions">
-        <a class="button secondary" href="<?= h(url('export_audit', $exportParams)) ?>"><?php ui_icon('download'); ?><span>Export Audit CSV</span></a>
+    <div class="actions exp-btn-group">
+        <a class="button secondary" href="<?= h(url('export_audit', $exportParams + ['format' => 'xlsx'])) ?>"><?php ui_icon('download'); ?><span>Export Excel (.xlsx)</span></a>
+        <a class="button secondary" href="<?= h(url('export_audit', $exportParams + ['format' => 'csv'])) ?>"><?php ui_icon('download'); ?><span>CSV</span></a>
     </div>
 </div>
 

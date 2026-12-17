@@ -143,15 +143,53 @@
         <header class="page-heading sm-page-head">
             <div>
                 <h1>Clinic reports</h1>
-                <p><?= $year ?> APE completion &amp; <?= h($sumMonthDt->format('F Y')) ?> service summary from saved records.</p>
+                <p><?= $year ?> APE completion &amp; <?= h($sumMonthDt->format('F Y')) ?> service summary from active personnel records.</p>
             </div>
-            <div class="actions">
-                <a class="cf-outline-cta is-sm" href="<?= h(url('export_summary', ['year' => $year, 'month' => $month])) ?>">
+            <div class="actions exp-btn-group">
+                <?php $sumCopy = $apeCopyPayload ?? ['count' => 0, 'grouped' => '', 'numbered' => '', 'tsv' => '']; ?>
+                <button type="button" class="button primary" data-copy-list-open>
+                    <?php ui_icon('notes'); ?><span>Copy Non-Submitters (<?= (int)$sumCopy['count'] ?>)</span>
+                </button>
+                <a class="cf-outline-cta is-sm" href="<?= h(url('export_summary', ['format' => 'xlsx', 'year' => $year, 'month' => $month])) ?>">
                     <?php ui_icon('download', 'cf-pen-ic'); ?>
-                    <span>Export CSV</span>
+                    <span>Excel (.xlsx)</span>
+                </a>
+                <a class="cf-outline-cta is-sm" href="<?= h(url('print_summary', ['year' => $year, 'month' => $month])) ?>">
+                    <?php ui_icon('print', 'cf-pen-ic'); ?>
+                    <span>Print / Save PDF</span>
                 </a>
             </div>
         </header>
+        <?php $sumCopyJson = json_encode($sumCopy, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '{}'; ?>
+        <div class="portal-modal-backdrop" data-copy-list-modal data-copy-payload="<?= h($sumCopyJson) ?>" role="dialog" aria-modal="true" aria-labelledby="sum-copy-list-title" hidden>
+            <div class="portal-modal-card is-wide">
+                <div class="portal-modal-head">
+                    <div>
+                        <span class="diag-kicker"><?php ui_icon('notes', 'diag-kicker-icon'); ?><span><?= $year ?> APE Follow-Up List · Active Personnel Only</span></span>
+                        <h2 id="sum-copy-list-title">Copy &amp; paste non-submitters (<?= (int)$sumCopy['count'] ?>)</h2>
+                    </div>
+                    <button type="button" class="qj-esc-btn" data-copy-list-close aria-label="Close">Esc</button>
+                </div>
+                <div class="copy-fmt-tabs" role="tablist" aria-label="Choose copy format">
+                    <button type="button" class="copy-fmt-tab is-active" role="tab" aria-selected="true" data-copy-fmt="grouped">Grouped by Office (Chat / Viber)</button>
+                    <button type="button" class="copy-fmt-tab" role="tab" aria-selected="false" data-copy-fmt="numbered">Numbered List (Memo / Word)</button>
+                    <button type="button" class="copy-fmt-tab" role="tab" aria-selected="false" data-copy-fmt="tsv">Spreadsheet Columns (Excel / Sheets)</button>
+                </div>
+                <textarea class="copy-preview-area" data-copy-textarea readonly rows="12" aria-label="Formatted non-submitters list"><?= h($sumCopy['grouped']) ?></textarea>
+                <div class="copy-feedback-toast" data-copy-toast role="status" aria-live="polite" hidden></div>
+                <div class="portal-modal-actions is-split">
+                    <div class="exp-btn-group">
+                        <a class="button secondary" href="<?= h(url('export_ape', ['format' => 'xlsx', 'year' => $year, 'gap' => 'not_submitted'])) ?>">
+                            <?php ui_icon('download'); ?><span>Excel (.xlsx)</span>
+                        </a>
+                        <a class="button secondary" href="<?= h(url('print_ape_roster', ['year' => $year, 'gap' => 'not_submitted'])) ?>">
+                            <?php ui_icon('print'); ?><span>Print / Save PDF</span>
+                        </a>
+                    </div>
+                    <button type="button" class="button primary" data-copy-do>Copy list to clipboard</button>
+                </div>
+            </div>
+        </div>
 
         <!-- Obsidian Month Pill Switcher + Year Filter -->
         <div class="sm-toolbar-row">

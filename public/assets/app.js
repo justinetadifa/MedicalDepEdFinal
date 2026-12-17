@@ -2528,64 +2528,1490 @@ document.querySelectorAll(".reports-office-select").forEach(sel => {
     });
 });
 
-// --- 16. Profile Picture Instant Client Preview & Inline Confirm Bar ([data-avatar-scope]) ---
-document.querySelectorAll("[data-avatar-scope]").forEach(scope => {
-    const input = scope.querySelector("[data-avatar-input]");
-    const nameEl = scope.querySelector("[data-avatar-filename]");
-    const previewBox = scope.querySelector("[data-avatar-preview-box]");
-    const previewImg = scope.querySelector("[data-avatar-preview-img]");
-    const fallback = scope.querySelector("[data-avatar-fallback]");
-    const idleBar = scope.querySelector("[data-avatar-idle-bar]");
-    const confirmBar = scope.querySelector("[data-avatar-confirm-bar]");
-    const cancelBtn = scope.querySelector("[data-avatar-cancel]");
-    if (!input) return;
+// --- 16. Interactive Avatar Studio (Photo Crop, 7 Live Filters & Customizable Vector Animal Avatars) ---
+(function initAvatarStudio() {
+    const modal = document.querySelector("[data-avatar-studio]");
+    if (!modal) return;
 
-    const initialSrc = previewImg ? (previewImg.getAttribute("src") || "") : "";
-    const initiallyHidden = previewImg ? previewImg.hidden : true;
-    const initiallyHasPhoto = previewBox ? previewBox.classList.contains("has-photo") : false;
-    let blobUrl = "";
+    const form = modal.querySelector("[data-avs-form]");
+    const canvas = modal.querySelector("[data-avs-canvas]");
+    const stageFrame = modal.querySelector("[data-avs-stage]");
+    const emptyOverlay = modal.querySelector("[data-avs-empty]");
+    const captionEl = modal.querySelector("[data-avs-caption]");
+    const shuffleBtn = modal.querySelector("[data-avs-shuffle]");
+    const statusEl = modal.querySelector("[data-avs-status]");
+    const saveBtn = modal.querySelector("[data-avs-save]");
+    const closeBtns = modal.querySelectorAll("[data-avs-close]");
+    const modeTabs = modal.querySelectorAll("[data-avs-tab]");
+    const panels = modal.querySelectorAll("[data-avs-panel]");
+    const animalPanel = modal.querySelector('[data-avs-panel="animal"]');
 
-    const resetPreview = () => {
-        input.value = "";
-        if (blobUrl) {
-            URL.revokeObjectURL(blobUrl);
-            blobUrl = "";
-        }
-        if (previewImg) {
-            previewImg.src = initialSrc;
-            previewImg.hidden = initiallyHidden;
-        }
-        if (fallback) fallback.hidden = !initiallyHidden;
-        if (previewBox) previewBox.classList.toggle("has-photo", initiallyHasPhoto);
-        if (idleBar) idleBar.hidden = false;
-        if (confirmBar) confirmBar.hidden = true;
+    // Photo controls
+    const fileInput = modal.querySelector("[data-avs-file]");
+    const pickLabel = modal.querySelector("[data-avs-pick-label]");
+    const loadCurrentBtn = modal.querySelector("[data-avs-load-current]");
+    const zoomInput = modal.querySelector("[data-avs-zoom]");
+    const zoomValEl = modal.querySelector("[data-avs-zoom-val]");
+    const rotateBtn = modal.querySelector("[data-avs-rotate]");
+    const flipBtn = modal.querySelector("[data-avs-flip]");
+    const resetBtn = modal.querySelector("[data-avs-reset]");
+    const filterBtns = modal.querySelectorAll("[data-avs-filter]");
+    const filterLabelEl = modal.querySelector("[data-avs-filter-label]");
+
+    // Animal controls
+    const speciesBtns = modal.querySelectorAll("[data-avs-species]");
+    const speciesLabelEl = modal.querySelector("[data-avs-species-label]");
+    const coatBtns = modal.querySelectorAll("[data-avs-coat]");
+    const coatLabelEl = modal.querySelector("[data-avs-coat-label]");
+    const bgBtns = modal.querySelectorAll("[data-avs-bg]");
+    const bgLabelEl = modal.querySelector("[data-avs-bg-label]");
+    const moodBtns = modal.querySelectorAll("[data-avs-mood]");
+    const accBtns = modal.querySelectorAll("[data-avs-acc]");
+
+    const ctx = canvas ? canvas.getContext("2d") : null;
+    if (!ctx || !canvas) return;
+
+    const SIZE = 512;
+    const MAX_BYTES = 10 * 1024 * 1024;
+    const currentAvatarUrl = (modal.getAttribute("data-current-avatar") || "").trim();
+
+    const FILTERS = {
+        original: { label: "Original", css: "none" },
+        studio:   { label: "Studio", css: "brightness(1.06) contrast(1.09) saturate(1.06)" },
+        warm:     { label: "Warm Gold", css: "brightness(1.04) contrast(1.05) saturate(1.16) sepia(0.18)" },
+        cool:     { label: "Cool Crisp", css: "brightness(1.04) contrast(1.08) saturate(0.92) hue-rotate(-10deg)" },
+        vivid:    { label: "Vivid", css: "contrast(1.12) saturate(1.32)" },
+        noir:     { label: "Noir B&W", css: "grayscale(1) contrast(1.2) brightness(1.03)" },
+        fade:     { label: "Fade Film", css: "contrast(0.88) brightness(1.08) saturate(0.82) sepia(0.12)" },
     };
 
-    input.addEventListener("change", () => {
-        const file = input.files && input.files[0];
-        if (!file) {
-            resetPreview();
+    const BACKDROPS = {
+        sky:      { label: "Sky", inner: "#e0f2fe", outer: "#60a5fa", shirt: "#1e3a8a", shirtTrim: "#93c5fd" },
+        royal:    { label: "DepEd Blue", inner: "#3b82f6", outer: "#172554", shirt: "#f8fafc", shirtTrim: "#fbbf24" },
+        sun:      { label: "Sun Gold", inner: "#fef9c3", outer: "#f59e0b", shirt: "#1e3a8a", shirtTrim: "#fde68a" },
+        mint:     { label: "Clinic Mint", inner: "#d1fae5", outer: "#10b981", shirt: "#134e4a", shirtTrim: "#a7f3d0" },
+        peach:    { label: "Warm Peach", inner: "#ffedd5", outer: "#fb923c", shirt: "#7c2d12", shirtTrim: "#fed7aa" },
+        lilac:    { label: "Soft Lilac", inner: "#f3e8ff", outer: "#a855f7", shirt: "#3b0764", shirtTrim: "#e9d5ff" },
+        stone:    { label: "Warm Linen", inner: "#fafaf9", outer: "#d6d3d1", shirt: "#27272a", shirtTrim: "#e4e4e7" },
+        obsidian: { label: "Obsidian", inner: "#3f3f46", outer: "#121215", shirt: "#2563eb", shirtTrim: "#93c5fd" },
+    };
+
+    const SPECIES = {
+        cow: {
+            label: "Cow",
+            coats: [
+                { name: "Holstein", base: "#fbfbfa", shade: "#e6e4de", spot: "#26282e", innerEar: "#f7b9c4", snout: "#f9d6d0", snoutShade: "#e8b4ac", horn: "#efe1c6", nose: "#523a3c", blush: "rgba(244,114,142,0.34)" },
+                { name: "Brown Swiss", base: "#f4e7d6", shade: "#dfd0bc", spot: "#835432", innerEar: "#f3b8b2", snout: "#f0c9b4", snoutShade: "#d9a992", horn: "#e6d2b3", nose: "#4a2c1d", blush: "rgba(232,115,115,0.32)" },
+                { name: "Highland", base: "#dfa76a", shade: "#c5874a", spot: "#935425", innerEar: "#f2b8a8", snout: "#f3d1b3", snoutShade: "#d9b08e", horn: "#f2e5ce", nose: "#4b2c1a", blush: "rgba(229,105,105,0.30)", fluffy: true },
+                { name: "Strawberry", base: "#fdf0f5", shade: "#f3d8e4", spot: "#d47395", innerEar: "#f9b4cb", snout: "#fbd9e2", snoutShade: "#e8b3c3", horn: "#f8ebd2", nose: "#6e334b", blush: "rgba(236,72,153,0.28)" },
+            ],
+        },
+        cat: {
+            label: "Cat",
+            coats: [
+                { name: "Ginger Tabby", base: "#f4ae57", shade: "#de8d33", accent: "#b85a18", muzzle: "#fff4e4", innerEar: "#f9b4be", nose: "#e8788a", blush: "rgba(244,114,142,0.32)", pattern: "tabby" },
+                { name: "Tuxedo", base: "#272830", shade: "#18191f", accent: "#121318", muzzle: "#f8fafc", innerEar: "#f5aeb9", nose: "#f48fa1", blush: "rgba(244,114,142,0.28)", pattern: "tuxedo" },
+                { name: "Calico", base: "#fbf7f0", shade: "#ebe3d6", accent: "#e07b39", accent2: "#2c2a29", muzzle: "#ffffff", innerEar: "#f8b8c2", nose: "#ea7f90", blush: "rgba(244,114,142,0.30)", pattern: "calico" },
+                { name: "Russian Blue", base: "#8e9eb2", shade: "#708094", accent: "#505f72", muzzle: "#dbe4ee", innerEar: "#eab4be", nose: "#4b5563", blush: "rgba(244,114,142,0.26)", pattern: "tabby" },
+            ],
+        },
+        dog: {
+            label: "Dog",
+            coats: [
+                { name: "Golden", base: "#ecc079", shade: "#d49f52", ear: "#bc8135", muzzle: "#fdf3e1", innerEar: "#dfa27a", nose: "#2b211c", blush: "rgba(244,114,142,0.28)", earType: "floppy" },
+                { name: "Corgi", base: "#e39848", shade: "#ca7b2c", ear: "#d58636", muzzle: "#fffaf2", innerEar: "#f6b7b2", nose: "#261f1d", blush: "rgba(244,114,142,0.30)", earType: "perky", blaze: true },
+                { name: "Husky", base: "#535f70", shade: "#3b4554", ear: "#3e4858", muzzle: "#f8fafc", innerEar: "#e5b8bf", nose: "#1f242c", blush: "rgba(244,114,142,0.24)", earType: "perky", mask: true },
+                { name: "Chocolate Lab", base: "#7b4e33", shade: "#603922", ear: "#4d2b18", muzzle: "#a77453", innerEar: "#946146", nose: "#26150d", blush: "rgba(244,114,142,0.24)", earType: "floppy" },
+            ],
+        },
+        fox: {
+            label: "Fox",
+            coats: [
+                { name: "Red Fox", base: "#e66a2c", shade: "#c95119", tip: "#272424", cheek: "#fff7ed", innerEar: "#f7d4be", nose: "#241e1d", blush: "rgba(244,114,142,0.28)" },
+                { name: "Arctic", base: "#f4f7fb", shade: "#dfe7f0", tip: "#94a3b8", cheek: "#ffffff", innerEar: "#e2e8f0", nose: "#334155", blush: "rgba(147,197,253,0.40)" },
+                { name: "Fennec", base: "#e7bf8e", shade: "#cfa16b", tip: "#b5814b", cheek: "#fff8ec", innerEar: "#f7c7b7", nose: "#4a3326", blush: "rgba(244,114,142,0.30)" },
+                { name: "Cinnamon", base: "#a64a38", shade: "#863425", tip: "#2e1c18", cheek: "#fceee4", innerEar: "#e8b9a9", nose: "#271714", blush: "rgba(244,114,142,0.26)" },
+            ],
+        },
+        panda: {
+            label: "Panda",
+            coats: [
+                { name: "Giant Panda", base: "#fafaf9", shade: "#e7e5e4", patch: "#20232a", ear: "#20232a", cheek: "#ffffff", nose: "#1d1f24", blush: "rgba(244,114,142,0.32)", redMode: false },
+                { name: "Red Panda", base: "#c85b2c", shade: "#a8441b", patch: "#402116", ear: "#402116", cheek: "#fff4e6", nose: "#291811", blush: "rgba(244,114,142,0.28)", redMode: true },
+                { name: "Latte Bear", base: "#f6eee2", shade: "#e2d4c0", patch: "#604838", ear: "#604838", cheek: "#fdf8f0", nose: "#3c2b20", blush: "rgba(244,114,142,0.30)", redMode: false },
+                { name: "Midnight", base: "#eef2ff", shade: "#d8e0f5", patch: "#1e293b", ear: "#1e293b", cheek: "#f8fafc", nose: "#0f172a", blush: "rgba(129,140,248,0.32)", redMode: false },
+            ],
+        },
+        bunny: {
+            label: "Bunny",
+            coats: [
+                { name: "Snow", base: "#fbfbfa", shade: "#eae7e1", innerEar: "#f9b7cc", cheek: "#ffffff", nose: "#ec7f9b", blush: "rgba(244,114,142,0.34)" },
+                { name: "Caramel", base: "#e5c4a1", shade: "#cc9f74", innerEar: "#f4b9b4", cheek: "#fbf2e7", nose: "#b56a62", blush: "rgba(244,114,142,0.30)" },
+                { name: "Silver Mist", base: "#cbd5e1", shade: "#aebbc9", innerEar: "#f3b7c6", cheek: "#f1f5f9", nose: "#d87d95", blush: "rgba(244,114,142,0.28)" },
+                { name: "Lavender", base: "#ede7fe", shade: "#d8ccfb", innerEar: "#f5b8d4", cheek: "#faf8ff", nose: "#d475a6", blush: "rgba(232,121,249,0.26)" },
+            ],
+        },
+    };
+
+    const state = {
+        mode: "photo",
+        img: null,
+        blobUrl: "",
+        zoom: 1,
+        offsetX: 0,
+        offsetY: 0,
+        rot: 0,
+        flipX: false,
+        filter: "original",
+        species: "cow",
+        coat: 0,
+        bg: "sky",
+        mood: "happy",
+        acc: "none",
+        saving: false,
+        dragging: false,
+        dragStartX: 0,
+        dragStartY: 0,
+        dragOriginX: 0,
+        dragOriginY: 0,
+        lastFocus: null,
+    };
+
+    function setStatus(msg, isError) {
+        if (!statusEl) return;
+        statusEl.textContent = msg || "";
+        statusEl.classList.toggle("is-error", !!isError);
+    }
+
+    function clampOffsets() {
+        if (!state.img) {
+            state.offsetX = 0;
+            state.offsetY = 0;
             return;
         }
-        if (nameEl) {
-            nameEl.textContent = file.name;
+        const nw = state.img.naturalWidth || state.img.width || 1;
+        const nh = state.img.naturalHeight || state.img.height || 1;
+        const swapped = (state.rot % 180) !== 0;
+        const rw = swapped ? nh : nw;
+        const rh = swapped ? nw : nh;
+        const baseScale = Math.max(SIZE / rw, SIZE / rh);
+        const maxX = Math.max(0, (rw * baseScale * state.zoom - SIZE) / 2);
+        const maxY = Math.max(0, (rh * baseScale * state.zoom - SIZE) / 2);
+        state.offsetX = Math.max(-maxX, Math.min(maxX, state.offsetX));
+        state.offsetY = Math.max(-maxY, Math.min(maxY, state.offsetY));
+    }
+
+    function applyPixelFilterFallback(filterId) {
+        if (filterId === "original") return;
+        try {
+            const imgData = ctx.getImageData(0, 0, SIZE, SIZE);
+            const d = imgData.data;
+            for (let i = 0; i < d.length; i += 4) {
+                let r = d[i], g = d[i + 1], b = d[i + 2];
+                if (filterId === "noir") {
+                    const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+                    const c = (lum - 128) * 1.18 + 132;
+                    r = g = b = c;
+                } else if (filterId === "warm") {
+                    r = r * 1.09 + 6;
+                    g = g * 1.03 + 2;
+                    b = b * 0.92;
+                } else if (filterId === "cool") {
+                    r = r * 0.94;
+                    g = g * 1.02 + 2;
+                    b = b * 1.10 + 5;
+                } else if (filterId === "vivid") {
+                    const avg = (r + g + b) / 3;
+                    r = avg + (r - avg) * 1.32;
+                    g = avg + (g - avg) * 1.32;
+                    b = avg + (b - avg) * 1.32;
+                } else if (filterId === "fade") {
+                    r = r * 0.86 + 24;
+                    g = g * 0.86 + 22;
+                    b = b * 0.84 + 24;
+                } else if (filterId === "studio") {
+                    r = (r - 128) * 1.08 + 135;
+                    g = (g - 128) * 1.08 + 135;
+                    b = (b - 128) * 1.08 + 135;
+                }
+                d[i] = Math.max(0, Math.min(255, r));
+                d[i + 1] = Math.max(0, Math.min(255, g));
+                d[i + 2] = Math.max(0, Math.min(255, b));
+            }
+            ctx.putImageData(imgData, 0, 0);
+        } catch {
+            // Skip pixel manipulation if image cannot be read.
         }
-        if (previewImg) {
-            if (blobUrl) URL.revokeObjectURL(blobUrl);
-            blobUrl = URL.createObjectURL(file);
-            previewImg.src = blobUrl;
-            previewImg.hidden = false;
-            if (fallback) fallback.hidden = true;
-            if (previewBox) previewBox.classList.add("has-photo");
+    }
+
+    function drawPhoto() {
+        ctx.save();
+        ctx.filter = "none";
+        ctx.fillStyle = "#e8ecf2";
+        ctx.fillRect(0, 0, SIZE, SIZE);
+
+        if (!state.img) {
+            ctx.restore();
+            return;
         }
-        if (idleBar) idleBar.hidden = true;
-        if (confirmBar) confirmBar.hidden = false;
+        clampOffsets();
+        const nw = state.img.naturalWidth || state.img.width || 1;
+        const nh = state.img.naturalHeight || state.img.height || 1;
+        const swapped = (state.rot % 180) !== 0;
+        const rw = swapped ? nh : nw;
+        const rh = swapped ? nw : nh;
+        const baseScale = Math.max(SIZE / rw, SIZE / rh);
+        const drawW = nw * baseScale * state.zoom;
+        const drawH = nh * baseScale * state.zoom;
+
+        const fSpec = FILTERS[state.filter] || FILTERS.original;
+        const supportsCtxFilter = typeof ctx.filter === "string";
+        if (supportsCtxFilter) {
+            ctx.filter = fSpec.css;
+        }
+
+        ctx.translate(SIZE / 2 + state.offsetX, SIZE / 2 + state.offsetY);
+        if (state.flipX) ctx.scale(-1, 1);
+        ctx.rotate((state.rot * Math.PI) / 180);
+        ctx.drawImage(state.img, -drawW / 2, -drawH / 2, drawW, drawH);
+        ctx.restore();
+
+        if (!supportsCtxFilter && state.filter !== "original") {
+            applyPixelFilterFallback(state.filter);
+        }
+    }
+
+    // --- Vector Canvas2D Animal Avatar Renderer (512x512) ---
+    function fillEllipse(x, y, rx, ry, rot, fill) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.ellipse(x, y, rx, ry, rot || 0, 0, Math.PI * 2);
+        ctx.fillStyle = fill;
+        ctx.fill();
+        ctx.restore();
+    }
+
+    function traceRoundRect(x, y, w, h, r) {
+        const rad = Array.isArray(r) ? r : [r, r, r, r];
+        const [tl, tr, br, bl] = rad;
+        ctx.beginPath();
+        ctx.moveTo(x + tl, y);
+        ctx.lineTo(x + w - tr, y);
+        ctx.quadraticCurveTo(x + w, y, x + w, y + tr);
+        ctx.lineTo(x + w, y + h - br);
+        ctx.quadraticCurveTo(x + w, y + h, x + w - br, y + h);
+        ctx.lineTo(x + bl, y + h);
+        ctx.quadraticCurveTo(x, y + h, x, y + h - bl);
+        ctx.lineTo(x, y + tl);
+        ctx.quadraticCurveTo(x, y, x + tl, y);
+        ctx.closePath();
+    }
+
+    function drawStudioBackdrop(bgSpec) {
+        const grad = ctx.createRadialGradient(SIZE * 0.36, SIZE * 0.24, 30, SIZE * 0.5, SIZE * 0.52, SIZE * 0.72);
+        grad.addColorStop(0, bgSpec.inner);
+        grad.addColorStop(1, bgSpec.outer);
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, SIZE, SIZE);
+
+        // Soft studio softbox arc at upper-left
+        const glow = ctx.createRadialGradient(135, 110, 10, 150, 120, 210);
+        glow.addColorStop(0, "rgba(255,255,255,0.28)");
+        glow.addColorStop(1, "rgba(255,255,255,0)");
+        ctx.fillStyle = glow;
+        ctx.fillRect(0, 0, SIZE, SIZE);
+    }
+
+    function drawTorso(bgSpec, neckColor) {
+        // Neck shadow
+        fillEllipse(256, 396, 48, 34, 0, neckColor);
+        // Rounded portrait shoulders
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(96, 520);
+        ctx.bezierCurveTo(104, 428, 170, 398, 256, 398);
+        ctx.bezierCurveTo(342, 398, 408, 428, 416, 520);
+        ctx.closePath();
+        ctx.fillStyle = bgSpec.shirt;
+        ctx.fill();
+
+        // Crisp curved collar trim
+        ctx.beginPath();
+        ctx.ellipse(256, 402, 56, 22, 0, 0, Math.PI);
+        ctx.strokeStyle = bgSpec.shirtTrim;
+        ctx.lineWidth = 7;
+        ctx.lineCap = "round";
+        ctx.stroke();
+        ctx.restore();
+    }
+
+    function drawEyes(lx, rx, y, mood, blushColor, isDarkCoat) {
+        // Soft cheek blush
+        if (blushColor) {
+            const bScale = mood === "cozy" ? 1.18 : 1;
+            fillEllipse(lx - 26, y + 36, 24 * bScale, 14 * bScale, 0, blushColor);
+            fillEllipse(rx + 26, y + 36, 24 * bScale, 14 * bScale, 0, blushColor);
+        }
+
+        const ink = isDarkCoat ? "#111318" : "#1f232b";
+        const drawOpenEye = (cx, cy, coolHalf) => {
+            ctx.save();
+            // Subtle pale rim on very dark coats so eyes always sparkle
+            if (isDarkCoat) {
+                ctx.beginPath();
+                ctx.arc(cx, cy, 17, 0, Math.PI * 2);
+                ctx.fillStyle = "rgba(255,255,255,0.16)";
+                ctx.fill();
+            }
+            ctx.beginPath();
+            ctx.arc(cx, cy, 14.5, 0, Math.PI * 2);
+            ctx.fillStyle = ink;
+            ctx.fill();
+
+            // Primary + secondary glossy catchlights
+            ctx.beginPath();
+            ctx.arc(cx - 4.5, cy - 4.5, 5, 0, Math.PI * 2);
+            ctx.fillStyle = "#ffffff";
+            ctx.fill();
+
+            ctx.beginPath();
+            ctx.arc(cx + 4.5, cy + 4.5, 2.2, 0, Math.PI * 2);
+            ctx.fillStyle = "rgba(255,255,255,0.85)";
+            ctx.fill();
+
+            if (coolHalf) {
+                // Sleek top eyelid line
+                ctx.beginPath();
+                ctx.moveTo(cx - 19, cy - 8);
+                ctx.quadraticCurveTo(cx, cy - 13, cx + 19, cy - 7);
+                ctx.strokeStyle = isDarkCoat ? "#f8fafc" : "#1f232b";
+                ctx.lineWidth = 5;
+                ctx.lineCap = "round";
+                ctx.stroke();
+            }
+            ctx.restore();
+        };
+
+        const drawArcEye = (cx, cy) => {
+            ctx.save();
+            ctx.beginPath();
+            ctx.arc(cx, cy + 4, 15, Math.PI * 1.12, Math.PI * 1.88);
+            ctx.strokeStyle = isDarkCoat ? "#f8fafc" : "#1f232b";
+            ctx.lineWidth = 6;
+            ctx.lineCap = "round";
+            ctx.stroke();
+            ctx.restore();
+        };
+
+        if (mood === "cozy") {
+            drawArcEye(lx, y);
+            drawArcEye(rx, y);
+        } else if (mood === "wink") {
+            drawOpenEye(lx, y, false);
+            drawArcEye(rx, y);
+        } else if (mood === "cool") {
+            drawOpenEye(lx, y, true);
+            drawOpenEye(rx, y, true);
+        } else {
+            drawOpenEye(lx, y, false);
+            drawOpenEye(rx, y, false);
+        }
+    }
+
+    function drawCow(coat, mood) {
+        // Cute curved cream horns behind ears
+        const drawHorn = (dir) => {
+            ctx.save();
+            ctx.beginPath();
+            ctx.moveTo(256 + dir * 70, 160);
+            ctx.quadraticCurveTo(256 + dir * 106, 134, 256 + dir * 94, 96);
+            ctx.quadraticCurveTo(256 + dir * 72, 114, 256 + dir * 48, 146);
+            ctx.closePath();
+            ctx.fillStyle = coat.horn;
+            ctx.fill();
+            ctx.strokeStyle = "rgba(92,70,48,0.18)";
+            ctx.lineWidth = 3;
+            ctx.stroke();
+            ctx.restore();
+        };
+        drawHorn(-1);
+        drawHorn(1);
+
+        // Floppy horizontal cow ears
+        const drawEar = (dir) => {
+            ctx.save();
+            ctx.translate(256 + dir * 134, 204);
+            ctx.rotate(dir * 0.28);
+            fillEllipse(0, 0, 56, 30, 0, coat.base);
+            fillEllipse(0, 3, 38, 16, 0, coat.innerEar);
+            ctx.restore();
+        };
+        drawEar(-1);
+        drawEar(1);
+
+        // Rounded head path (clipped for crisp dairy spots!)
+        const traceHead = () => {
+            ctx.beginPath();
+            ctx.moveTo(256, 128);
+            ctx.bezierCurveTo(346, 128, 386, 188, 380, 274);
+            ctx.bezierCurveTo(374, 344, 326, 392, 256, 392);
+            ctx.bezierCurveTo(186, 392, 138, 344, 132, 274);
+            ctx.bezierCurveTo(126, 188, 166, 128, 256, 128);
+            ctx.closePath();
+        };
+
+        ctx.save();
+        traceHead();
+        ctx.fillStyle = coat.base;
+        ctx.fill();
+
+        // Clip dairy spots & soft chin shading cleanly inside head silhouette
+        ctx.clip();
+        // Bottom ambient shade
+        fillEllipse(256, 394, 150, 52, 0, coat.shade);
+
+        // Organic dairy spots (placed clear of both eyes for crisp contrast)
+        fillEllipse(180, 162, 66, 48, -0.35, coat.spot);
+        fillEllipse(136, 224, 34, 28, 0.25, coat.spot);
+        fillEllipse(356, 276, 42, 34, 0.35, coat.spot);
+
+        if (coat.fluffy) {
+            // Adorable Highland fluffy bangs
+            ctx.beginPath();
+            ctx.moveTo(174, 156);
+            ctx.quadraticCurveTo(212, 206, 252, 178);
+            ctx.quadraticCurveTo(294, 208, 336, 156);
+            ctx.lineTo(320, 118);
+            ctx.lineTo(190, 118);
+            ctx.closePath();
+            ctx.fillStyle = coat.spot;
+            ctx.fill();
+        }
+        ctx.restore();
+
+        // Top little tuft
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(234, 132);
+        ctx.quadraticCurveTo(252, 102, 266, 128);
+        ctx.quadraticCurveTo(280, 108, 286, 134);
+        ctx.fillStyle = coat.spot;
+        ctx.fill();
+        ctx.restore();
+
+        // Eyes
+        drawEyes(206, 306, 246, mood, coat.blush, false);
+
+        // Iconic wide velvety snout
+        ctx.save();
+        fillEllipse(256, 338, 96, 62, 0, coat.snout);
+        // Subtle lower rim shadow
+        ctx.beginPath();
+        ctx.ellipse(256, 342, 94, 58, 0, 0.15 * Math.PI, 0.85 * Math.PI);
+        ctx.strokeStyle = coat.snoutShade;
+        ctx.lineWidth = 5;
+        ctx.stroke();
+
+        // Two gentle angled nostrils
+        fillEllipse(222, 326, 13, 8.5, 0.34, coat.nose);
+        fillEllipse(290, 326, 13, 8.5, -0.34, coat.nose);
+
+        // Smile
+        ctx.beginPath();
+        if (mood === "cool") {
+            ctx.moveTo(232, 360);
+            ctx.quadraticCurveTo(260, 366, 284, 353);
+        } else {
+            ctx.moveTo(230, 356);
+            ctx.quadraticCurveTo(256, 378, 282, 356);
+        }
+        ctx.strokeStyle = coat.nose;
+        ctx.lineWidth = 5.5;
+        ctx.lineCap = "round";
+        ctx.stroke();
+        ctx.restore();
+    }
+
+    function drawCat(coat, mood) {
+        // Pointed rounded cat ears
+        const drawCatEar = (dir) => {
+            ctx.save();
+            ctx.beginPath();
+            ctx.moveTo(256 + dir * 48, 154);
+            ctx.quadraticCurveTo(256 + dir * 110, 88, 256 + dir * 126, 104);
+            ctx.quadraticCurveTo(256 + dir * 144, 146, 256 + dir * 118, 224);
+            ctx.closePath();
+            ctx.fillStyle = (coat.pattern === "calico" && dir > 0) ? coat.accent2 : coat.base;
+            ctx.fill();
+
+            ctx.beginPath();
+            ctx.moveTo(256 + dir * 68, 162);
+            ctx.quadraticCurveTo(256 + dir * 105, 118, 256 + dir * 114, 128);
+            ctx.quadraticCurveTo(256 + dir * 124, 158, 256 + dir * 106, 206);
+            ctx.closePath();
+            ctx.fillStyle = coat.innerEar;
+            ctx.fill();
+            ctx.restore();
+        };
+        drawCatEar(-1);
+        drawCatEar(1);
+
+        // Sleek feline head with soft cheek tufts
+        const traceCatHead = () => {
+            ctx.beginPath();
+            ctx.moveTo(256, 140);
+            ctx.bezierCurveTo(338, 140, 384, 194, 384, 266);
+            ctx.bezierCurveTo(384, 336, 334, 384, 256, 384);
+            ctx.bezierCurveTo(178, 384, 128, 336, 128, 266);
+            ctx.bezierCurveTo(128, 194, 174, 140, 256, 140);
+            ctx.closePath();
+        };
+
+        ctx.save();
+        traceCatHead();
+        ctx.fillStyle = coat.base;
+        ctx.fill();
+        ctx.clip();
+
+        fillEllipse(256, 388, 150, 44, 0, coat.shade);
+
+        if (coat.pattern === "tabby") {
+            // Crisp forehead tabby stripes + cheek dashes
+            ctx.strokeStyle = coat.accent;
+            ctx.lineCap = "round";
+            ctx.lineWidth = 10;
+            [[256, 142, 256, 186], [230, 146, 236, 180], [282, 146, 276, 180]].forEach(([x1, y1, x2, y2]) => {
+                ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+            });
+            ctx.lineWidth = 8;
+            [[126, 258, 162, 266], [130, 286, 164, 290], [386, 258, 350, 266], [382, 286, 348, 290]].forEach(([x1, y1, x2, y2]) => {
+                ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+            });
+            fillEllipse(256, 324, 62, 42, 0, coat.muzzle);
+        } else if (coat.pattern === "tuxedo") {
+            // Crisp snow-white tuxedo lower face
+            ctx.beginPath();
+            ctx.moveTo(128, 314);
+            ctx.quadraticCurveTo(212, 290, 256, 270);
+            ctx.quadraticCurveTo(300, 290, 384, 314);
+            ctx.lineTo(384, 396);
+            ctx.lineTo(128, 396);
+            ctx.closePath();
+            ctx.fillStyle = coat.muzzle;
+            ctx.fill();
+        } else if (coat.pattern === "calico") {
+            fillEllipse(178, 178, 76, 58, -0.35, coat.accent);
+            fillEllipse(342, 198, 66, 62, 0.3, coat.accent2);
+        }
+        ctx.restore();
+
+        const isDark = coat.pattern === "tuxedo";
+        drawEyes(206, 306, 252, mood, coat.blush, isDark);
+
+        // Dainty pink triangular nose
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(243, 292);
+        ctx.quadraticCurveTo(256, 286, 269, 292);
+        ctx.quadraticCurveTo(266, 308, 256, 311);
+        ctx.quadraticCurveTo(246, 308, 243, 292);
+        ctx.closePath();
+        ctx.fillStyle = coat.nose;
+        ctx.fill();
+
+        // Cute cat "w" mouth
+        ctx.strokeStyle = "#2b2528";
+        ctx.lineWidth = 4.8;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(256, 310);
+        ctx.lineTo(256, 323);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(226, 324);
+        ctx.quadraticCurveTo(241, 342, 256, 323);
+        ctx.quadraticCurveTo(271, 342, 286, 324);
+        ctx.stroke();
+
+        // Crisp whiskers
+        ctx.strokeStyle = isDark ? "rgba(255,255,255,0.65)" : "rgba(55,48,44,0.42)";
+        ctx.lineWidth = 3.2;
+        [-1, 1].forEach(dir => {
+            [[-10, -8], [2, 0], [14, 10]].forEach(([dy1, dy2]) => {
+                ctx.beginPath();
+                ctx.moveTo(256 + dir * 74, 304 + dy1);
+                ctx.quadraticCurveTo(256 + dir * 116, 300 + dy1, 256 + dir * 144, 304 + dy2);
+                ctx.stroke();
+            });
+        });
+        ctx.restore();
+    }
+
+    function drawDog(coat, mood) {
+        if (coat.earType === "perky") {
+            // Upright Corgi / Husky ears
+            [-1, 1].forEach(dir => {
+                ctx.save();
+                ctx.beginPath();
+                ctx.moveTo(256 + dir * 46, 158);
+                ctx.quadraticCurveTo(256 + dir * 108, 72, 256 + dir * 130, 96);
+                ctx.quadraticCurveTo(256 + dir * 150, 148, 256 + dir * 118, 224);
+                ctx.closePath();
+                ctx.fillStyle = coat.ear;
+                ctx.fill();
+
+                ctx.beginPath();
+                ctx.moveTo(256 + dir * 68, 166);
+                ctx.quadraticCurveTo(256 + dir * 106, 108, 256 + dir * 118, 122);
+                ctx.quadraticCurveTo(256 + dir * 128, 156, 256 + dir * 104, 206);
+                ctx.closePath();
+                ctx.fillStyle = coat.innerEar;
+                ctx.fill();
+                ctx.restore();
+            });
+        } else {
+            // Soft floppy Golden / Lab ears
+            [-1, 1].forEach(dir => {
+                ctx.save();
+                ctx.beginPath();
+                ctx.moveTo(256 + dir * 102, 168);
+                ctx.bezierCurveTo(256 + dir * 166, 168, 256 + dir * 180, 272, 256 + dir * 152, 326);
+                ctx.bezierCurveTo(256 + dir * 134, 356, 256 + dir * 94, 336, 256 + dir * 106, 274);
+                ctx.closePath();
+                ctx.fillStyle = coat.ear;
+                ctx.fill();
+                ctx.restore();
+            });
+        }
+
+        // Friendly rounded dog head
+        const traceDogHead = () => {
+            ctx.beginPath();
+            ctx.moveTo(256, 134);
+            ctx.bezierCurveTo(340, 134, 382, 188, 380, 266);
+            ctx.bezierCurveTo(378, 344, 328, 390, 256, 390);
+            ctx.bezierCurveTo(184, 390, 134, 344, 132, 266);
+            ctx.bezierCurveTo(130, 188, 172, 134, 256, 134);
+            ctx.closePath();
+        };
+
+        ctx.save();
+        traceDogHead();
+        ctx.fillStyle = coat.base;
+        ctx.fill();
+        ctx.clip();
+
+        fillEllipse(256, 394, 148, 44, 0, coat.shade);
+
+        if (coat.blaze) {
+            // Corgi forehead white blaze + bright cheeks
+            fillEllipse(256, 212, 22, 68, 0, coat.muzzle);
+            fillEllipse(256, 332, 128, 72, 0, coat.muzzle);
+        } else if (coat.mask) {
+            // Husky crisp white heart face mask
+            fillEllipse(210, 260, 56, 62, -0.15, coat.muzzle);
+            fillEllipse(302, 260, 56, 62, 0.15, coat.muzzle);
+            fillEllipse(256, 332, 118, 72, 0, coat.muzzle);
+        } else {
+            // Soft muzzle dome
+            fillEllipse(256, 322, 74, 54, 0, coat.muzzle);
+        }
+        ctx.restore();
+
+        // Friendly brows
+        ctx.save();
+        ctx.strokeStyle = coat.mask ? "#ffffff" : coat.ear;
+        ctx.lineWidth = 6;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(190, 218); ctx.quadraticCurveTo(208, 210, 224, 216);
+        ctx.moveTo(288, 216); ctx.quadraticCurveTo(304, 210, 322, 218);
+        ctx.stroke();
+        ctx.restore();
+
+        drawEyes(206, 306, 250, mood, coat.blush, false);
+
+        // Shiny rounded dog nose
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(232, 294);
+        ctx.bezierCurveTo(232, 280, 280, 280, 280, 294);
+        ctx.bezierCurveTo(280, 310, 266, 319, 256, 319);
+        ctx.bezierCurveTo(246, 319, 232, 310, 232, 294);
+        ctx.closePath();
+        ctx.fillStyle = coat.nose;
+        ctx.fill();
+        fillEllipse(248, 291, 8, 4, -0.25, "rgba(255,255,255,0.45)");
+
+        // Happy pink tongue on happy mood
+        if (mood === "happy") {
+            ctx.beginPath();
+            ctx.moveTo(242, 338);
+            ctx.bezierCurveTo(242, 372, 270, 372, 270, 338);
+            ctx.closePath();
+            ctx.fillStyle = "#f4728e";
+            ctx.fill();
+            ctx.beginPath();
+            ctx.moveTo(256, 340); ctx.lineTo(256, 358);
+            ctx.strokeStyle = "#db5574";
+            ctx.lineWidth = 3;
+            ctx.stroke();
+        }
+
+        // Smile mouth
+        ctx.strokeStyle = coat.nose;
+        ctx.lineWidth = 5;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(256, 318); ctx.lineTo(256, 332);
+        ctx.moveTo(222, 332);
+        ctx.quadraticCurveTo(240, 352, 256, 332);
+        ctx.quadraticCurveTo(272, 352, 290, 332);
+        ctx.stroke();
+        ctx.restore();
+    }
+
+    function drawFox(coat, mood) {
+        // Large sleek fox ears with dark tips
+        [-1, 1].forEach(dir => {
+            ctx.save();
+            ctx.beginPath();
+            ctx.moveTo(256 + dir * 40, 162);
+            ctx.quadraticCurveTo(256 + dir * 108, 66, 256 + dir * 138, 86);
+            ctx.quadraticCurveTo(256 + dir * 158, 152, 256 + dir * 116, 234);
+            ctx.closePath();
+            ctx.fillStyle = coat.base;
+            ctx.fill();
+
+            ctx.save();
+            ctx.clip();
+            fillEllipse(256 + dir * 134, 96, 34, 42, dir * 0.4, coat.tip);
+            ctx.restore();
+
+            ctx.beginPath();
+            ctx.moveTo(256 + dir * 64, 170);
+            ctx.quadraticCurveTo(256 + dir * 108, 110, 256 + dir * 120, 124);
+            ctx.quadraticCurveTo(256 + dir * 132, 164, 256 + dir * 104, 214);
+            ctx.closePath();
+            ctx.fillStyle = coat.innerEar;
+            ctx.fill();
+            ctx.restore();
+        });
+
+        // Sleek diamond-soft fox face
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(256, 144);
+        ctx.bezierCurveTo(334, 144, 386, 200, 392, 266);
+        ctx.bezierCurveTo(396, 314, 326, 382, 256, 384);
+        ctx.bezierCurveTo(186, 382, 116, 314, 120, 266);
+        ctx.bezierCurveTo(126, 200, 178, 144, 256, 144);
+        ctx.closePath();
+        ctx.fillStyle = coat.base;
+        ctx.fill();
+        ctx.clip();
+
+        // Sweeping cream cheek scallops
+        ctx.beginPath();
+        ctx.moveTo(116, 276);
+        ctx.quadraticCurveTo(192, 272, 256, 310);
+        ctx.quadraticCurveTo(320, 272, 396, 276);
+        ctx.lineTo(396, 396);
+        ctx.lineTo(116, 396);
+        ctx.closePath();
+        ctx.fillStyle = coat.cheek;
+        ctx.fill();
+        ctx.restore();
+
+        drawEyes(206, 306, 254, mood, coat.blush, false);
+
+        // Button nose & delicate fox grin
+        fillEllipse(256, 308, 16, 12, 0, coat.nose);
+        fillEllipse(251, 304, 5, 3, -0.2, "rgba(255,255,255,0.45)");
+
+        ctx.save();
+        ctx.strokeStyle = coat.nose;
+        ctx.lineWidth = 4.6;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(256, 320); ctx.lineTo(256, 332);
+        ctx.moveTo(232, 334);
+        ctx.quadraticCurveTo(256, 352, 280, 334);
+        ctx.stroke();
+        ctx.restore();
+    }
+
+    function drawPanda(coat, mood) {
+        // Round plush bear ears
+        [-1, 1].forEach(dir => {
+            fillEllipse(256 + dir * 106, 152, 46, 46, 0, coat.ear);
+            fillEllipse(256 + dir * 106, 154, 22, 22, 0, "rgba(255,255,255,0.10)");
+        });
+
+        // Plump panda head
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(256, 134);
+        ctx.bezierCurveTo(344, 134, 388, 194, 386, 272);
+        ctx.bezierCurveTo(384, 344, 332, 388, 256, 388);
+        ctx.bezierCurveTo(180, 388, 128, 344, 126, 272);
+        ctx.bezierCurveTo(124, 194, 168, 134, 256, 134);
+        ctx.closePath();
+        ctx.fillStyle = coat.base;
+        ctx.fill();
+        ctx.clip();
+        fillEllipse(256, 392, 152, 46, 0, coat.shade);
+
+        if (coat.redMode) {
+            // Red panda cream cheeks & eyebrows
+            fillEllipse(180, 314, 62, 44, 0.15, coat.cheek);
+            fillEllipse(332, 314, 62, 44, -0.15, coat.cheek);
+            fillEllipse(256, 326, 56, 42, 0, coat.cheek);
+            fillEllipse(208, 216, 20, 11, -0.2, coat.cheek);
+            fillEllipse(304, 216, 20, 11, 0.2, coat.cheek);
+        } else {
+            // Classic tilted dark oval panda eye patches
+            fillEllipse(202, 256, 38, 46, 0.32, coat.patch);
+            fillEllipse(310, 256, 38, 46, -0.32, coat.patch);
+        }
+        ctx.restore();
+
+        drawEyes(204, 308, 254, mood, coat.blush, !coat.redMode);
+
+        // Rounded nose & gentle smile
+        fillEllipse(256, 304, 19, 13, 0, coat.nose);
+        fillEllipse(250, 300, 5.5, 3, -0.2, "rgba(255,255,255,0.42)");
+
+        ctx.save();
+        ctx.strokeStyle = coat.nose;
+        ctx.lineWidth = 4.8;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(256, 317); ctx.lineTo(256, 330);
+        ctx.moveTo(230, 332);
+        ctx.quadraticCurveTo(256, 352, 282, 332);
+        ctx.stroke();
+        ctx.restore();
+    }
+
+    function drawBunny(coat, mood) {
+        // Tall upright left ear
+        ctx.save();
+        ctx.translate(206, 138);
+        ctx.rotate(-0.14);
+        fillEllipse(0, -34, 34, 96, 0, coat.base);
+        fillEllipse(0, -30, 18, 70, 0, coat.innerEar);
+        ctx.restore();
+
+        // Playfully tilted right ear
+        ctx.save();
+        ctx.translate(308, 144);
+        ctx.rotate(0.28);
+        fillEllipse(0, -28, 34, 92, 0, coat.base);
+        fillEllipse(0, -24, 18, 66, 0, coat.innerEar);
+        ctx.restore();
+
+        // Soft plump bunny head
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(256, 152);
+        ctx.bezierCurveTo(334, 152, 378, 206, 378, 274);
+        ctx.bezierCurveTo(378, 344, 330, 388, 256, 388);
+        ctx.bezierCurveTo(182, 388, 134, 344, 134, 274);
+        ctx.bezierCurveTo(134, 206, 178, 152, 256, 152);
+        ctx.closePath();
+        ctx.fillStyle = coat.base;
+        ctx.fill();
+        ctx.clip();
+        fillEllipse(256, 392, 146, 44, 0, coat.shade);
+        fillEllipse(256, 326, 76, 48, 0, coat.cheek);
+        ctx.restore();
+
+        drawEyes(206, 306, 260, mood, coat.blush, false);
+
+        // Sweet pink bunny nose + Y mouth + fine whiskers
+        fillEllipse(256, 304, 13, 9.5, 0, coat.nose);
+        ctx.save();
+        ctx.strokeStyle = "#3f3238";
+        ctx.lineWidth = 4.4;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(256, 314); ctx.lineTo(256, 326);
+        ctx.moveTo(234, 330);
+        ctx.quadraticCurveTo(246, 344, 256, 326);
+        ctx.quadraticCurveTo(266, 344, 278, 330);
+        ctx.stroke();
+
+        ctx.strokeStyle = "rgba(82,68,74,0.34)";
+        ctx.lineWidth = 3;
+        [-1, 1].forEach(dir => {
+            [[-4, -8], [8, 8]].forEach(([dy1, dy2]) => {
+                ctx.beginPath();
+                ctx.moveTo(256 + dir * 70, 312 + dy1);
+                ctx.lineTo(256 + dir * 124, 312 + dy2);
+                ctx.stroke();
+            });
+        });
+        ctx.restore();
+    }
+
+    function drawAccessory(acc, species) {
+        if (!acc || acc === "none") return;
+        const eyeY = species === "bunny" ? 260 : (species === "cow" ? 246 : 252);
+
+        if (acc === "glasses") {
+            ctx.save();
+            ctx.strokeStyle = "#3b2f2f";
+            ctx.lineWidth = 6.5;
+            // Left & right translucent lenses
+            [205, 307].forEach(cx => {
+                ctx.beginPath();
+                ctx.arc(cx, eyeY, 34, 0, Math.PI * 2);
+                ctx.fillStyle = "rgba(255,255,255,0.18)";
+                ctx.fill();
+                ctx.stroke();
+
+                ctx.beginPath();
+                ctx.moveTo(cx - 16, eyeY - 12);
+                ctx.lineTo(cx - 4, eyeY - 22);
+                ctx.strokeStyle = "rgba(255,255,255,0.65)";
+                ctx.lineWidth = 3.5;
+                ctx.lineCap = "round";
+                ctx.stroke();
+                ctx.strokeStyle = "#3b2f2f";
+                ctx.lineWidth = 6.5;
+            });
+            // Bridge + temple arms
+            ctx.beginPath();
+            ctx.moveTo(239, eyeY - 2);
+            ctx.quadraticCurveTo(256, eyeY - 10, 273, eyeY - 2);
+            ctx.moveTo(171, eyeY - 4); ctx.lineTo(138, eyeY - 10);
+            ctx.moveTo(341, eyeY - 4); ctx.lineTo(374, eyeY - 10);
+            ctx.stroke();
+            ctx.restore();
+        } else if (acc === "shades") {
+            ctx.save();
+            const drawLens = (x) => {
+                traceRoundRect(x, eyeY - 24, 78, 52, [14, 14, 24, 24]);
+                ctx.fillStyle = "#111318";
+                ctx.fill();
+                ctx.strokeStyle = "#3f3f46";
+                ctx.lineWidth = 4;
+                ctx.stroke();
+                // Sleek lens glare
+                ctx.beginPath();
+                ctx.moveTo(x + 14, eyeY - 14);
+                ctx.lineTo(x + 30, eyeY - 14);
+                ctx.lineTo(x + 16, eyeY + 12);
+                ctx.lineTo(x + 6, eyeY + 12);
+                ctx.closePath();
+                ctx.fillStyle = "rgba(255,255,255,0.22)";
+                ctx.fill();
+            };
+            drawLens(164);
+            drawLens(270);
+            ctx.strokeStyle = "#18181b";
+            ctx.lineWidth = 7;
+            ctx.beginPath();
+            ctx.moveTo(240, eyeY - 10); ctx.lineTo(272, eyeY - 10);
+            ctx.moveTo(164, eyeY - 10); ctx.lineTo(136, eyeY - 14);
+            ctx.moveTo(348, eyeY - 10); ctx.lineTo(376, eyeY - 14);
+            ctx.stroke();
+            ctx.restore();
+        } else if (acc === "stethoscope") {
+            ctx.save();
+            // DepEd Clinic acoustic tubing draped around collar
+            ctx.beginPath();
+            ctx.moveTo(188, 398);
+            ctx.bezierCurveTo(176, 446, 206, 476, 256, 478);
+            ctx.bezierCurveTo(306, 476, 336, 446, 324, 398);
+            ctx.strokeStyle = "#0ea5e9";
+            ctx.lineWidth = 11;
+            ctx.lineCap = "round";
+            ctx.stroke();
+
+            // Left silver binaural tube + dark ear tip
+            ctx.beginPath();
+            ctx.moveTo(188, 398);
+            ctx.lineTo(182, 434);
+            ctx.strokeStyle = "#e2e8f0";
+            ctx.lineWidth = 6;
+            ctx.stroke();
+            fillEllipse(181, 438, 7, 7, 0, "#0f172a");
+
+            // Right brushed-chrome chestpiece diaphragm
+            ctx.beginPath();
+            ctx.arc(324, 442, 20, 0, Math.PI * 2);
+            ctx.fillStyle = "#e2e8f0";
+            ctx.fill();
+            ctx.strokeStyle = "#475569";
+            ctx.lineWidth = 4;
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.arc(324, 442, 10, 0, Math.PI * 2);
+            ctx.fillStyle = "#38bdf8";
+            ctx.fill();
+            ctx.restore();
+        } else if (acc === "crown") {
+            ctx.save();
+            const crownY = species === "bunny" ? 148 : 134;
+            ctx.translate(256, crownY);
+            ctx.rotate(-0.06);
+            ctx.beginPath();
+            ctx.moveTo(-48, 12);
+            ctx.lineTo(-56, -34);
+            ctx.lineTo(-20, -10);
+            ctx.lineTo(0, -44);
+            ctx.lineTo(20, -10);
+            ctx.lineTo(56, -34);
+            ctx.lineTo(48, 12);
+            ctx.closePath();
+            const cGrad = ctx.createLinearGradient(0, -44, 0, 14);
+            cGrad.addColorStop(0, "#fde047");
+            cGrad.addColorStop(1, "#d97706");
+            ctx.fillStyle = cGrad;
+            ctx.fill();
+            ctx.strokeStyle = "#b45309";
+            ctx.lineWidth = 3.5;
+            ctx.lineJoin = "round";
+            ctx.stroke();
+
+            // Subtle DepEd jewel dot + tips
+            fillEllipse(0, -4, 7, 7, 0, "#2563eb");
+            fillEllipse(-56, -36, 5.5, 5.5, 0, "#fef08a");
+            fillEllipse(0, -46, 6.5, 6.5, 0, "#fef08a");
+            fillEllipse(56, -36, 5.5, 5.5, 0, "#fef08a");
+            ctx.restore();
+        } else if (acc === "bowtie") {
+            ctx.save();
+            const y = 414;
+            ctx.fillStyle = "#1d4ed8";
+            ctx.strokeStyle = "#1e3a8a";
+            ctx.lineWidth = 3;
+            // Left & right wings
+            ctx.beginPath();
+            ctx.moveTo(256, y);
+            ctx.lineTo(208, y - 22);
+            ctx.quadraticCurveTo(198, y, 208, y + 22);
+            ctx.closePath();
+            ctx.fill(); ctx.stroke();
+
+            ctx.beginPath();
+            ctx.moveTo(256, y);
+            ctx.lineTo(304, y - 22);
+            ctx.quadraticCurveTo(314, y, 304, y + 22);
+            ctx.closePath();
+            ctx.fill(); ctx.stroke();
+
+            // Center gold knot
+            traceRoundRect(243, y - 13, 26, 26, 8);
+            ctx.fillStyle = "#f5b400";
+            ctx.fill();
+            ctx.strokeStyle = "#b45309";
+            ctx.stroke();
+            ctx.restore();
+        }
+    }
+
+    function drawAnimal() {
+        ctx.save();
+        ctx.filter = "none";
+        const bgSpec = BACKDROPS[state.bg] || BACKDROPS.sky;
+        const sp = SPECIES[state.species] || SPECIES.cow;
+        const coat = sp.coats[state.coat] || sp.coats[0];
+
+        drawStudioBackdrop(bgSpec);
+        drawTorso(bgSpec, coat.shade || coat.base);
+
+        if (state.species === "cow") drawCow(coat, state.mood);
+        else if (state.species === "cat") drawCat(coat, state.mood);
+        else if (state.species === "dog") drawDog(coat, state.mood);
+        else if (state.species === "fox") drawFox(coat, state.mood);
+        else if (state.species === "panda") drawPanda(coat, state.mood);
+        else if (state.species === "bunny") drawBunny(coat, state.mood);
+
+        drawAccessory(state.acc, state.species);
+        ctx.restore();
+    }
+
+    function syncUI() {
+        modeTabs.forEach(tab => {
+            const on = tab.getAttribute("data-avs-tab") === state.mode;
+            tab.classList.toggle("is-active", on);
+            tab.setAttribute("aria-selected", on ? "true" : "false");
+        });
+        panels.forEach(panel => {
+            panel.hidden = panel.getAttribute("data-avs-panel") !== state.mode;
+        });
+
+        const isPhoto = state.mode === "photo";
+        if (stageFrame) {
+            stageFrame.classList.toggle("is-draggable", isPhoto && !!state.img);
+            stageFrame.classList.toggle("is-dragging", isPhoto && state.dragging);
+        }
+        if (emptyOverlay) {
+            emptyOverlay.hidden = !(isPhoto && !state.img);
+        }
+        if (shuffleBtn) {
+            shuffleBtn.hidden = isPhoto;
+        }
+        if (zoomInput) zoomInput.value = String(state.zoom);
+        if (zoomValEl) zoomValEl.textContent = `${state.zoom.toFixed(2)}×`;
+        if (flipBtn) flipBtn.setAttribute("aria-pressed", state.flipX ? "true" : "false");
+
+        filterBtns.forEach(btn => {
+            const on = btn.getAttribute("data-avs-filter") === state.filter;
+            btn.classList.toggle("is-selected", on);
+            btn.setAttribute("aria-checked", on ? "true" : "false");
+        });
+        if (filterLabelEl) {
+            filterLabelEl.textContent = (FILTERS[state.filter] || FILTERS.original).label;
+        }
+
+        const sp = SPECIES[state.species] || SPECIES.cow;
+        const coat = sp.coats[state.coat] || sp.coats[0];
+        const bgSpec = BACKDROPS[state.bg] || BACKDROPS.sky;
+
+        if (animalPanel) animalPanel.setAttribute("data-species-ctx", state.species);
+        if (speciesLabelEl) speciesLabelEl.textContent = sp.label;
+        if (coatLabelEl) coatLabelEl.textContent = coat.name;
+        if (bgLabelEl) bgLabelEl.textContent = bgSpec.label;
+
+        speciesBtns.forEach(btn => {
+            const on = btn.getAttribute("data-avs-species") === state.species;
+            btn.classList.toggle("is-selected", on);
+            btn.setAttribute("aria-checked", on ? "true" : "false");
+        });
+        coatBtns.forEach(btn => {
+            const idx = Number(btn.getAttribute("data-avs-coat"));
+            const on = idx === state.coat;
+            btn.classList.toggle("is-selected", on);
+            btn.setAttribute("aria-checked", on ? "true" : "false");
+            if (sp.coats[idx]) {
+                btn.title = sp.coats[idx].name;
+                btn.setAttribute("aria-label", `${sp.coats[idx].name} coat`);
+            }
+        });
+        bgBtns.forEach(btn => {
+            const on = btn.getAttribute("data-avs-bg") === state.bg;
+            btn.classList.toggle("is-selected", on);
+            btn.setAttribute("aria-checked", on ? "true" : "false");
+        });
+        moodBtns.forEach(btn => {
+            const on = btn.getAttribute("data-avs-mood") === state.mood;
+            btn.classList.toggle("is-selected", on);
+            btn.setAttribute("aria-checked", on ? "true" : "false");
+        });
+        accBtns.forEach(btn => {
+            const on = btn.getAttribute("data-avs-acc") === state.acc;
+            btn.classList.toggle("is-selected", on);
+            btn.setAttribute("aria-checked", on ? "true" : "false");
+        });
+
+        if (captionEl) {
+            if (isPhoto) {
+                captionEl.textContent = state.img
+                    ? `Drag to reposition · ${state.zoom.toFixed(1)}× · ${(FILTERS[state.filter] || FILTERS.original).label}`
+                    : "Choose a photo to crop and filter";
+            } else {
+                captionEl.textContent = `${sp.label} · ${coat.name}`;
+            }
+        }
+        if (saveBtn) {
+            saveBtn.disabled = state.saving || (isPhoto && !state.img);
+            saveBtn.textContent = state.saving ? "Saving…" : "Save avatar";
+        }
+    }
+
+    function render() {
+        syncUI();
+        if (state.mode === "photo") {
+            drawPhoto();
+        } else {
+            drawAnimal();
+        }
+    }
+
+    function resetPhotoTransform() {
+        state.zoom = 1;
+        state.offsetX = 0;
+        state.offsetY = 0;
+        state.rot = 0;
+        state.flipX = false;
+        state.filter = "original";
+    }
+
+    function loadImageUrl(url, isBlob) {
+        const img = new Image();
+        img.onload = () => {
+            if (!isBlob && state.blobUrl) {
+                URL.revokeObjectURL(state.blobUrl);
+                state.blobUrl = "";
+            }
+            state.img = img;
+            resetPhotoTransform();
+            setStatus("", false);
+            render();
+        };
+        img.onerror = () => {
+            setStatus("That image could not be opened. Choose a JPG, PNG, or WebP photo.", true);
+            render();
+        };
+        img.src = url;
+    }
+
+    function openStudio(initialMode, openerBtn) {
+        state.lastFocus = openerBtn || document.activeElement;
+        state.mode = initialMode === "animal" ? "animal" : "photo";
+        setStatus("", false);
+        modal.hidden = false;
+        document.body.classList.add("qj-open");
+
+        if (state.mode === "photo" && !state.img && currentAvatarUrl) {
+            loadImageUrl(currentAvatarUrl, false);
+        } else {
+            render();
+        }
+        const activeTab = modal.querySelector(`.avs-mode-tab[data-avs-tab="${state.mode}"]`);
+        activeTab?.focus();
+    }
+
+    function closeStudio() {
+        if (modal.hidden || state.saving) return;
+        modal.hidden = true;
+        document.body.classList.remove("qj-open");
+        setStatus("", false);
+        state.lastFocus?.focus?.();
+    }
+
+    // Openers
+    document.querySelectorAll("[data-avatar-studio-open]").forEach(btn => {
+        btn.addEventListener("click", () => {
+            const targetMode = btn.getAttribute("data-avatar-studio-open") || "photo";
+            openStudio(targetMode, btn);
+        });
     });
 
-    if (cancelBtn) {
-        cancelBtn.addEventListener("click", resetPreview);
-    }
-});
+    // Mode tabs
+    modeTabs.forEach(tab => {
+        tab.addEventListener("click", () => {
+            const next = tab.getAttribute("data-avs-tab") === "animal" ? "animal" : "photo";
+            state.mode = next;
+            setStatus("", false);
+            if (next === "photo" && !state.img && currentAvatarUrl) {
+                loadImageUrl(currentAvatarUrl, false);
+            } else {
+                render();
+            }
+        });
+    });
+
+    // File selection
+    fileInput?.addEventListener("change", () => {
+        const file = fileInput.files && fileInput.files[0];
+        if (!file) return;
+        if (file.size > MAX_BYTES) {
+            setStatus("Photo exceeds the 10 MB limit. Choose a smaller image.", true);
+            fileInput.value = "";
+            return;
+        }
+        if (state.blobUrl) URL.revokeObjectURL(state.blobUrl);
+        state.blobUrl = URL.createObjectURL(file);
+        if (pickLabel) pickLabel.textContent = "Change photo";
+        loadImageUrl(state.blobUrl, true);
+    });
+
+    loadCurrentBtn?.addEventListener("click", () => {
+        if (!currentAvatarUrl) return;
+        if (fileInput) fileInput.value = "";
+        loadImageUrl(currentAvatarUrl, false);
+    });
+
+    // Photo framing & filter listeners
+    zoomInput?.addEventListener("input", () => {
+        state.zoom = Math.max(1, Math.min(3, parseFloat(zoomInput.value) || 1));
+        render();
+    });
+
+    rotateBtn?.addEventListener("click", () => {
+        if (!state.img) return;
+        state.rot = (state.rot + 90) % 360;
+        render();
+    });
+
+    flipBtn?.addEventListener("click", () => {
+        if (!state.img) return;
+        state.flipX = !state.flipX;
+        render();
+    });
+
+    resetBtn?.addEventListener("click", () => {
+        if (!state.img) return;
+        resetPhotoTransform();
+        render();
+    });
+
+    filterBtns.forEach(btn => {
+        btn.addEventListener("click", () => {
+            const f = btn.getAttribute("data-avs-filter") || "original";
+            if (!FILTERS[f]) return;
+            state.filter = f;
+            render();
+        });
+    });
+
+    // Pointer drag & wheel zoom on canvas stage (Photo mode)
+    canvas.addEventListener("pointerdown", ev => {
+        if (state.mode !== "photo" || !state.img) return;
+        ev.preventDefault();
+        state.dragging = true;
+        state.dragStartX = ev.clientX;
+        state.dragStartY = ev.clientY;
+        state.dragOriginX = state.offsetX;
+        state.dragOriginY = state.offsetY;
+        try { canvas.setPointerCapture(ev.pointerId); } catch {}
+        stageFrame?.classList.add("is-dragging");
+    });
+
+    canvas.addEventListener("pointermove", ev => {
+        if (!state.dragging || state.mode !== "photo" || !state.img) return;
+        const rect = canvas.getBoundingClientRect();
+        const scale = rect.width > 0 ? (SIZE / rect.width) : 2;
+        state.offsetX = state.dragOriginX + (ev.clientX - state.dragStartX) * scale;
+        state.offsetY = state.dragOriginY + (ev.clientY - state.dragStartY) * scale;
+        drawPhoto();
+    });
+
+    const endDrag = ev => {
+        if (!state.dragging) return;
+        state.dragging = false;
+        try { canvas.releasePointerCapture(ev.pointerId); } catch {}
+        stageFrame?.classList.remove("is-dragging");
+    };
+    canvas.addEventListener("pointerup", endDrag);
+    canvas.addEventListener("pointercancel", endDrag);
+
+    canvas.addEventListener("wheel", ev => {
+        if (state.mode !== "photo" || !state.img) return;
+        ev.preventDefault();
+        const delta = ev.deltaY < 0 ? 0.1 : -0.1;
+        state.zoom = Math.max(1, Math.min(3, Math.round((state.zoom + delta) * 50) / 50));
+        render();
+    }, { passive: false });
+
+    // Animal customizer listeners
+    speciesBtns.forEach(btn => {
+        btn.addEventListener("click", () => {
+            const sp = btn.getAttribute("data-avs-species") || "cow";
+            if (!SPECIES[sp]) return;
+            state.species = sp;
+            state.coat = 0;
+            render();
+        });
+    });
+
+    coatBtns.forEach(btn => {
+        btn.addEventListener("click", () => {
+            state.coat = Math.max(0, Math.min(3, Number(btn.getAttribute("data-avs-coat")) || 0));
+            render();
+        });
+    });
+
+    bgBtns.forEach(btn => {
+        btn.addEventListener("click", () => {
+            const bg = btn.getAttribute("data-avs-bg") || "sky";
+            if (!BACKDROPS[bg]) return;
+            state.bg = bg;
+            render();
+        });
+    });
+
+    moodBtns.forEach(btn => {
+        btn.addEventListener("click", () => {
+            state.mood = btn.getAttribute("data-avs-mood") || "happy";
+            render();
+        });
+    });
+
+    accBtns.forEach(btn => {
+        btn.addEventListener("click", () => {
+            state.acc = btn.getAttribute("data-avs-acc") || "none";
+            render();
+        });
+    });
+
+    shuffleBtn?.addEventListener("click", () => {
+        const spKeys = Object.keys(SPECIES);
+        const bgKeys = Object.keys(BACKDROPS);
+        const moods = ["happy", "wink", "cool", "cozy"];
+        const accs = ["none", "glasses", "shades", "stethoscope", "crown", "bowtie"];
+        state.species = spKeys[Math.floor(Math.random() * spKeys.length)];
+        state.coat = Math.floor(Math.random() * 4);
+        state.bg = bgKeys[Math.floor(Math.random() * bgKeys.length)];
+        state.mood = moods[Math.floor(Math.random() * moods.length)];
+        state.acc = accs[Math.floor(Math.random() * accs.length)];
+        render();
+    });
+
+    // Save rendered 512x512 canvas via existing upload_avatar endpoint
+    saveBtn?.addEventListener("click", () => {
+        if (state.saving) return;
+        if (state.mode === "photo" && !state.img) {
+            setStatus("Choose a photo first, or switch to Animal Avatars.", true);
+            return;
+        }
+        render();
+        state.saving = true;
+        setStatus("Saving avatar…", false);
+        syncUI();
+
+        canvas.toBlob(async blob => {
+            if (!blob) {
+                state.saving = false;
+                setStatus("Could not prepare avatar image. Please try again.", true);
+                syncUI();
+                return;
+            }
+            try {
+                const fd = new FormData();
+                const csrfInput = form?.querySelector('input[name="csrf_token"]');
+                if (csrfInput) fd.append("csrf_token", csrfInput.value);
+                fd.append("action", "upload_avatar");
+                fd.append("response_mode", "json");
+                fd.append("avatar_file", blob, state.mode === "animal" ? `deped-${state.species}-avatar.png` : "deped-profile-avatar.png");
+
+                const res = await fetch(window.location.href, {
+                    method: "POST",
+                    body: fd,
+                    credentials: "same-origin",
+                    headers: { "X-Requested-With": "XMLHttpRequest" },
+                });
+                let data = null;
+                try { data = await res.json(); } catch {}
+                if (!res.ok || !data || !data.ok) {
+                    throw new Error((data && data.message) || "Could not save your profile picture right now.");
+                }
+                setStatus("Saved! Updating your profile…", false);
+                window.location.assign(window.location.href);
+            } catch (err) {
+                state.saving = false;
+                setStatus(err && err.message ? err.message : "Could not save your profile picture right now.", true);
+                syncUI();
+            }
+        }, "image/png");
+    });
+
+    closeBtns.forEach(btn => btn.addEventListener("click", closeStudio));
+    modal.addEventListener("click", ev => {
+        if (ev.target === modal) closeStudio();
+    });
+    document.addEventListener("keydown", ev => {
+        if (ev.key === "Escape" && !modal.hidden) {
+            ev.preventDefault();
+            closeStudio();
+        }
+    });
+})();
 
 // --- 16B. Account & Security Live Password Strength, Rules & Match Indicator ([data-sec-pw-form]) ---
 document.querySelectorAll("[data-sec-pw-form]").forEach(form => {
@@ -6740,5 +8166,158 @@ if (mobileSheets.length && mobileSheetTriggers.length) {
             });
         });
         window.addEventListener("pagehide", () => synth.cancel());
+    })();
+
+    // 20I. ICT Personnel Archive Modal (Retired, Resigned, Transferred, Separated)
+    (function initArchivePersonnelModal() {
+        const modal = document.querySelector("[data-archive-modal]");
+        if (!modal) return;
+        const idInput = modal.querySelector("[data-archive-emp-id]");
+        const nameEl = modal.querySelector("[data-archive-emp-name]");
+        const metaEl = modal.querySelector("[data-archive-emp-meta]");
+        const closeBtns = Array.from(modal.querySelectorAll("[data-archive-close]"));
+        let lastFocus = null;
+
+        function closeModal() {
+            if (modal.hidden) return;
+            modal.hidden = true;
+            document.body.classList.remove("qj-open");
+            lastFocus?.focus();
+        }
+
+        document.querySelectorAll("[data-archive-open]").forEach(btn => {
+            btn.addEventListener("click", () => {
+                lastFocus = btn;
+                const empId = btn.getAttribute("data-emp-id") || "0";
+                const empName = btn.getAttribute("data-emp-name") || "Employee";
+                const empNo = btn.getAttribute("data-emp-no") || "";
+                const empOffice = btn.getAttribute("data-emp-office") || "";
+                if (idInput) idInput.value = empId;
+                if (nameEl) nameEl.textContent = empName;
+                if (metaEl) metaEl.textContent = [empNo, empOffice].filter(Boolean).join(" · ") || "DepEd Regional Office I";
+                modal.hidden = false;
+                document.body.classList.add("qj-open");
+                modal.querySelector("select")?.focus();
+            });
+        });
+
+        closeBtns.forEach(btn => btn.addEventListener("click", closeModal));
+        modal.addEventListener("click", ev => {
+            if (ev.target === modal) closeModal();
+        });
+        document.addEventListener("keydown", ev => {
+            if (ev.key === "Escape" && !modal.hidden) {
+                ev.preventDefault();
+                closeModal();
+            }
+        });
+    })();
+
+    // 20J. Clinic One-Click Copy & Paste Non-Submitters Modal (Grouped Chat / Numbered Memo / Excel TSV)
+    (function initCopyNonSubmittersModal() {
+        const modal = document.querySelector("[data-copy-list-modal]");
+        if (!modal) return;
+        const textarea = modal.querySelector("[data-copy-textarea]");
+        const copyBtn = modal.querySelector("[data-copy-do]");
+        const toastEl = modal.querySelector("[data-copy-toast]");
+        const fmtTabs = Array.from(modal.querySelectorAll("[data-copy-fmt]"));
+        const closeBtns = Array.from(modal.querySelectorAll("[data-copy-list-close]"));
+
+        let payload = { count: 0, grouped: "", numbered: "", tsv: "" };
+        try {
+            const parsed = JSON.parse(modal.getAttribute("data-copy-payload") || "{}");
+            if (parsed && typeof parsed === "object") {
+                payload = Object.assign(payload, parsed);
+            }
+        } catch {
+            // Keep default empty payload
+        }
+
+        let activeFmt = "grouped";
+        let toastTimer = 0;
+        let lastFocus = null;
+
+        function setFormat(fmt) {
+            if (!["grouped", "numbered", "tsv"].includes(fmt)) return;
+            activeFmt = fmt;
+            fmtTabs.forEach(tab => {
+                const on = tab.getAttribute("data-copy-fmt") === fmt;
+                tab.classList.toggle("is-active", on);
+                tab.setAttribute("aria-selected", on ? "true" : "false");
+            });
+            if (textarea) {
+                textarea.value = String(payload[fmt] || "");
+            }
+        }
+
+        function flashToast(msg) {
+            if (!toastEl) return;
+            toastEl.textContent = msg;
+            toastEl.hidden = false;
+            window.clearTimeout(toastTimer);
+            toastTimer = window.setTimeout(() => { toastEl.hidden = true; }, 2600);
+        }
+
+        function closeModal() {
+            if (modal.hidden) return;
+            modal.hidden = true;
+            document.body.classList.remove("qj-open");
+            if (toastEl) toastEl.hidden = true;
+            lastFocus?.focus();
+        }
+
+        document.querySelectorAll("[data-copy-list-open]").forEach(btn => {
+            btn.addEventListener("click", () => {
+                lastFocus = btn;
+                setFormat(activeFmt);
+                if (toastEl) toastEl.hidden = true;
+                modal.hidden = false;
+                document.body.classList.add("qj-open");
+                copyBtn?.focus();
+            });
+        });
+
+        fmtTabs.forEach(tab => {
+            tab.addEventListener("click", () => setFormat(tab.getAttribute("data-copy-fmt") || "grouped"));
+        });
+
+        copyBtn?.addEventListener("click", async () => {
+            const text = textarea ? textarea.value : String(payload[activeFmt] || "");
+            if (!text) return;
+            let copied = false;
+            if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+                try {
+                    await navigator.clipboard.writeText(text);
+                    copied = true;
+                } catch {
+                    copied = false;
+                }
+            }
+            if (!copied && textarea) {
+                textarea.focus();
+                textarea.select();
+                try {
+                    copied = document.execCommand("copy");
+                } catch {
+                    copied = false;
+                }
+            }
+            const fmtName = activeFmt === "tsv" ? "Spreadsheet columns" : (activeFmt === "numbered" ? "Numbered list" : "Office-grouped list");
+            const cnt = Number(payload.count || 0);
+            flashToast(copied
+                ? `Copied ${cnt} ${cnt === 1 ? "employee" : "employees"} (${fmtName}) to clipboard.`
+                : "Text selected — press Ctrl+C to copy.");
+        });
+
+        closeBtns.forEach(btn => btn.addEventListener("click", closeModal));
+        modal.addEventListener("click", ev => {
+            if (ev.target === modal) closeModal();
+        });
+        document.addEventListener("keydown", ev => {
+            if (ev.key === "Escape" && !modal.hidden) {
+                ev.preventDefault();
+                closeModal();
+            }
+        });
     })();
 })();

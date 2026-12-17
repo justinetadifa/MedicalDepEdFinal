@@ -36,58 +36,52 @@ $workspaceAccessLabel = can_switch_workspace($user)
 </div>
 
 <div class="sec-grid">
-    <!-- Left Column: Apple-ID-Style DepEd Royal Blue & Gold Profile Card + Grouped Account Info -->
+    <!-- Left Column: Refined Editorial Profile Identity Card + Grouped Account Info -->
     <aside class="card sec-profile-card" data-avatar-scope>
-        <div class="sec-hero-banner">
-            <div class="sec-avatar-wrap">
-                <span class="sec-avatar<?= $currentAvatarUrl ? ' has-photo' : '' ?>" data-avatar-preview-box>
-                    <?php if ($currentAvatarUrl): ?>
-                        <img class="avatar-img" src="<?= h($currentAvatarUrl) ?>" alt="<?= h($user['display_name']) ?> profile photo" data-avatar-preview-img>
-                    <?php else: ?>
-                        <img class="avatar-img" src="" alt="" data-avatar-preview-img hidden>
-                        <span data-avatar-fallback><?= h(strtoupper($initial[0] ?? '?')) ?></span>
-                    <?php endif; ?>
-                </span>
-                <label class="sec-avatar-cam-fab" for="sec-avatar-file-input" title="<?= $currentAvatarUrl ? 'Change profile photo' : 'Upload profile photo' ?>" aria-label="<?= $currentAvatarUrl ? 'Change profile photo' : 'Upload profile photo' ?>">
-                    <?php ui_icon('camera', 'sec-cam-fab-ic'); ?>
-                </label>
-            </div>
+        <div class="sec-identity-head">
+            <div class="sec-id-row">
+                <button type="button"
+                        class="sec-avatar-trigger"
+                        data-avatar-studio-open="photo"
+                        aria-label="<?= $currentAvatarUrl ? 'Edit profile avatar' : 'Add profile avatar' ?>"
+                        title="Open Avatar Studio">
+                    <span class="sec-avatar<?= $currentAvatarUrl ? ' has-photo' : '' ?>" data-avatar-preview-box>
+                        <?php if ($currentAvatarUrl): ?>
+                            <img class="avatar-img" src="<?= h($currentAvatarUrl) ?>" alt="<?= h($user['display_name']) ?> profile photo" data-avatar-preview-img>
+                        <?php else: ?>
+                            <img class="avatar-img" src="" alt="" data-avatar-preview-img hidden>
+                            <span data-avatar-fallback><?= h(strtoupper($initial[0] ?? '?')) ?></span>
+                        <?php endif; ?>
+                    </span>
+                    <span class="sec-avatar-edit-cue" aria-hidden="true">Edit</span>
+                </button>
 
-            <div class="sec-hero-copy">
-                <h2><?= h($user['display_name']) ?></h2>
-                <p><?= h($user['email']) ?></p>
-                <div class="sec-hero-pills">
-                    <span class="sec-role-tag"><?= h($roleLabel) ?></span>
-                    <?php if ($empClassInfo && $empClassInfo['key'] !== 'other'): ?>
-                        <span class="sec-emp-badge is-<?= h($empClassInfo['key']) ?>"><?= h($empClassInfo['badge']) ?></span>
-                    <?php endif; ?>
-                </div>
-            </div>
-
-            <!-- Subtle Frosted Photo Trigger Actions (revealed Save bar appears only once a file is chosen) -->
-            <form method="post" enctype="multipart/form-data" class="sec-avatar-form" data-once-form data-avatar-form>
-                <?= form_action('upload_avatar') ?>
-                <input id="sec-avatar-file-input" class="sr-only" type="file" name="avatar_file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" required data-avatar-input>
-
-                <div class="sec-photo-actions" data-avatar-idle-bar>
-                    <label class="sec-photo-btn" for="sec-avatar-file-input">
-                        <?php ui_icon('camera', 'sec-photo-ic'); ?>
-                        <span><?= $currentAvatarUrl ? 'Change photo' : 'Add photo' ?></span>
-                    </label>
-                    <?php if ($currentAvatarUrl): ?>
-                        <button type="submit" form="sec-remove-avatar-form" class="sec-photo-remove-pill">Remove</button>
-                    <?php endif; ?>
-                </div>
-
-                <div class="sec-avatar-confirm" data-avatar-confirm-bar hidden>
-                    <span class="sec-avatar-picked" data-avatar-filename>Selected photo</span>
-                    <div class="sec-avatar-confirm-btns">
-                        <button type="submit" class="sec-avatar-save-btn">Save photo</button>
-                        <button type="button" class="sec-avatar-cancel-btn" data-avatar-cancel>Cancel</button>
+                <div class="sec-id-copy">
+                    <h2><?= h($user['display_name']) ?></h2>
+                    <p class="sec-id-email"><?= h($user['email']) ?></p>
+                    <div class="sec-id-meta">
+                        <span class="sec-meta-chip is-role"><?= h($roleLabel) ?></span>
+                        <?php if ($empClassInfo && $empClassInfo['key'] !== 'other'): ?>
+                            <span class="sec-meta-chip is-<?= h($empClassInfo['key']) ?>"><?= h($empClassInfo['badge']) ?></span>
+                        <?php endif; ?>
                     </div>
                 </div>
-                <small class="sec-photo-hint">JPG, PNG, or WebP · up to 10 MB</small>
-            </form>
+            </div>
+
+            <div class="sec-id-actions">
+                <button type="button" class="sec-id-btn is-primary" data-avatar-studio-open="photo">
+                    <?php ui_icon('crop', 'sec-id-btn-ic'); ?>
+                    <span><?= $currentAvatarUrl ? 'Edit avatar' : 'Add photo' ?></span>
+                </button>
+                <button type="button" class="sec-id-btn is-secondary" data-avatar-studio-open="animal">
+                    <?php ui_icon('smile', 'sec-id-btn-ic'); ?>
+                    <span>Animal avatar</span>
+                </button>
+                <?php if ($currentAvatarUrl): ?>
+                    <button type="submit" form="sec-remove-avatar-form" class="sec-id-remove">Remove</button>
+                <?php endif; ?>
+            </div>
+
             <?php if ($currentAvatarUrl): ?>
                 <form id="sec-remove-avatar-form" method="post" class="sec-avatar-remove-form" data-once-form>
                     <?= form_action('remove_avatar') ?>
@@ -460,3 +454,264 @@ $workspaceAccessLabel = can_switch_workspace($user)
     <?php endif; ?>
 </section>
 <?php endif; ?>
+
+<!-- Interactive CSP-Compliant Avatar Studio Modal (Photo Crop & Filters + Customizable Animal Avatars) -->
+<div class="avs-backdrop"
+     data-avatar-studio
+     data-current-avatar="<?= h($currentAvatarUrl ?: '') ?>"
+     data-user-initial="<?= h(strtoupper($initial[0] ?? '?')) ?>"
+     role="dialog"
+     aria-modal="true"
+     aria-labelledby="avs-dialog-title"
+     hidden>
+    <div class="avs-dialog">
+        <form method="post" enctype="multipart/form-data" class="avs-form" data-avs-form>
+            <?= form_action('upload_avatar') ?>
+            <input type="hidden" name="response_mode" value="json">
+            <input id="avs-file-input" class="sr-only" type="file" name="avatar_file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" data-avs-file>
+
+            <header class="avs-header">
+                <div class="avs-head-copy">
+                    <h2 id="avs-dialog-title">Avatar studio</h2>
+                    <p>Crop and filter your photo, or customize an illustrated animal avatar.</p>
+                </div>
+                <button type="button" class="avs-close-btn" data-avs-close aria-label="Close Avatar Studio">
+                    <?php ui_icon('x', 'avs-close-ic'); ?>
+                </button>
+            </header>
+
+            <div class="avs-mode-bar" role="tablist" aria-label="Avatar creation mode">
+                <button type="button" class="avs-mode-tab is-active" role="tab" aria-selected="true" data-avs-tab="photo">
+                    <?php ui_icon('crop', 'avs-tab-ic'); ?>
+                    <span>Photo &amp; Filters</span>
+                </button>
+                <button type="button" class="avs-mode-tab" role="tab" aria-selected="false" data-avs-tab="animal">
+                    <?php ui_icon('smile', 'avs-tab-ic'); ?>
+                    <span>Animal Avatars</span>
+                </button>
+            </div>
+
+            <div class="avs-body">
+                <!-- Left Stage: Live 512x512 Circular Preview Canvas -->
+                <div class="avs-stage-col">
+                    <div class="avs-stage-frame" data-avs-stage>
+                        <div class="avs-stage-ring">
+                            <canvas class="avs-canvas" width="512" height="512" data-avs-canvas aria-label="Live avatar preview"></canvas>
+                            <div class="avs-crop-grid" aria-hidden="true"></div>
+                            <label for="avs-file-input" class="avs-empty-overlay" data-avs-empty hidden>
+                                <?php ui_icon('camera', 'avs-empty-ic'); ?>
+                                <strong>Choose a photo</strong>
+                                <span>JPG, PNG, or WebP</span>
+                            </label>
+                        </div>
+                    </div>
+                    <div class="avs-stage-foot">
+                        <span class="avs-stage-caption" data-avs-caption>Drag to reposition · 1.0×</span>
+                        <button type="button" class="avs-shuffle-btn" data-avs-shuffle hidden>
+                            <?php ui_icon('shuffle', 'avs-tool-ic'); ?>
+                            <span>Shuffle</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Right Controls: Photo Crop/Filter OR Animal Customizer -->
+                <div class="avs-controls-col">
+                    <!-- Tab 1: Photo Crop & Filters -->
+                    <div class="avs-panel" data-avs-panel="photo">
+                        <div class="avs-group">
+                            <div class="avs-group-head">
+                                <span class="avs-label">Photo source</span>
+                                <span class="avs-sub-hint">JPG, PNG, or WebP · up to 10 MB</span>
+                            </div>
+                            <div class="avs-source-row">
+                                <label for="avs-file-input" class="avs-pick-btn">
+                                    <?php ui_icon('upload', 'avs-tool-ic'); ?>
+                                    <span data-avs-pick-label><?= $currentAvatarUrl ? 'Upload new photo' : 'Choose photo' ?></span>
+                                </label>
+                                <?php if ($currentAvatarUrl): ?>
+                                    <button type="button" class="avs-ghost-btn" data-avs-load-current>Use current</button>
+                                <?php endif; ?>
+                            </div>
+                        </div>
+
+                        <div class="avs-group">
+                            <div class="avs-group-head">
+                                <label class="avs-label" for="avs-zoom-range">Framing &amp; zoom</label>
+                                <span class="avs-metric numeric" data-avs-zoom-val>1.00×</span>
+                            </div>
+                            <input id="avs-zoom-range" class="avs-slider" type="range" min="1" max="3" step="0.02" value="1" data-avs-zoom>
+                            <div class="avs-tool-row">
+                                <button type="button" class="avs-tool-btn" data-avs-rotate>
+                                    <?php ui_icon('rotate-cw', 'avs-tool-ic'); ?>
+                                    <span>Rotate 90°</span>
+                                </button>
+                                <button type="button" class="avs-tool-btn" data-avs-flip aria-pressed="false">
+                                    <?php ui_icon('flip-h', 'avs-tool-ic'); ?>
+                                    <span>Flip</span>
+                                </button>
+                                <button type="button" class="avs-tool-btn" data-avs-reset>
+                                    <?php ui_icon('refresh', 'avs-tool-ic'); ?>
+                                    <span>Reset</span>
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="avs-group">
+                            <div class="avs-group-head">
+                                <span class="avs-label">Photo filter</span>
+                                <span class="avs-metric" data-avs-filter-label>Original</span>
+                            </div>
+                            <div class="avs-filter-grid" role="radiogroup" aria-label="Photo filters">
+                                <?php foreach ([
+                                    'original' => 'Original',
+                                    'studio'   => 'Studio',
+                                    'warm'     => 'Warm Gold',
+                                    'cool'     => 'Cool Crisp',
+                                    'vivid'    => 'Vivid',
+                                    'noir'     => 'Noir B&W',
+                                    'fade'     => 'Fade Film',
+                                ] as $fId => $fName): ?>
+                                    <button type="button"
+                                            class="avs-chip<?= $fId === 'original' ? ' is-selected' : '' ?>"
+                                            data-avs-filter="<?= h($fId) ?>"
+                                            role="radio"
+                                            aria-checked="<?= $fId === 'original' ? 'true' : 'false' ?>">
+                                        <span class="avs-filter-swatch is-f-<?= h($fId) ?>" aria-hidden="true"></span>
+                                        <span><?= h($fName) ?></span>
+                                    </button>
+                                <?php endforeach; ?>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Tab 2: Customizable Illustrated Animal Avatars -->
+                    <div class="avs-panel" data-avs-panel="animal" data-species-ctx="cow" hidden>
+                        <div class="avs-group">
+                            <div class="avs-group-head">
+                                <span class="avs-label">Character</span>
+                                <span class="avs-metric" data-avs-species-label>Cow</span>
+                            </div>
+                            <div class="avs-species-grid" role="radiogroup" aria-label="Animal character">
+                                <?php foreach ([
+                                    'cow'   => 'Cow',
+                                    'cat'   => 'Cat',
+                                    'dog'   => 'Dog',
+                                    'fox'   => 'Fox',
+                                    'panda' => 'Panda',
+                                    'bunny' => 'Bunny',
+                                ] as $sId => $sName): ?>
+                                    <button type="button"
+                                            class="avs-species-btn<?= $sId === 'cow' ? ' is-selected' : '' ?>"
+                                            data-avs-species="<?= h($sId) ?>"
+                                            role="radio"
+                                            aria-checked="<?= $sId === 'cow' ? 'true' : 'false' ?>">
+                                        <span class="avs-sp-dot is-sp-<?= h($sId) ?>" aria-hidden="true"></span>
+                                        <span><?= h($sName) ?></span>
+                                    </button>
+                                <?php endforeach; ?>
+                            </div>
+                        </div>
+
+                        <div class="avs-group">
+                            <div class="avs-group-head">
+                                <span class="avs-label">Coat &amp; fur</span>
+                                <span class="avs-metric" data-avs-coat-label>Holstein</span>
+                            </div>
+                            <div class="avs-swatch-row" role="radiogroup" aria-label="Coat color">
+                                <?php for ($ci = 0; $ci < 4; $ci++): ?>
+                                    <button type="button"
+                                            class="avs-coat-swatch is-c-<?= $ci ?><?= $ci === 0 ? ' is-selected' : '' ?>"
+                                            data-avs-coat="<?= $ci ?>"
+                                            role="radio"
+                                            aria-checked="<?= $ci === 0 ? 'true' : 'false' ?>"
+                                            aria-label="Coat variant <?= $ci + 1 ?>"></button>
+                                <?php endfor; ?>
+                            </div>
+                        </div>
+
+                        <div class="avs-group">
+                            <div class="avs-group-head">
+                                <span class="avs-label">Backdrop</span>
+                                <span class="avs-metric" data-avs-bg-label>Sky</span>
+                            </div>
+                            <div class="avs-swatch-row is-bg-row" role="radiogroup" aria-label="Backdrop color">
+                                <?php foreach ([
+                                    'sky'      => 'Sky',
+                                    'royal'    => 'DepEd Blue',
+                                    'sun'      => 'Sun Gold',
+                                    'mint'     => 'Clinic Mint',
+                                    'peach'    => 'Warm Peach',
+                                    'lilac'    => 'Soft Lilac',
+                                    'stone'    => 'Warm Linen',
+                                    'obsidian' => 'Obsidian',
+                                ] as $bId => $bName): ?>
+                                    <button type="button"
+                                            class="avs-bg-swatch is-bg-<?= h($bId) ?><?= $bId === 'sky' ? ' is-selected' : '' ?>"
+                                            data-avs-bg="<?= h($bId) ?>"
+                                            role="radio"
+                                            aria-checked="<?= $bId === 'sky' ? 'true' : 'false' ?>"
+                                            aria-label="<?= h($bName) ?> backdrop"
+                                            title="<?= h($bName) ?>"></button>
+                                <?php endforeach; ?>
+                            </div>
+                        </div>
+
+                        <div class="avs-group">
+                            <div class="avs-group-head">
+                                <span class="avs-label">Expression</span>
+                            </div>
+                            <div class="avs-pill-row" role="radiogroup" aria-label="Expression">
+                                <?php foreach ([
+                                    'happy' => 'Happy',
+                                    'wink'  => 'Wink',
+                                    'cool'  => 'Cool',
+                                    'cozy'  => 'Cozy',
+                                ] as $mId => $mName): ?>
+                                    <button type="button"
+                                            class="avs-pill<?= $mId === 'happy' ? ' is-selected' : '' ?>"
+                                            data-avs-mood="<?= h($mId) ?>"
+                                            role="radio"
+                                            aria-checked="<?= $mId === 'happy' ? 'true' : 'false' ?>">
+                                        <?= h($mName) ?>
+                                    </button>
+                                <?php endforeach; ?>
+                            </div>
+                        </div>
+
+                        <div class="avs-group">
+                            <div class="avs-group-head">
+                                <span class="avs-label">Accessory</span>
+                            </div>
+                            <div class="avs-pill-row" role="radiogroup" aria-label="Accessory">
+                                <?php foreach ([
+                                    'none'        => 'None',
+                                    'glasses'     => 'Glasses',
+                                    'shades'      => 'Shades',
+                                    'stethoscope' => 'Stethoscope',
+                                    'crown'       => 'Crown',
+                                    'bowtie'      => 'Bow tie',
+                                ] as $aId => $aName): ?>
+                                    <button type="button"
+                                            class="avs-pill<?= $aId === 'none' ? ' is-selected' : '' ?>"
+                                            data-avs-acc="<?= h($aId) ?>"
+                                            role="radio"
+                                            aria-checked="<?= $aId === 'none' ? 'true' : 'false' ?>">
+                                        <?= h($aName) ?>
+                                    </button>
+                                <?php endforeach; ?>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <footer class="avs-footer">
+                <span class="avs-status" data-avs-status role="status" aria-live="polite"></span>
+                <div class="avs-footer-btns">
+                    <button type="button" class="button avs-cancel-btn" data-avs-close>Cancel</button>
+                    <button type="button" class="button primary avs-save-btn" data-avs-save>Save avatar</button>
+                </div>
+            </footer>
+        </form>
+    </div>
+</div>

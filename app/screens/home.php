@@ -733,7 +733,16 @@ if (!function_exists('hrd_render_lollipop')) {
     $provOffice = (string)($provDraft['office'] ?? '');
     $ictDomain = registration_email_domain($config);
     $catCounts = $accountCatCounts ?? ['all' => count($accounts), 'permanent' => 0, 'non_plantilla' => 0, 'cos' => 0, 'jo' => 0];
+    $pCounts = $personnelCounts ?? ['active' => count($accounts), 'archived' => 0, 'all' => count($accounts), 'permanent' => 0, 'non_plantilla' => 0, 'cos' => 0, 'jo' => 0];
+    $curScope = $selectedScope ?? 'active';
     $curCat = $selectedEmpCat ?? 'all';
+    $curArchReason = $selectedArchReason ?? '';
+    $ictExportParams = array_filter([
+        'scope' => $curScope,
+        'emp_cat' => $curCat === 'all' ? '' : $curCat,
+        'reason' => $curArchReason,
+        'q' => $search,
+    ]);
     $ictOfficeGroups = [
         'Administrative Division' => [
             'Administrative Division', 'Admin – Asset Management', 'Admin – Cash Section',
@@ -756,37 +765,65 @@ if (!function_exists('hrd_render_lollipop')) {
         ],
     ];
     ?>
-    <div class="page-heading">
+    <div class="page-heading ict-dir-head">
         <div>
             <h1>ICT Employee Account Directory</h1>
-            <p>Provision official DepEd Regional Office I email accounts, categorize employees as <strong>Permanent</strong> or <strong>Non-Plantilla (COS / JO)</strong>, issue unique temporary passwords, and assign workspace roles. ICT has zero access to clinical records.</p>
+            <p>Provision official DepEd Regional Office I email accounts, maintain the <strong>Personnel Archive</strong> for retired or separated staff, and export official HR rosters in Excel or PDF. ICT has zero access to clinical records.</p>
+        </div>
+        <div class="actions exp-btn-group">
+            <a class="button secondary" href="<?= h(url('export_personnel', $ictExportParams + ['format' => 'xlsx'])) ?>">
+                <?php ui_icon('download'); ?><span>Excel (.xlsx)</span>
+            </a>
+            <a class="button secondary" href="<?= h(url('print_personnel', $ictExportParams)) ?>">
+                <?php ui_icon('print'); ?><span>Print / Save PDF</span>
+            </a>
         </div>
     </div>
 
+    <!-- ICT Directory Scope Switcher: Active vs Archived / Separated vs Complete Masterlist -->
+    <nav class="ict-scope-tabs" aria-label="Personnel directory scope">
+        <a class="ict-scope-tab<?= $curScope === 'active' ? ' is-active' : '' ?>"
+           href="<?= h(url('accounts', array_filter(['q' => $search, 'emp_cat' => $curCat === 'all' ? '' : $curCat]))) ?>">
+            <span>Active Personnel</span>
+            <strong class="numeric"><?= (int)$pCounts['active'] ?></strong>
+        </a>
+        <a class="ict-scope-tab<?= $curScope === 'archived' ? ' is-active' : '' ?>"
+           href="<?= h(url('accounts', array_filter(['scope' => 'archived', 'q' => $search, 'emp_cat' => $curCat === 'all' ? '' : $curCat]))) ?>">
+            <span>Archived / Separated</span>
+            <strong class="numeric"><?= (int)$pCounts['archived'] ?></strong>
+        </a>
+        <a class="ict-scope-tab<?= $curScope === 'all' ? ' is-active' : '' ?>"
+           href="<?= h(url('accounts', array_filter(['scope' => 'all', 'q' => $search, 'emp_cat' => $curCat === 'all' ? '' : $curCat]))) ?>">
+            <span>Complete Masterlist</span>
+            <strong class="numeric"><?= (int)$pCounts['all'] ?></strong>
+        </a>
+    </nav>
+
     <!-- 4-Card ICT Employment Classification KPI Strip -->
     <div class="consult-kpi-strip ict-kpi-strip" role="region" aria-label="Account directory summary">
-        <a class="consult-kpi is-obsidian<?= $curCat === 'all' ? ' is-selected' : '' ?>" href="<?= h(url('accounts', array_filter(['q' => $search]))) ?>">
-            <span class="consult-kpi-kicker">Total Provisioned</span>
-            <strong class="numeric"><?= (int)$catCounts['all'] ?></strong>
-            <small>All DepEd portal accounts</small>
+        <a class="consult-kpi is-obsidian<?= $curCat === 'all' && $curScope !== 'archived' ? ' is-selected' : '' ?>" href="<?= h(url('accounts', array_filter(['scope' => $curScope === 'active' ? '' : $curScope, 'q' => $search]))) ?>">
+            <span class="consult-kpi-kicker"><?= $curScope === 'archived' ? 'Archived / Separated' : ($curScope === 'all' ? 'Complete Masterlist' : 'Active Provisioned') ?></span>
+            <strong class="numeric"><?= $curScope === 'archived' ? (int)$pCounts['archived'] : ($curScope === 'all' ? (int)$pCounts['all'] : (int)$catCounts['all']) ?></strong>
+            <small><?= $curScope === 'archived' ? 'Retired, resigned, transferred' : 'DepEd Regional Office I roster' ?></small>
         </a>
-        <a class="consult-kpi is-gold-card<?= $curCat === 'permanent' ? ' is-selected' : '' ?>" href="<?= h(url('accounts', array_filter(['emp_cat' => 'permanent', 'q' => $search]))) ?>">
+        <a class="consult-kpi is-gold-card<?= $curCat === 'permanent' ? ' is-selected' : '' ?>" href="<?= h(url('accounts', array_filter(['scope' => $curScope === 'active' ? '' : $curScope, 'emp_cat' => 'permanent', 'q' => $search]))) ?>">
             <span class="consult-kpi-kicker"><i class="consult-kpi-dot is-ok"></i>Permanent</span>
-            <strong class="numeric"><?= (int)$catCounts['permanent'] ?></strong>
+            <strong class="numeric"><?= (int)$pCounts['permanent'] ?></strong>
             <small>Plantilla DepEd personnel</small>
         </a>
-        <a class="consult-kpi<?= $curCat === 'cos' ? ' is-selected' : '' ?>" href="<?= h(url('accounts', array_filter(['emp_cat' => 'cos', 'q' => $search]))) ?>">
+        <a class="consult-kpi<?= $curCat === 'cos' ? ' is-selected' : '' ?>" href="<?= h(url('accounts', array_filter(['scope' => $curScope === 'active' ? '' : $curScope, 'emp_cat' => 'cos', 'q' => $search]))) ?>">
             <span class="consult-kpi-kicker"><i class="consult-kpi-dot is-doc"></i>Non-Plantilla · COS</span>
-            <strong class="numeric"><?= (int)$catCounts['cos'] ?></strong>
+            <strong class="numeric"><?= (int)$pCounts['cos'] ?></strong>
             <small>Contract of Service</small>
         </a>
-        <a class="consult-kpi<?= $curCat === 'jo' ? ' is-selected' : '' ?>" href="<?= h(url('accounts', array_filter(['emp_cat' => 'jo', 'q' => $search]))) ?>">
+        <a class="consult-kpi<?= $curCat === 'jo' ? ' is-selected' : '' ?>" href="<?= h(url('accounts', array_filter(['scope' => $curScope === 'active' ? '' : $curScope, 'emp_cat' => 'jo', 'q' => $search]))) ?>">
             <span class="consult-kpi-kicker"><i class="consult-kpi-dot is-wait"></i>Non-Plantilla · JO</span>
-            <strong class="numeric"><?= (int)$catCounts['jo'] ?></strong>
+            <strong class="numeric"><?= (int)$pCounts['jo'] ?></strong>
             <small>Job Order personnel</small>
         </a>
     </div>
 
+    <?php if ($curScope === 'active'): ?>
     <!-- Add DepEd Employee Email Provisioning Card -->
     <section class="card panel ict-provision-card" id="provision-account">
         <div class="ict-prov-head">
@@ -1010,6 +1047,18 @@ if (!function_exists('hrd_render_lollipop')) {
                                 <?= form_action('toggle_account_status', ['account_id' => $account['id'], 'enabled' => $isEnabled ? '0' : '1']) ?>
                                 <button type="submit" class="button <?= $isEnabled ? 'secondary' : 'primary' ?>"><?= $isEnabled ? 'Disable' : 'Enable' ?></button>
                             </form>
+                            <?php if ($curEmpId > 0): ?>
+                                <button type="button"
+                                        class="button secondary ict-arch-btn"
+                                        data-archive-open
+                                        data-emp-id="<?= $curEmpId ?>"
+                                        data-emp-name="<?= h($account['display_name']) ?>"
+                                        data-emp-no="<?= h((string)($account['employee_no'] ?? '')) ?>"
+                                        data-emp-office="<?= h((string)($account['office'] ?? '')) ?>"
+                                        title="Move retired, resigned, or separated employee to Personnel Archive">
+                                    Archive
+                                </button>
+                            <?php endif; ?>
                         </div>
                     <?php else: ?>
                         <small>Current session</small>
@@ -1017,8 +1066,171 @@ if (!function_exists('hrd_render_lollipop')) {
                 </td>
             </tr>
         <?php endforeach; ?>
-        <?php if (!$accounts): ?><tr><td colspan="5" class="empty">No accounts match this filter.</td></tr><?php endif; ?>
+        <?php if (!$accounts): ?><tr><td colspan="5" class="empty">No active accounts match this filter.</td></tr><?php endif; ?>
         </tbody></table></div>
+    </div>
+
+    <?php else: ?>
+    <!-- ICT Personnel Archive & Complete Masterlist View (Strict Non-Clinical HR Directory) -->
+    <div class="card">
+        <div class="directory-search ict-dir-toolbar">
+            <?php filter_field('accounts', $search, array_filter(['scope' => $curScope, 'emp_cat' => $curCat === 'all' ? '' : $curCat, 'reason' => $curArchReason]), 'Search name, employee ID, office, position, or email'); ?>
+            <nav class="consult-filter-pills" aria-label="Filter masterlist by classification">
+                <?php foreach ([
+                    'all' => ['All', $curScope === 'archived' ? (int)$pCounts['archived'] : (int)$pCounts['all']],
+                    'permanent' => ['Permanent', (int)$pCounts['permanent']],
+                    'non_plantilla' => ['Non-Plantilla', (int)$pCounts['non_plantilla']],
+                    'cos' => ['COS', (int)$pCounts['cos']],
+                    'jo' => ['JO', (int)$pCounts['jo']],
+                ] as $cKey => [$cLbl, $cNum]): ?>
+                    <a class="consult-fpill<?= $curCat === $cKey ? ' is-active' : '' ?>"
+                       href="<?= h(url('accounts', array_filter(['scope' => $curScope, 'emp_cat' => $cKey === 'all' ? '' : $cKey, 'reason' => $curArchReason, 'q' => $search]))) ?>">
+                        <span><?= h($cLbl) ?></span>
+                        <strong><?= $cNum ?></strong>
+                    </a>
+                <?php endforeach; ?>
+            </nav>
+        </div>
+
+        <?php if ($curScope === 'archived'): ?>
+            <div class="ict-reason-bar">
+                <span class="ict-reason-lbl">Separation reason:</span>
+                <a class="ict-reason-chip<?= $curArchReason === '' ? ' is-active' : '' ?>"
+                   href="<?= h(url('accounts', array_filter(['scope' => 'archived', 'emp_cat' => $curCat === 'all' ? '' : $curCat, 'q' => $search]))) ?>">All reasons</a>
+                <?php foreach (ARCHIVE_REASONS as $rKey => $rLbl): ?>
+                    <a class="ict-reason-chip<?= $curArchReason === $rKey ? ' is-active' : '' ?>"
+                       href="<?= h(url('accounts', array_filter(['scope' => 'archived', 'reason' => $rKey, 'emp_cat' => $curCat === 'all' ? '' : $curCat, 'q' => $search]))) ?>"><?= h($rLbl) ?></a>
+                <?php endforeach; ?>
+            </div>
+        <?php endif; ?>
+
+        <div class="table-scroll" tabindex="0" role="region" aria-label="Personnel archive and masterlist">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Employee &amp; Office</th>
+                        <th>Classification</th>
+                        <th>Directory Status</th>
+                        <th>Separation Details</th>
+                        <th>Portal Account &amp; Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <?php foreach ($personnelRows ?? [] as $pRow):
+                        $pActive = (int)$pRow['active'] === 1;
+                        $pEmpId = (int)$pRow['id'];
+                        $pIsSelf = !empty($pRow['account_id']) && (int)$pRow['account_id'] === (int)$user['id'];
+                    ?>
+                        <tr class="<?= $pActive ? '' : 'ict-row-archived' ?>">
+                            <td>
+                                <strong><?= h($pRow['full_name']) ?><?= $pIsSelf ? ' (You)' : '' ?></strong>
+                                <small class="numeric"><?= h($pRow['employee_no']) ?> · <?= h($pRow['office']) ?></small>
+                                <?php if (!empty($pRow['position_title'])): ?>
+                                    <small><?= h($pRow['position_title']) ?></small>
+                                <?php endif; ?>
+                            </td>
+                            <td>
+                                <span class="emp-class-pill is-<?= h($pRow['emp_parsed']['key']) ?>"><?= h($pRow['emp_parsed']['badge']) ?></span>
+                            </td>
+                            <td>
+                                <?php if ($pActive): ?>
+                                    <span class="status reviewed">Active</span>
+                                <?php else: ?>
+                                    <span class="status needs_review">Archived · <?= h($pRow['archive_reason_label']) ?></span>
+                                <?php endif; ?>
+                            </td>
+                            <td>
+                                <?php if ($pActive): ?>
+                                    <small>Currently active in DepEd RO I roster</small>
+                                <?php else: ?>
+                                    <strong><?= !empty($pRow['separation_date']) ? h(display_date((string)$pRow['separation_date'])) : 'Date not specified' ?></strong>
+                                    <?php if (!empty($pRow['archive_note'])): ?>
+                                        <small><?= h($pRow['archive_note']) ?></small>
+                                    <?php endif; ?>
+                                    <?php if (!empty($pRow['archived_by_name'])): ?>
+                                        <small>Archived by <?= h($pRow['archived_by_name']) ?><?= !empty($pRow['archived_at']) ? ' · ' . h(date_label(substr((string)$pRow['archived_at'], 0, 10))) : '' ?></small>
+                                    <?php endif; ?>
+                                <?php endif; ?>
+                            </td>
+                            <td>
+                                <?php if (!empty($pRow['email'])): ?>
+                                    <small><?= h($pRow['email']) ?> (<?= (int)$pRow['account_enabled'] === 1 ? 'Enabled' : 'Disabled' ?>)</small>
+                                <?php else: ?>
+                                    <small>No linked portal account</small>
+                                <?php endif; ?>
+                                <?php if (!$pActive): ?>
+                                    <form method="post" class="ict-restore-form" data-once-form>
+                                        <?= form_action('ict_restore_personnel', ['employee_id' => $pEmpId, 'restore_login' => '1']) ?>
+                                        <button type="submit" class="button secondary">Restore to Active</button>
+                                    </form>
+                                <?php elseif (!$pIsSelf): ?>
+                                    <div class="ict-ctrl-stack">
+                                        <button type="button"
+                                                class="button secondary ict-arch-btn"
+                                                data-archive-open
+                                                data-emp-id="<?= $pEmpId ?>"
+                                                data-emp-name="<?= h($pRow['full_name']) ?>"
+                                                data-emp-no="<?= h((string)$pRow['employee_no']) ?>"
+                                                data-emp-office="<?= h((string)$pRow['office']) ?>">
+                                            Archive
+                                        </button>
+                                    </div>
+                                <?php endif; ?>
+                            </td>
+                        </tr>
+                    <?php endforeach; ?>
+                    <?php if (empty($personnelRows)): ?>
+                        <tr>
+                            <td colspan="5" class="empty">
+                                <?= $curScope === 'archived'
+                                    ? 'No archived or separated personnel yet. Use the Archive control on Active Personnel when an employee retires, resigns, or transfers.'
+                                    : 'No personnel records match this filter.' ?>
+                            </td>
+                        </tr>
+                    <?php endif; ?>
+                </tbody>
+            </table>
+        </div>
+    </div>
+    <?php endif; ?>
+
+    <!-- ICT Archive Personnel Modal (CSP-compliant, preserves historical clinical & audit records) -->
+    <div class="portal-modal-backdrop" data-archive-modal role="dialog" aria-modal="true" aria-labelledby="archive-modal-title" hidden>
+        <div class="portal-modal-card">
+            <div class="portal-modal-head">
+                <div>
+                    <span class="diag-kicker"><?php ui_icon('shield', 'diag-kicker-icon'); ?><span>Personnel Archive · ICT Unit</span></span>
+                    <h2 id="archive-modal-title">Archive separated personnel</h2>
+                </div>
+                <button type="button" class="qj-esc-btn" data-archive-close aria-label="Close">Esc</button>
+            </div>
+            <div class="portal-modal-subject">
+                <strong data-archive-emp-name>Employee Name</strong>
+                <small class="numeric" data-archive-emp-meta>ID · Office</small>
+            </div>
+            <p class="portal-modal-info">Archiving immediately disables portal sign-in and excludes this employee from active APE totals and non-submitter lists, while preserving 100% of historical clinical and RA 10173 audit records.</p>
+            <form method="post" class="stack" data-once-form>
+                <?= form_action('ict_archive_personnel') ?>
+                <input type="hidden" name="employee_id" value="0" data-archive-emp-id>
+                <label>Separation / archive reason
+                    <select name="archive_reason" required>
+                        <?php foreach (ARCHIVE_REASONS as $rKey => $rLbl): ?>
+                            <option value="<?= h($rKey) ?>"><?= h($rLbl) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </label>
+                <label>Effective separation date
+                    <input type="date" name="separation_date" value="<?= h(date('Y-m-d')) ?>" required>
+                </label>
+                <label>Remarks / memo reference (optional)
+                    <input type="text" name="archive_note" maxlength="250" placeholder="e.g., Optional retirement effective Dec 2026 / Transfer to SDO">
+                </label>
+                <div class="portal-modal-actions">
+                    <button type="button" class="button secondary" data-archive-close>Cancel</button>
+                    <button type="submit" class="button primary">Confirm archive</button>
+                </div>
+            </form>
+        </div>
     </div>
 
 <?php else: ?>

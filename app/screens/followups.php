@@ -25,8 +25,9 @@ $exportParams = array_filter([
         <h1>Follow-ups &amp; recall queue</h1>
         <p>Track overdue and upcoming clinic follow-ups alongside recent elevated BP and flagged lab recalls. Recording a new visit automatically clears due items.</p>
     </div>
-    <div class="actions fu-head-actions">
-        <a class="button secondary" href="<?= h(url('export_followups', $exportParams)) ?>"><?php ui_icon('download'); ?><span>Export CSV</span></a>
+    <div class="actions fu-head-actions exp-btn-group">
+        <a class="button secondary" href="<?= h(url('export_followups', $exportParams + ['format' => 'xlsx'])) ?>"><?php ui_icon('download'); ?><span>Excel (.xlsx)</span></a>
+        <a class="button secondary" href="<?= h(url('print_followups', $exportParams)) ?>"><?php ui_icon('print'); ?><span>Print / Save PDF</span></a>
         <a class="button primary" href="<?= h(url('visit_new')) ?>">Record visit</a>
     </div>
 </div>

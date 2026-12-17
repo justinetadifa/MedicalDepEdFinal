@@ -137,9 +137,26 @@ $panelLabelMap = [
             <h1><?= h($diagView === 'interpretation' ? $meta['short'] . ' Interpretation' : ($diagView === 'trends' ? 'Biomarker Trends' : $meta['title'])) ?></h1>
             <p><?= h($diagView === 'interpretation' ? $meta['interp_desc'] : ($diagView === 'trends' ? 'Track longitudinal changes across clinic-approved laboratory readings, compare printed reference bands, and inspect exact report dates.' : $meta['desc'])) ?></p>
         </div>
-        <div class="actions">
+        <div class="actions exp-btn-group">
             <?php if (!$clinic): ?>
                 <a class="button secondary" href="<?= h(url('reports')) ?>">My uploads</a>
+            <?php else:
+                $dxExpParams = array_filter([
+                    'cat' => $diagCat,
+                    'panel' => $diagPanel,
+                    'status' => $diagStatus === 'all' ? '' : $diagStatus,
+                    'employee' => $diagEmployeeId ?: '',
+                    'from' => $diagFrom,
+                    'to' => $diagTo,
+                    'q' => $search,
+                ]);
+            ?>
+                <a class="button secondary" href="<?= h(url('export_diagnostics', $dxExpParams + ['format' => 'xlsx'])) ?>">
+                    <?php ui_icon('download'); ?><span>Excel (.xlsx)</span>
+                </a>
+                <a class="button secondary" href="<?= h(url('print_diagnostics', $dxExpParams)) ?>">
+                    <?php ui_icon('print'); ?><span>Print / Save PDF</span>
+                </a>
             <?php endif; ?>
             <a class="button primary diag-upload-cta" href="<?= h($uploadHref) ?>">
                 <?php ui_icon($clinic ? ($diagCat === 'treatment' ? 'visit' : 'overview') : ($diagCat === 'treatment' ? 'visit' : 'upload'), 'diag-btn-icon'); ?>
