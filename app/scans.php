@@ -509,7 +509,7 @@ function save_avatar_upload(array $config, ?array $file, bool $allowNonUploaded 
     // Bias slightly upward on tall portraits so faces stay nicely centered.
     $srcY = $h > $w ? (int)floor(($h - $side) / 3) : (int)floor(($h - $side) / 2);
 
-    $target = 480;
+    $target = 720;
     $dst = imagecreatetruecolor($target, $target);
     $bg = imagecolorallocate($dst, 232, 228, 218); // warm stone matte backdrop for transparent PNGs
     imagefill($dst, 0, 0, $bg);
@@ -518,7 +518,7 @@ function save_avatar_upload(array $config, ?array $file, bool $allowNonUploaded 
 
     $key = 'av_' . bin2hex(random_bytes(12)) . '.jpg';
     $destPath = avatar_path($config, $key);
-    $ok = @imagejpeg($dst, $destPath, 88);
+    $ok = @imagejpeg($dst, $destPath, 90);
     imagedestroy($dst);
     if (!$ok || !is_file($destPath)) {
         throw new RuntimeException('Could not save the profile photo.');

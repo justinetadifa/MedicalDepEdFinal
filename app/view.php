@@ -156,6 +156,7 @@ $metaThemeColor = $uiPrefs['theme'] === 'dark'
     <link rel="shortcut icon" href="<?= h(asset_url('favicon.ico')) ?>">
     <link rel="stylesheet" href="<?= h(asset_url('assets/font.css')) ?>">
     <link rel="stylesheet" href="<?= h(asset_url('assets/app.css')) ?>">
+    <link rel="stylesheet" href="<?= h(asset_url('assets/liquid-glass.css')) ?>">
     <?php if (!$shell): ?>
         <link rel="stylesheet" href="<?= h(asset_url('assets/auth.css')) ?>">
     <?php elseif ($page === 'clinic'): ?>

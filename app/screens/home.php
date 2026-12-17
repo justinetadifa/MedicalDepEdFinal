@@ -1465,11 +1465,11 @@ if (!function_exists('hrd_render_lollipop')) {
     ?>
 
     <div class="emp-home">
-        <!-- ==================== MOBILE SWISS-MEDICAL HERO SHELL (<= 900px) ==================== -->
+        <!-- ==================== MOBILE EDITORIAL HEALTH HOME (<= 900px) ==================== -->
         <section class="emob-hero-shell" aria-label="Employee mobile dashboard">
-            <!-- Crisp Editorial Mobile Header -->
+            <!-- Quiet Editorial Mobile Header with Tasteful 44px Profile Avatar -->
             <header class="emob-nav">
-                <a class="emob-id" href="<?= h(url('security')) ?>" aria-label="Account and profile settings">
+                <a class="emob-id" href="<?= h(url('security')) ?>" aria-label="Account, avatar, and profile settings">
                     <span class="emob-av<?= !empty($employeeAvatarUrl) ? ' has-photo' : '' ?>">
                         <?php if (!empty($employeeAvatarUrl)): ?>
                             <img class="avatar-img" src="<?= h($employeeAvatarUrl) ?>" alt="<?= h($fullNameTrim) ?>">
@@ -1489,6 +1489,9 @@ if (!function_exists('hrd_render_lollipop')) {
                             <span class="emob-orb-count"><?= (int)$employeeConsultBadge ?></span>
                         <?php endif; ?>
                     </a>
+                    <a class="emob-orb-btn" href="<?= h(url('security')) ?>" aria-label="Appearance and account settings" title="Account &amp; settings">
+                        <?php ui_icon('sliders', 'emob-orb-ic'); ?>
+                    </a>
                     <form method="post">
                         <?= form_action('logout') ?>
                         <button type="submit" class="emob-orb-btn" aria-label="Sign out" title="Sign out">
@@ -1498,7 +1501,7 @@ if (!function_exists('hrd_render_lollipop')) {
                 </div>
             </header>
 
-            <!-- iOS-Clean Segmented Year Switcher + Search Trigger -->
+            <!-- Restrained Segmented Year Switcher + Search Labs Trigger -->
             <div class="emob-meta-bar">
                 <nav class="emob-yr-pills" aria-label="Switch APE year">
                     <?php foreach ($yearTabs as $tabYear): ?>
@@ -1521,7 +1524,7 @@ if (!function_exists('hrd_render_lollipop')) {
                 </div>
             <?php endif; ?>
 
-            <!-- Signature Matte Obsidian Monolith Hero Card (Structured Progress + Hairline Vitals + Single Confident CTA) -->
+            <!-- Refined Architectural Health Status Card (Structured 3-Step Track + Open Hairline Vitals) -->
             <article class="emob-monolith is-tone-<?= h($nextStep['tone']) ?>" aria-label="Health status and next step">
                 <div class="emob-mono-top">
                     <span class="emob-mono-kicker"><?= h($nextStep['kicker']) ?></span>
@@ -1530,7 +1533,7 @@ if (!function_exists('hrd_render_lollipop')) {
                     </a>
                 </div>
 
-                <!-- 3-Segment Architectural APE Progress Track -->
+                <!-- Crisp 3-Segment APE Progress Track -->
                 <div class="emob-mono-segbar" aria-hidden="true">
                     <span class="emob-mono-seg<?= $stepProfileDone ? ' is-filled' : ' is-next' ?>"></span>
                     <span class="emob-mono-seg<?= $stepLabsDone ? ' is-filled' : ($stepProfileDone ? ' is-next' : '') ?>"></span>
@@ -1542,7 +1545,7 @@ if (!function_exists('hrd_render_lollipop')) {
                     <p><?= h($nextStep['sub']) ?></p>
                 </div>
 
-                <!-- Open Architectural 3-Column Vitals Strip (Hairline Dividers, Zero Nested Boxes) -->
+                <!-- Open 3-Column Vitals Strip -->
                 <div class="emob-vitals-strip" aria-label="Latest health summary">
                     <a class="emob-vital-cell" href="<?= h(url('history')) ?>">
                         <span class="emob-vital-lbl">Blood pressure</span>
@@ -1567,7 +1570,7 @@ if (!function_exists('hrd_render_lollipop')) {
                 </a>
             </article>
 
-            <!-- Balanced Dual Tactile Quick-Action Cards (Clean Monochrome Line Icons) -->
+            <!-- Balanced Dual Tactile Quick-Action Cards -->
             <div class="emob-quick-pair" aria-label="Quick actions">
                 <a class="emob-qcard" href="<?= h(url('intake', ['type' => 'laboratory', 'year' => $year])) ?>">
                     <span class="emob-qorb" aria-hidden="true"><?php ui_icon('camera', 'emob-q-ic'); ?></span>
@@ -1585,7 +1588,7 @@ if (!function_exists('hrd_render_lollipop')) {
                 </a>
             </div>
 
-            <!-- Edge-to-Edge Monochrome Icon Category Rail (Zero Colored Dots) -->
+            <!-- Monochrome Icon Category Rail -->
             <nav class="emob-cat-rail" aria-label="Diagnostic records">
                 <a class="emob-cat-chip" href="<?= h(url('diagnostics', ['cat' => 'laboratory', 'view' => 'results'])) ?>">
                     <?php ui_icon('flask', 'emob-cat-ic'); ?>

@@ -36,49 +36,74 @@ $workspaceAccessLabel = can_switch_workspace($user)
 </div>
 
 <div class="sec-grid">
-    <!-- Left Column: Refined Editorial Profile Identity Card + Grouped Account Info -->
+    <!-- Left Column: Full-Bleed Progressive-Blur Immersive Profile Card + Grouped Account Info -->
     <aside class="card sec-profile-card" data-avatar-scope>
-        <div class="sec-identity-head">
-            <div class="sec-id-row">
-                <button type="button"
-                        class="sec-avatar-trigger"
-                        data-avatar-studio-open="photo"
-                        aria-label="<?= $currentAvatarUrl ? 'Edit profile avatar' : 'Add profile avatar' ?>"
-                        title="Open Avatar Studio">
-                    <span class="sec-avatar<?= $currentAvatarUrl ? ' has-photo' : '' ?>" data-avatar-preview-box>
-                        <?php if ($currentAvatarUrl): ?>
-                            <img class="avatar-img" src="<?= h($currentAvatarUrl) ?>" alt="<?= h($user['display_name']) ?> profile photo" data-avatar-preview-img>
-                        <?php else: ?>
-                            <img class="avatar-img" src="" alt="" data-avatar-preview-img hidden>
-                            <span data-avatar-fallback><?= h(strtoupper($initial[0] ?? '?')) ?></span>
-                        <?php endif; ?>
-                    </span>
-                    <span class="sec-avatar-edit-cue" aria-hidden="true">Edit</span>
-                </button>
-
-                <div class="sec-id-copy">
-                    <h2><?= h($user['display_name']) ?></h2>
-                    <p class="sec-id-email"><?= h($user['email']) ?></p>
-                    <div class="sec-id-meta">
-                        <span class="sec-meta-chip is-role"><?= h($roleLabel) ?></span>
-                        <?php if ($empClassInfo && $empClassInfo['key'] !== 'other'): ?>
-                            <span class="sec-meta-chip is-<?= h($empClassInfo['key']) ?>"><?= h($empClassInfo['badge']) ?></span>
-                        <?php endif; ?>
-                    </div>
+        <div class="sec-immersive-stage<?= $currentAvatarUrl ? ' has-photo' : ' is-monogram' ?>">
+            <?php if ($currentAvatarUrl): ?>
+                <img class="sec-imm-photo is-sharp" src="<?= h($currentAvatarUrl) ?>" alt="<?= h($user['display_name']) ?> profile photo" data-avatar-preview-img>
+                <img class="sec-imm-photo is-blur" src="<?= h($currentAvatarUrl) ?>" alt="" aria-hidden="true">
+            <?php else: ?>
+                <img class="sec-imm-photo is-sharp" src="" alt="" data-avatar-preview-img hidden>
+                <div class="sec-imm-fallback" aria-hidden="true">
+                    <span data-avatar-fallback><?= h(strtoupper($initial[0] ?? '?')) ?></span>
                 </div>
+            <?php endif; ?>
+            <div class="sec-imm-scrim" aria-hidden="true"></div>
+
+            <!-- Clean Floating Smoked-Glass Role Pill + Quiet Remove Action (Zero Duplicate Camera Button) -->
+            <div class="sec-imm-top">
+                <span class="sec-imm-badge">
+                    <span class="sec-imm-badge-dot" aria-hidden="true"></span>
+                    <span><?= h($roleLabel) ?></span>
+                </span>
+                <?php if ($currentAvatarUrl): ?>
+                    <button type="submit" form="sec-remove-avatar-form" class="sec-imm-top-pill" title="Remove profile photo">Remove</button>
+                <?php endif; ?>
             </div>
 
-            <div class="sec-id-actions">
-                <button type="button" class="sec-id-btn is-primary" data-avatar-studio-open="photo">
-                    <?php ui_icon('crop', 'sec-id-btn-ic'); ?>
-                    <span><?= $currentAvatarUrl ? 'Edit avatar' : 'Add photo' ?></span>
-                </button>
-                <button type="button" class="sec-id-btn is-secondary" data-avatar-studio-open="animal">
-                    <?php ui_icon('smile', 'sec-id-btn-ic'); ?>
-                    <span>Animal avatar</span>
-                </button>
-                <?php if ($currentAvatarUrl): ?>
-                    <button type="submit" form="sec-remove-avatar-form" class="sec-id-remove">Remove</button>
+            <!-- Lower Content Floating Cleanly Below the Face Over Progressive Gaussian Blur -->
+            <div class="sec-imm-body">
+                <div class="sec-imm-id">
+                    <h2><?= h($user['display_name']) ?></h2>
+                    <p class="sec-imm-handle"><?= h($user['email']) ?></p>
+                </div>
+
+                <!-- Signature Asymmetric Action Row: Wide White Primary Pill + Frosted Circular Animal Avatar Button -->
+                <div class="sec-imm-cta-row">
+                    <button type="button" class="sec-imm-primary" data-avatar-studio-open="photo">
+                        <?= $currentAvatarUrl ? 'Edit avatar' : 'Add photo' ?>
+                    </button>
+                    <button type="button" class="sec-imm-circle-btn" data-avatar-studio-open="animal" aria-label="Create custom animal avatar" title="Customize animal avatar">
+                        <?php ui_icon('smile', 'sec-imm-c-ic'); ?>
+                    </button>
+                </div>
+
+                <!-- Open 3-Column Account Snapshot -->
+                <div class="sec-imm-stats" aria-label="Profile overview">
+                    <div class="sec-imm-stat">
+                        <strong class="numeric"><?= $linkedEmp ? h($linkedEmp['employee_no']) : '—' ?></strong>
+                        <span>Employee ID</span>
+                    </div>
+                    <div class="sec-imm-stat">
+                        <strong><?= ($empClassInfo && $empClassInfo['key'] !== 'other') ? h($empClassInfo['badge']) : h($roleLabel) ?></strong>
+                        <span>Status</span>
+                    </div>
+                    <div class="sec-imm-stat">
+                        <strong><?= !empty($user['privacy_consent_at']) ? 'Verified' : 'Pending' ?></strong>
+                        <span>RA 10173</span>
+                    </div>
+                </div>
+
+                <?php if ($linkedEmp && (!empty($linkedEmp['position_title']) || !empty($linkedEmp['office']))): ?>
+                    <div class="sec-imm-bio">
+                        <?php if (!empty($linkedEmp['position_title'])): ?>
+                            <strong class="sec-imm-bio-title"><?= h($linkedEmp['position_title']) ?></strong>
+                            <p><?= h($linkedEmp['office'] ?: 'DepEd Regional Office I') ?></p>
+                        <?php else: ?>
+                            <strong class="sec-imm-bio-title"><?= h($linkedEmp['office']) ?></strong>
+                            <p>DepEd Regional Office I</p>
+                        <?php endif; ?>
+                    </div>
                 <?php endif; ?>
             </div>
 
@@ -89,20 +114,17 @@ $workspaceAccessLabel = can_switch_workspace($user)
             <?php endif; ?>
         </div>
 
-        <!-- iOS Grouped Inset Account Details -->
+        <!-- iOS Grouped Inset Account Details (Employee ID/Office already featured in hero when linked) -->
         <div class="sec-info-rows" role="list" aria-label="Account details">
-            <div class="sec-info-row" role="listitem">
-                <span class="sec-row-ic is-blue" aria-hidden="true"><?php ui_icon('account'); ?></span>
-                <div class="sec-row-body">
-                    <span class="sec-row-kicker">Employee record</span>
-                    <?php if ($linkedEmp): ?>
-                        <strong class="numeric"><?= h($linkedEmp['employee_no']) ?></strong>
-                        <small><?= h($linkedEmp['office']) ?></small>
-                    <?php else: ?>
+            <?php if (!$linkedEmp): ?>
+                <div class="sec-info-row" role="listitem">
+                    <span class="sec-row-ic is-blue" aria-hidden="true"><?php ui_icon('account'); ?></span>
+                    <div class="sec-row-body">
+                        <span class="sec-row-kicker">Employee record</span>
                         <strong class="sec-muted">Not linked</strong>
-                    <?php endif; ?>
+                    </div>
                 </div>
-            </div>
+            <?php endif; ?>
 
             <div class="sec-info-row" role="listitem">
                 <span class="sec-row-ic <?= $mustChangePw ? 'is-amber' : ($hasPassword ? 'is-emerald' : 'is-slate') ?>" aria-hidden="true"><?php ui_icon('lock'); ?></span>
