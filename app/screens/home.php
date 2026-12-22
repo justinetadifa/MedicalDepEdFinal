@@ -1385,6 +1385,16 @@ if (!function_exists('hrd_render_lollipop')) {
                 ]),
             'italic' => false,
         ];
+    } elseif (!empty($labDrafts)) {
+        $nextStep = [
+            'kicker' => 'Lab results · ' . count($labDrafts) . ' unsent',
+            'tone' => 'action',
+            'title' => count($labDrafts) === 1 ? 'Finish your lab report' : 'Finish your lab reports',
+            'sub' => 'Check the readings against each scan and submit the report for clinic review.',
+            'cta' => count($labDrafts) === 1 ? 'Review & submit' : 'View drafts',
+            'href' => count($labDrafts) === 1 ? url('report', ['id' => $labDrafts[0]['id']]) : url('reports'),
+            'italic' => false,
+        ];
     } elseif (!$stepProfileDone) {
         $nextStep = [
             'kicker' => 'Your next step · APE 1 of 3',

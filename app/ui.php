@@ -278,7 +278,7 @@ function date_label(?string $date): string
 function status_badge(string $status): void
 {
     $approved = $status === 'reviewed';
-    ?><span class="status <?= $approved ? 'reviewed' : 'needs_review' ?>"><?= $approved ? 'Submitted' : 'Pending' ?></span><?php
+    ?><span class="status <?= $approved ? 'reviewed' : 'needs_review' ?>"><?= $approved ? 'Approved' : 'Pending' ?></span><?php
 }
 
 function checkpoint(bool $done, string $positive, string $waiting): void

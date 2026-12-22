@@ -244,7 +244,9 @@ Access control is enforced strictly on the server in `public/index.php` (route a
 3. **OCR Extraction & Auto-Classification**:
    - `read_scan()` posts raw file bytes to Python `POST /extract`.
    - If a `laboratory` upload yields ECG or X-Ray detection with no lab rows, `actions.php` reclassifies the draft to `ecg` or `xray` (`attachment_review`).
-   - `create_report()` writes `reports` (`review_status = 'needs_review'`), `report_results` (including per-row `review_reasons`), and a `created` audit event inside one transaction.
+   - `create_report()` writes the report, result rows and audit event together. Employee laboratory scans start as `employee_draft` (migration 004). Other document types enter `needs_review` directly.
+   - Only the uploader in their linked employee workspace can open or save a private draft. **Submit to clinic** changes its status to `needs_review`. The employee can send corrections until a clinic update or paper receipt. Each save checks `edit_version` and preserves the original scan.
+   - The clinic overview and division queue show the latest pending employee lab submissions and corrections on page load. Notifications come from `record_events` and clear when the report is approved.
 4. **Clinic Review & Approval (`?page=review` -> `save_report` / `retry_ocr`)**:
    - Staff compare the original scan/preview on the left against editable metadata and result rows on the right.
    - If OCR was offline at intake, staff can click **Retry OCR** while the report remains `needs_review`.

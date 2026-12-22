@@ -1,9 +1,9 @@
 <?php
 /**
  * Laboratory workflow screens rendered inside app/view.php:
- * - 'reports': Searchable list of reports with All / Pending / Submitted filters.
+ * - 'reports': Searchable list of reports with All / Pending / Approved filters.
  * - 'intake':  File upload (scanner PDF/JPG/PNG) + live camera capture/preview/Retake + clinic manual entry.
- * - 'review':  Clinic side-by-side original scan & editable draft (save draft or approve -> Submitted).
+ * - 'review':  Clinic side-by-side original scan & editable draft (save draft or approve).
  * - 'report':  Report details, printable view link (after approval), and separate paper-original receipt.
  */
 if ($page === 'reports'): ?>
@@ -49,7 +49,7 @@ if ($page === 'reports'): ?>
                 <small>Awaiting clinic approval</small>
             </a>
             <a class="consult-kpi<?= $status === 'reviewed' ? ' is-selected' : '' ?>" href="<?= h($reportUrl(['status' => 'reviewed'])) ?>">
-                <span class="consult-kpi-kicker"><i class="consult-kpi-dot is-ok"></i>Submitted</span>
+                <span class="consult-kpi-kicker"><i class="consult-kpi-dot is-ok"></i>Approved</span>
                 <strong class="numeric"><?= (int)$reportKpis['reviewed'] ?></strong>
                 <small>Clinic-approved results</small>
             </a>
@@ -96,7 +96,7 @@ if ($page === 'reports'): ?>
                     $statusTabs = [
                         'all' => ['All reports', (int)$reportKpis['total']],
                         'needs_review' => ['Pending', (int)$reportKpis['pending']],
-                        'reviewed' => ['Submitted', (int)$reportKpis['reviewed']],
+                        'reviewed' => ['Approved', (int)$reportKpis['reviewed']],
                     ];
                     foreach ($statusTabs as $sKey => [$sLabel, $sCount]): ?>
                         <a class="consult-fpill <?= $status === $sKey ? 'is-active' : '' ?>" href="<?= h($reportUrl(['status' => $sKey])) ?>">
@@ -180,7 +180,7 @@ if ($page === 'reports'): ?>
                                     <span class="div-stat-pill is-pending"><?= (int)$divGroup['pending'] ?> pending</span>
                                 <?php endif; ?>
                                 <?php if ($divGroup['reviewed'] > 0): ?>
-                                    <span class="div-stat-pill is-reviewed"><?= (int)$divGroup['reviewed'] ?> submitted</span>
+                                    <span class="div-stat-pill is-reviewed"><?= (int)$divGroup['reviewed'] ?> approved</span>
                                 <?php endif; ?>
                                 <span class="div-stat-total"><?= (int)$divGroup['total'] ?> <?= $divGroup['total'] === 1 ? 'report' : 'reports' ?></span>
                                 <span class="division-chevron" aria-hidden="true">▾</span>
@@ -286,7 +286,7 @@ if ($page === 'reports'): ?>
             <div class="report-tools">
                 <?php filter_field('reports', $search, ['status' => $status], 'Search your reports'); ?>
                 <nav class="filters" aria-label="Digital report status">
-                    <?php foreach (['all' => 'All reports', 'needs_review' => 'Pending', 'reviewed' => 'Submitted'] as $key => $name): ?>
+                    <?php foreach (['all' => 'All reports', 'needs_review' => 'Pending', 'reviewed' => 'Approved'] as $key => $name): ?>
                         <a class="filter <?= $status === $key ? 'selected' : '' ?>" href="<?= h(url('reports', ['status' => $key, 'q' => $search])) ?>"><?= h($name) ?></a>
                     <?php endforeach; ?>
                 </nav>
@@ -415,7 +415,7 @@ if ($page === 'reports'): ?>
                     <button class="button primary" type="submit" data-submit-report><?= $clinic ? 'Scan & extract all files' : 'Upload & extract' ?></button>
                 </div>
                 <?php if (!$clinic): ?>
-                    <p class="emp-footnote">Uploaded files stay pending until reviewed by the clinic. Bring paper originals on your next visit.</p>
+                    <p class="emp-footnote">Lab scans are saved as drafts. Check each one and tap Submit to clinic. Other report types go straight to the clinic.</p>
                 <?php endif; ?>
 
                 <!-- Full-Screen Native-Style Camera Scanner Overlay (Zero Scrolling on Mobile) -->
@@ -603,6 +603,9 @@ if ($page === 'reports'): ?>
                     <span class="status neutral"><?= h($attachment ? 'Attachment review' : ($report['document_check'] === 'manual_review' ? 'Manual review' : $methodLabel)) ?></span>
                 </div>
             </div>
+            <?php if (in_array($report['last_report_event'], ['employee_submitted', 'employee_corrected'], true)): ?>
+                <p class="notice warn">The employee <?= $report['last_report_event'] === 'employee_corrected' ? 'sent corrections to' : 'submitted' ?> this report. Verify all entries against the original scan before approval.</p>
+            <?php endif; ?>
             <?php if ($identityMismatch): ?>
                 <p class="notice error">The name or ID read from the source (<?= h($report['source_identity']) ?>) does not match <?= h($report['full_name']) ?> (<?= h($report['employee_no']) ?>). Verify the employee before approving.</p>
             <?php endif; ?>
@@ -798,6 +801,8 @@ if ($page === 'reports'): ?>
             </form>
         </section>
     </div>
+<?php elseif ($editingLab): ?>
+    <?php require __DIR__ . '/lab-draft.php'; ?>
 <?php else: ?>
     <?php
     $approved = $report['review_status'] === 'reviewed';
@@ -855,6 +860,16 @@ if ($page === 'reports'): ?>
             elseif ($clinic && !$approved) button('review', $isEcg ? 'Review ECG' : ($isXray ? 'Review X-Ray' : ($attachment ? 'Review attachment' : 'Review report')), ['id' => $report['id']], true); ?>
         </div>
     </div>
+    <?php if (!$clinic && $isLab && !$approved && (int)$report['submitted_by'] === (int)$user['id']): ?>
+        <section class="card panel lab-handoff">
+            <div><h2>Submitted to clinic</h2>
+                <p>These readings are pending verification by a nurse or doctor.</p>
+            </div>
+            <?php if ($canEditLab): ?>
+                <a class="button primary" href="<?= h(url('report', ['id' => $report['id'], 'edit' => 1])) ?>">Edit readings</a>
+            <?php endif; ?>
+        </section>
+    <?php endif; ?>
     <div class="intake-layout<?= $useCompactMob ? ' is-media-layout' : '' ?><?= $isLab ? ' is-lab-layout' : '' ?>">
         <section class="card<?= ($isEcg || $isXray) ? ' ecg-report-card' : ($isLab ? ' lab-report-card' : '') ?>">
             <div class="panel-title<?= $useCompactMob ? ' report-inner-title' : '' ?>"><h2><?= $isEcg ? 'Digital ECG summary' : ($isXray ? 'Chest X-Ray & findings' : ($attachment ? 'Clinical attachment' : ($clinic || $approved ? 'Laboratory results' : 'Digital submission'))) ?></h2></div>
@@ -928,11 +943,13 @@ if ($page === 'reports'): ?>
                 </p>
             <?php else: ?>
                 <?php if (!$attachment && !empty($report['results'])): ?>
-                    <div class="emp-ocr-notice" role="note">
-                        <?php ui_icon('calendar', 'emp-ocr-notice-ic'); ?>
-                        <span>Extracted automatically from your scan — pending nurse or doctor verification before becoming official.</span>
-                    </div>
+                    <?php if ((int)$report['submitted_by'] !== (int)$user['id']): ?>
+                        <p class="emp-ocr-notice" role="note">These readings are pending verification by a nurse or doctor.</p>
+                    <?php endif; ?>
                     <?php result_table($report['results']); ?>
+                    <?php if ($canEditLab): ?>
+                        <div class="panel"><a class="button secondary" href="<?= h(url('report', ['id' => $report['id'], 'edit' => 1])) ?>">Edit readings</a></div>
+                    <?php endif; ?>
                     <?php if (!empty($report['laboratory']) || !empty($report['report_date']) || !empty($report['report_no'])): ?>
                         <p class="card-foot">
                             <?= h($report['laboratory'] ?: 'Facility detected') ?>

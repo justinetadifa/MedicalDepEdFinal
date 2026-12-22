@@ -733,7 +733,7 @@ if (upload) {
                 const link = document.createElement("a");
                 link.className = "batch-q-link";
                 link.href = item.reviewUrl;
-                link.textContent = isClinic ? "Review" : "Open";
+                link.textContent = item.draft ? "Review draft" : (isClinic ? "Review" : "Open");
                 controls.appendChild(link);
             }
 
@@ -1183,6 +1183,7 @@ if (upload) {
 
     function renderBatchSummary(stats, firstReviewUrl, mainCat) {
         if (!summaryBox) return;
+        const drafts = queue.filter(item => item.draft);
         const panelsList = Array.from(stats.panels);
         const anySucceeded = stats.uploaded > 0 || stats.duplicates > 0;
         const heading = stats.failed === 0
@@ -1197,9 +1198,9 @@ if (upload) {
 
         summaryBox.replaceChildren();
         const strong = document.createElement("strong");
-        strong.textContent = heading;
+        strong.textContent = drafts.length && !stats.failed ? "Lab drafts ready to check" : heading;
         const p = document.createElement("p");
-        p.textContent = parts.join(" · ");
+        p.textContent = parts.join(" · ") + (drafts.length ? ". Open each lab draft and submit it to the clinic." : "");
         const actions = document.createElement("div");
         actions.className = "actions";
 
@@ -1207,8 +1208,8 @@ if (upload) {
             if (firstReviewUrl) {
                 const revBtn = document.createElement("a");
                 revBtn.className = "button primary";
-                revBtn.href = firstReviewUrl;
-                revBtn.textContent = isClinic ? "Review report" : "Open report";
+                revBtn.href = drafts[0]?.reportUrl || firstReviewUrl;
+                revBtn.textContent = drafts.length ? "Review & submit" : (isClinic ? "Review report" : "Open report");
                 actions.appendChild(revBtn);
             }
             const viewUrl = resultsBase + "&cat=" + encodeURIComponent(mainCat === "other" ? "laboratory" : mainCat);
@@ -1321,7 +1322,8 @@ if (upload) {
                 const data = res.data;
                 item.state = data.status === "duplicate" ? "duplicate" : (data.reading_count > 0 ? "extracted" : "saved");
                 item.message = data.message || "Uploaded";
-                item.reviewUrl = data.review_url || data.report_url || "";
+                item.draft = !!data.draft;
+                item.reviewUrl = isClinic ? data.review_url : data.report_url;
                 item.reportUrl = data.report_url || "";
                 item.readingCount = Number(data.reading_count || 0);
                 item.panels = Array.isArray(data.panels) ? data.panels : [];
@@ -1385,7 +1387,7 @@ if (upload) {
                     : "Scan ready to open!");
             const celSub = isClinic
                 ? "Opening editable review fields…"
-                : "Opening your extracted report…";
+                : (queue.some(item => item.draft) ? "Check your draft before submitting…" : "Opening your report…");
             if (progressLabel) progressLabel.textContent = celSub;
             portalScanStage.celebrate({
                 pill: stats.readings > 0 ? "OCR Extracted" : "Saved",

@@ -21070,6 +21070,113 @@ body.mscan-open {
   color: #11151a;
 }
 
+/* Employee lab review and clinic submission notices */
+.lab-editor {
+  width: min(100%, 840px);
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+
+.lab-editor .report-top-nav { margin: 0; }
+.lab-editor h1 { margin: 0; font-size: clamp(1.35rem, 4vw, 1.8rem); }
+.lab-editor p, .lab-handoff p { margin: 5px 0 12px; color: var(--subtle); }
+.lab-fields, .lab-entry-main, .lab-entry-extra {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.lab-fields { margin-top: 16px; }
+.lab-editor label { display: grid; gap: 5px; min-width: 0; font-size: .85rem; }
+.lab-editor input, .lab-editor select {
+  min-width: 0;
+  width: 100%;
+  min-height: 44px;
+  padding: 9px;
+  font-size: 16px;
+  scroll-margin-block: 100px 175px;
+}
+.lab-editor .result-row.lab-entry {
+  display: block;
+  border-top: 1px solid var(--line);
+  margin: 0;
+  padding: 15px 0 6px;
+}
+.lab-entry-main { grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr)); }
+.lab-entry summary {
+  padding-block: 10px;
+  color: var(--accent);
+  overflow-wrap: anywhere;
+  font-size: .87rem;
+  cursor: pointer;
+}
+.lab-entry-extra { padding: 0 0 12px; }
+.lab-entry-extra button { color: var(--danger); align-self: end; min-height: 44px; }
+.lab-editor-actions {
+  position: sticky;
+  z-index: 5;
+  bottom: 14px;
+  display: flex;
+  gap: 8px;
+  padding: 9px;
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  box-shadow: 0 4px 24px rgba(19, 39, 85, .15);
+  background: white;
+}
+.lab-editor-actions .button { min-height: 46px; flex: 1 1 auto; padding-inline: 10px; text-align: center; }
+.lab-editor-actions .primary { flex-grow: 2; }
+.lab-inbox, .lab-handoff { margin-bottom: 18px; }
+.lab-handoff, .lab-inbox a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.lab-handoff { flex-wrap: wrap; }
+.lab-handoff p { margin-bottom: 0; }
+.lab-inbox a { padding: 11px 0; color: inherit; text-decoration: none; }
+.lab-inbox a + a { border-top: 1px solid var(--line); }
+.lab-inbox a:last-child { padding-bottom: 0; }
+.lab-inbox a span { min-width: 0; overflow-wrap: anywhere; }
+.lab-inbox small { display: block; color: var(--subtle); margin-top: 3px; }
+.lab-inbox a strong { color: var(--accent); font-size: .9rem; flex-shrink: 0; }
+.lab-inbox a:hover strong { text-decoration: underline; }
+html:not(.is-dark-active) .workspace-employee :is(.lab-editor .panel, .lab-inbox, .lab-handoff) {
+  background: #fff;
+  border-color: #e4eaf4;
+  box-shadow: 0 6px 18px rgba(22, 58, 143, .05);
+}
+html:not(.is-dark-active) .workspace-employee :is(.lab-editor, .lab-handoff) .button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+.lab-editor :is(input, select) { border-radius: 11px; }
+.lab-editor :is(input, select):focus { border-color: var(--accent); }
+html.is-dark-active .lab-editor-actions { background: #18202e; }
+html.is-dark-active body.workspace-employee .lab-editor :is(input, select) {
+  color-scheme: dark;
+  background: #24262d;
+  border-color: #484c59;
+  color: #f5f5f7;
+}
+html.is-dark-active .lab-editor input::placeholder { color: #a1a8bc; }
+html.is-dark-active :is(.lab-entry summary, .lab-inbox a strong) { color: #9ec1ff; }
+@media (max-width: 900px) {
+  .lab-editor-actions { bottom: calc(74px + max(12px, env(safe-area-inset-bottom))); }
+  .lab-editor { padding-bottom: 14px; gap: 12px; }
+}
+@media (max-width: 600px) {
+  .lab-editor .panel, .lab-handoff, .lab-inbox { padding: 16px; }
+  .lab-fields, .lab-entry-main { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .lab-entry-main label:first-child, .lab-fields label:nth-child(-n+2) { grid-column: 1 / -1; }
+  .lab-entry-extra { grid-template-columns: minmax(0, 1fr); }
+  .lab-editor-actions .button { font-size: .9rem; padding-inline: 6px; white-space: normal; }
+  .lab-handoff .button { width: 100%; }
+}
+
 /* Employee Report Detail OCR Notice, Security Icons, Mascot Icon & BP Severity Micro-Bar */
 .emp-ocr-notice {
   display: flex;

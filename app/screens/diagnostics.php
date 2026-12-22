@@ -249,7 +249,7 @@ $panelLabelMap = [
             </a>
             <a class="consult-kpi<?= $diagStatus === 'reviewed' ? ' is-selected' : '' ?>"
                href="<?= h($diagUrl(['view' => 'results', 'status' => 'reviewed'])) ?>">
-                <span class="consult-kpi-kicker">Submitted</span>
+                <span class="consult-kpi-kicker">Approved</span>
                 <strong class="numeric"><?= $diagReviewedCount ?></strong>
                 <small>Verified by clinic staff</small>
             </a>
@@ -386,7 +386,7 @@ $panelLabelMap = [
             </nav>
         <?php elseif ($diagCat !== 'treatment' && $diagView === 'results'): ?>
             <nav class="consult-filter-pills diag-status-pills" aria-label="Report approval status">
-                <?php foreach (['all' => ['All files', count($diagReports)], 'needs_review' => ['Pending review', $diagPendingCount], 'reviewed' => ['Submitted', $diagReviewedCount]] as $stKey => [$stLabel, $stCnt]): ?>
+                <?php foreach (['all' => ['All files', count($diagReports)], 'needs_review' => ['Pending review', $diagPendingCount], 'reviewed' => ['Approved', $diagReviewedCount]] as $stKey => [$stLabel, $stCnt]): ?>
                     <a class="consult-fpill<?= $diagStatus === $stKey ? ' is-active' : '' ?>"
                        href="<?= h($diagUrl(['status' => $stKey])) ?>">
                         <span><?= h($stLabel) ?></span>
@@ -521,12 +521,12 @@ $panelLabelMap = [
             <?php endif; ?>
         </section>
 
-        <!-- Uploaded Laboratory Files Card (Pending + Submitted Scans) -->
+        <!-- Uploaded Laboratory Files Card (Pending + Approved Scans) -->
         <section class="card diag-table-card">
             <div class="panel-title">
                 <div>
                     <h2>Uploaded Laboratory Files</h2>
-                    <small><?= count($diagReports) ?> uploaded <?= count($diagReports) === 1 ? 'file' : 'files' ?> (<?= $diagPendingCount ?> pending · <?= $diagReviewedCount ?> submitted)</small>
+                    <small><?= count($diagReports) ?> uploaded <?= count($diagReports) === 1 ? 'file' : 'files' ?> (<?= $diagPendingCount ?> pending · <?= $diagReviewedCount ?> approved)</small>
                 </div>
                 <?php if ($clinic): ?>
                     <a class="text-link" href="<?= h(url('reports')) ?>">Open division review queue →</a>

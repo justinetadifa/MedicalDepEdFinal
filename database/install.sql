@@ -93,7 +93,7 @@ CREATE TABLE IF NOT EXISTS reports (
   laboratory VARCHAR(120) NOT NULL DEFAULT '',
   document_type VARCHAR(16) NOT NULL DEFAULT 'laboratory',
   document_check VARCHAR(20) NOT NULL DEFAULT 'manual_review',
-  review_status ENUM('needs_review','reviewed') NOT NULL DEFAULT 'needs_review',
+  review_status ENUM('needs_review','reviewed','employee_draft') NOT NULL DEFAULT 'needs_review',
   storage_key VARCHAR(60) NULL,
   source_mime VARCHAR(32) NULL,
   source_name VARCHAR(140) NULL,

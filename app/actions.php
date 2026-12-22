@@ -32,7 +32,7 @@ if ($action === 'switch_workspace') {
 
 // Server-side action allowlist per active workspace: ICT staff view has zero clinical actions.
 if ($workspaceMode === 'employee') {
-    $permitted = ['upload', 'upload_batch_item', 'sample', 'save_profile', 'submit_checkin', 'create_consultation', 'consult_action', 'change_password', 'revoke_other_sessions', 'accept_privacy_consent', 'upload_avatar', 'remove_avatar'];
+    $permitted = ['upload', 'upload_batch_item', 'sample', 'employee_lab', 'save_profile', 'submit_checkin', 'create_consultation', 'consult_action', 'change_password', 'revoke_other_sessions', 'accept_privacy_consent', 'upload_avatar', 'remove_avatar'];
 } elseif ($user['role'] === 'ict') {
     $permitted = ['ict_provision_account', 'ict_update_employment', 'ict_archive_personnel', 'ict_restore_personnel', 'ict_reset_general_password', 'ict_unlock_login', 'assign_access', 'toggle_account_status', 'link_account_employee', 'change_password', 'revoke_other_sessions', 'accept_privacy_consent', 'upload_avatar', 'remove_avatar'];
 } else {
@@ -124,7 +124,8 @@ if ($action === 'upload_batch_item') {
                 'engine' => 'existing',
                 'reading_count' => 0,
                 'panels' => [],
-                'review_url' => url($duplicate['review_status'] === 'needs_review' ? 'review' : 'report', ['id' => $dupId]),
+                'draft' => $duplicate['review_status'] === 'employee_draft',
+                'review_url' => url($clinic && $duplicate['review_status'] === 'needs_review' ? 'review' : 'report', ['id' => $dupId]),
                 'report_url' => url('report', ['id' => $dupId]),
                 'message' => 'Already uploaded earlier — linked to existing report #' . $dupId . '.',
             ]);
@@ -146,8 +147,8 @@ if ($action === 'upload_batch_item') {
             $extraction['warnings'] = [];
             $extraction['document_check'] = 'attachment_review';
         }
-        // Keep the report pending until clinic personnel review and approve it.
-        $newId = create_report($db, $targetEmployee, $cycle, $actor, $scan, $extraction, $type);
+        $draft = !$clinic && $type === 'laboratory';
+        $newId = create_report($db, $targetEmployee, $cycle, $actor, $scan, $extraction, $type, !$clinic);
         $readingCount = count(array_filter($extraction['results'], static fn(array $r): bool => trim((string)($r['test_name'] ?? '')) !== '' && trim((string)($r['result_value'] ?? '')) !== ''));
         $hasExtractedInterp = trim((string)($extraction['fields']['interpretation'] ?? '')) !== '';
         $panelSet = [];
@@ -191,7 +192,7 @@ if ($action === 'upload_batch_item') {
         $msg = $type === 'laboratory'
             ? ($readingCount > 0
                 ? 'Extracted ' . $readingCount . ' ' . ($readingCount === 1 ? 'value' : 'values') . ($panels ? ' (' . implode(', ', $panels) . ')' : '')
-                : 'Scan uploaded — ready for manual clinic review')
+                : ($draft ? 'Draft saved. Check the scan and submit it for manual review.' : 'Scan uploaded for manual review'))
             : ($type === 'ecg' && $readingCount > 0
                 ? 'Extracted ' . $readingCount . ' ECG ' . ($readingCount === 1 ? 'measurement' : 'measurements') . ' into editable fields'
                 : ($hasExtractedInterp
@@ -201,6 +202,7 @@ if ($action === 'upload_batch_item') {
             'ok' => true,
             'status' => $readingCount > 0 ? 'extracted' : 'saved',
             'report_id' => $newId,
+            'draft' => $draft,
             'filename' => $scan['name'],
             'document_type' => $type,
             'engine' => (string)($extraction['engine'] ?? 'manual'),
@@ -226,7 +228,8 @@ if ($action === 'upload_batch_item') {
                     'engine' => 'existing',
                     'reading_count' => 0,
                     'panels' => [],
-                    'review_url' => url($duplicate['review_status'] === 'needs_review' ? 'review' : 'report', ['id' => $dupId]),
+                    'draft' => $duplicate['review_status'] === 'employee_draft',
+                    'review_url' => url($clinic && $duplicate['review_status'] === 'needs_review' ? 'review' : 'report', ['id' => $dupId]),
                     'report_url' => url('report', ['id' => $dupId]),
                     'message' => 'Already uploaded earlier — linked to existing report #' . $dupId . '.',
                 ]);
@@ -284,7 +287,7 @@ if (in_array($action, ['upload', 'sample', 'new_manual'], true)) {
                             $ext['warnings'] = [];
                             $ext['document_check'] = 'attachment_review';
                         }
-                        $createdIds[] = create_report($db, $targetEmployee, $cycle, $actor, $itemScan, $ext, $itemType);
+                        $createdIds[] = create_report($db, $targetEmployee, $cycle, $actor, $itemScan, $ext, $itemType, !$clinic);
                     } catch (DomainException|RuntimeException|PDOException $e) {
                         if ($itemScan) {
                             delete_scan($config, $itemScan);
@@ -327,9 +330,9 @@ if (in_array($action, ['upload', 'sample', 'new_manual'], true)) {
                 $extraction['warnings'] = [];
                 $extraction['document_check'] = 'attachment_review';
             }
-            $newId = create_report($db, $targetEmployee, $cycle, $actor, $scan, $extraction, $type);
+            $newId = create_report($db, $targetEmployee, $cycle, $actor, $scan, $extraction, $type, !$clinic);
             flash($clinic ? 'Draft saved. Check the source and the extracted fields.'
-                : 'Upload received. The clinic will review it. Track its status here.');
+                : ($type === 'laboratory' ? 'Check your draft before sending it to the clinic.' : 'Upload received for clinic review.'));
             redirect($clinic ? 'review' : 'report', ['id' => $newId]);
         }
 
@@ -354,9 +357,9 @@ if (in_array($action, ['upload', 'sample', 'new_manual'], true)) {
                 $extraction = sample_draft();
             }
         }
-        $newId = create_report($db, $targetEmployee, $cycle, $actor, $scan, $extraction, $type);
+        $newId = create_report($db, $targetEmployee, $cycle, $actor, $scan, $extraction, $type, !$clinic);
         flash($clinic ? 'Draft saved. Check the source and the extracted fields.'
-            : 'Upload received. The clinic will review it. Track its status here.');
+            : 'Check your draft before sending it to the clinic.');
         redirect($clinic ? 'review' : 'report', ['id' => $newId]);
     } catch (PDOException $error) {
         if ($scan) {
@@ -384,6 +387,49 @@ if (in_array($action, ['upload', 'sample', 'new_manual'], true)) {
         $retryParams['year'] = $submittedYear;
     }
     redirect('intake', $retryParams);
+}
+
+if ($action === 'employee_lab') {
+    $id = (int)post('report_id');
+    $revision = filter_var(post('edit_version'), FILTER_VALIDATE_INT);
+    $intent = post('intent');
+    $existing = report_by_id($db, $id, $actor);
+    if (!$existing || !$ownId || (int)$existing['employee_id'] !== $ownId || (int)$existing['submitted_by'] !== $actor) {
+        problem(404, 'That laboratory report could not be found.');
+    }
+    if ($revision === false || $revision !== (int)$existing['edit_version'] || !can_edit_employee_lab($existing, $ownId, $actor)) {
+        flash('This report has changed or is no longer editable. Check the latest version.', 'error');
+        redirect('report', ['id' => $id]);
+    }
+    $details = [
+        'ape_year' => post('ape_year'), 'report_no' => post('report_no'),
+        'report_date' => post('report_date'), 'laboratory' => post('laboratory'),
+    ];
+    $tests = submitted_tests($existing['results']);
+    try {
+        $details['ape_year'] = ape_year($details['ape_year']);
+        $details['report_no'] = field('report_no', 60);
+        $details['laboratory'] = field('laboratory', 120);
+        $details['report_date'] = date_field('report_date');
+        if (!is_array($_POST['test_name'] ?? null) || count($_POST['test_name']) > 40 || post('rows_complete') !== '1') {
+            throw new DomainException('Check your report and include up to 40 tests.');
+        }
+        validate_report_tests($tests, false);
+        save_employee_lab($db, $existing, $ownId, $actor, $revision, $intent, $details, $tests);
+        flash(match ($intent) {
+            'save' => 'Draft saved. You can return to it in Records.',
+            'correct' => 'Corrections sent to the clinic with your original scan.',
+            'submit' => 'Your report is now in the clinic review queue.',
+        });
+    } catch (DomainException|PDOException $error) {
+        $_SESSION['form_input'] = ['form' => 'employee_lab', 'id' => $id, 'revision' => $revision,
+            'data' => $details + ['results' => $tests]];
+        flash($error instanceof DomainException ? $error->getMessage() : 'Could not save this report. Please try again.', 'error');
+        redirect('report', ['id' => $id, 'edit' => 1]);
+    } catch (LogicException $error) {
+        flash($error->getMessage(), 'error');
+    }
+    redirect('report', ['id' => $id]);
 }
 
 // --- 3. Clinic OCR Retry, Draft Save, Approval & Paper Receipt ---
@@ -448,7 +494,7 @@ if ($action === 'retry_ocr') {
     redirect('review', ['id' => $id]);
 }
 
-// --- Clinic review: save draft edits or approve Pending -> Submitted ---
+// --- Clinic review: save draft edits or approve a pending submission ---
 if ($action === 'save_report') {
     $id = (int)post('report_id');
     $revision = (int)post('edit_version');
@@ -520,25 +566,15 @@ if ($action === 'save_report') {
         if ($count > 40 || ($approve && (post('confirmed') !== 'yes' || ($lab && !$tests)))) {
             throw new DomainException('Confirm the source, employee, document type, and date. Laboratory reports also need at least one named test.');
         }
-        foreach ($tests as $test) {
-            $panelAllowed = $test['panel'] === ''
-                || in_array($test['panel'], LAB_PANELS, true)
-                || ($isEcg && $test['panel'] === 'ECG');
-            if ($test['test_name'] === '' || strlen($test['test_name']) > 120
-                || strlen($test['result_value']) > 200 || strlen($test['unit']) > 40
-                || strlen($test['reference_range']) > 200 || strlen($test['remark']) > 200
-                || !$panelAllowed) {
-                throw new DomainException('Check the test name, panel, and printed details in each row.');
-            }
-        }
+        validate_report_tests($tests, $isEcg);
         save_report($db, $id, $revision, $details, $tests, $actor, $approve);
         if ($approve && function_exists('notify_employee_report_approved')) {
             try {
-                notify_employee_report_approved($db, $config, (int)$details['employee_id'], (string)$details['document_type']);
+                notify_employee_report_approved($db, $config, (int)$existing['employee_id'], (string)$details['document_type']);
             } catch (Throwable) {
             }
         }
-        flash($approve ? 'Report approved. The employee can now view it as Submitted.' : 'Draft saved.');
+        flash($approve ? 'Report approved. The employee can now view the approved results.' : 'Draft saved.');
         redirect($approve ? 'report' : 'review', ['id' => $id]);
     } catch (DomainException $error) {
         $_SESSION['form_input'] = ['form' => 'report', 'id' => $id, 'revision' => $revision,

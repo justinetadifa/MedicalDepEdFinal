@@ -254,7 +254,7 @@
                     <ul class="record-links">
                         <?php foreach ($recentReports as $recent): ?>
                             <li><a class="text-link" href="<?= h(url('report', ['id' => $recent['id']])) ?>"><?= h($recent['report_no'] ?: 'Report #' . $recent['id']) ?></a>
-                                <small><?= h(date_label($recent['report_date'])) ?> · <?= $recent['review_status'] === 'reviewed' ? 'Submitted' : 'Pending' ?></small></li>
+                                <small><?= h(date_label($recent['report_date'])) ?> · <?= $recent['review_status'] === 'reviewed' ? 'Approved' : 'Pending' ?></small></li>
                         <?php endforeach; ?>
                         <?php foreach ($recentVisits as $recent): ?>
                             <li><a class="text-link" href="<?= h(url('visit', ['id' => $recent['id']])) ?>"><?= h($recent['reason']) ?></a>

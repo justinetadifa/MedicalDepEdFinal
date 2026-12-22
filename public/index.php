@@ -173,7 +173,7 @@ if ($page === 'avatar') {
 
 // Prevent employees from accessing another employee's reports or clinic-uploaded pending source files.
 if (in_array($page, ['report', 'review', 'source', 'print_result'], true)) {
-    $report = report_by_id($db, $id);
+    $report = report_by_id($db, $id, $ownId !== null ? (int)$user['id'] : null);
     if (!$report || ($ownId !== null && (int)$report['employee_id'] !== $ownId)) {
         problem(404, 'That report could not be found.');
     }
@@ -200,6 +200,21 @@ if (in_array($page, ['report', 'review', 'source', 'print_result'], true)) {
         && $old['revision'] === (int)$report['edit_version']) {
         $report = array_replace($report, $old['data']);
     }
+    $canEditLab = $page === 'report' && $ownId !== null && can_edit_employee_lab($report, $ownId, (int)$user['id']);
+    $editingLab = $canEditLab && ($report['review_status'] === 'employee_draft' || query('edit') === '1');
+    if ($editingLab && ($old['form'] ?? '') === 'employee_lab' && $old['id'] === $id
+        && $old['revision'] === (int)$report['edit_version']) {
+        $report = array_replace($report, $old['data']);
+    }
+}
+
+if ($ownId && (in_array($page, ['health', 'reports', 'intake'], true)
+    || ($page === 'diagnostics' && query('cat', 'laboratory') === 'laboratory')
+    || ($page === 'report' && !$editingLab))) {
+    $labDrafts = employee_lab_drafts($db, $ownId, (int)$user['id']);
+}
+if ($clinic && in_array($page, ['clinic', 'reports'], true)) {
+    $labNotifications = clinic_lab_notifications($db, (int)$user['id']);
 }
 
 // --- 6. Page Data Loaders (Charts, Diagnostics, Health, Consultations, Directory & BP Rounds) ---
@@ -335,7 +350,8 @@ if (in_array($page, ['health', 'profile', 'print_ape'], true)) {
     $profile = row($db, 'SELECT * FROM ape_profiles WHERE employee_id = ? AND ape_year = ?', [$employee['id'], $year]) ?? [];
     $labCounts = row($db, "SELECT COUNT(*) AS received,
         SUM(CASE WHEN review_status = 'reviewed' THEN 1 ELSE 0 END) AS approved
-        FROM reports WHERE employee_id = ? AND ape_year = ? AND document_type = 'laboratory'", [$employee['id'], $year]);
+        FROM reports WHERE employee_id = ? AND ape_year = ? AND document_type = 'laboratory'
+        AND review_status <> 'employee_draft'", [$employee['id'], $year]);
     if ($page === 'print_ape') {
         $apeAssessor = !empty($profile['assessed_by'])
             ? row($db, 'SELECT display_name, role FROM accounts WHERE id = ?', [(int)$profile['assessed_by']])
@@ -575,7 +591,7 @@ if (in_array($page, ['reports', 'clinic'], true)) {
             SUM(CASE WHEN review_status = 'reviewed' THEN 1 ELSE 0 END) AS reviewed,
             SUM(CASE WHEN storage_key IS NOT NULL AND storage_key <> '' AND paper_received_at IS NOT NULL THEN 1 ELSE 0 END) AS paper_in,
             SUM(CASE WHEN storage_key IS NOT NULL AND storage_key <> '' THEN 1 ELSE 0 END) AS paper_tracked
-            FROM reports");
+            FROM reports WHERE review_status <> 'employee_draft'");
         $pendingCount = (int)($reportSummary['pending'] ?? 0);
         $reviewedCount = (int)($reportSummary['reviewed'] ?? 0);
         $totalReportsClinic = (int)($reportSummary['total'] ?? 0);
@@ -585,7 +601,7 @@ if (in_array($page, ['reports', 'clinic'], true)) {
         $trendAnchor = new DateTimeImmutable($from);
         $trendStart = $trendAnchor->modify('-11 months')->format('Y-m-01');
         $monthlyReportCounts = rows($db, "SELECT DATE_FORMAT(COALESCE(report_date, DATE(created_at)), '%Y-%m') AS ym, COUNT(*) AS count
-            FROM reports WHERE COALESCE(report_date, DATE(created_at)) >= ? AND COALESCE(report_date, DATE(created_at)) < ?
+            FROM reports WHERE review_status <> 'employee_draft' AND COALESCE(report_date, DATE(created_at)) >= ? AND COALESCE(report_date, DATE(created_at)) < ?
             GROUP BY ym ORDER BY ym", [$trendStart, $before]);
         $monthlyVisitCounts = rows($db, "SELECT DATE_FORMAT(visit_date, '%Y-%m') AS ym, COUNT(*) AS count
             FROM visits WHERE visit_date >= ? AND visit_date < ?

@@ -56,9 +56,9 @@ if ($shell) {
         $nav = [
             'clinic' => ['label' => 'Overview', 'short' => 'Overview', 'icon' => 'overview', 'href' => url('clinic')],
             'lab_menu' => [
-                'label' => 'Laboratory results', 'short' => 'Laboratory', 'icon' => 'flask',
+                'label' => 'Laboratory results', 'short' => 'Laboratory', 'icon' => 'flask', 'badge' => $clinicPendingLabsBadge,
                 'items' => [
-                    ['label' => 'Division Review Queue', 'sub' => 'Triage & approve pending reports by DepEd division', 'icon' => 'overview', 'href' => url('reports')],
+                    ['label' => 'Division Review Queue', 'sub' => 'Triage & approve pending reports by DepEd division', 'icon' => 'overview', 'href' => url('reports'), 'badge' => $clinicPendingLabsBadge],
                     ['label' => 'View Uploaded Lab Results', 'sub' => 'Chemistry, Hematology, Urinalysis & Endo', 'icon' => 'report', 'href' => url('diagnostics', ['cat' => 'laboratory', 'view' => 'results']),
                      'chips' => [
                          ['Chemistry', url('diagnostics', ['cat' => 'laboratory', 'view' => 'results', 'panel' => 'Chemistry'])],
@@ -364,7 +364,7 @@ $statusStage = !$shell && !$heroStage;
                         <span><strong>Laboratory</strong><small>Results &amp; queue</small></span>
                     </a>
                     <div class="ms-sublinks">
-                        <a class="is-dark" href="<?= h(url('reports')) ?>">Division Queue</a>
+                        <a class="is-dark" href="<?= h(url('reports')) ?>">Division Queue<?= $clinicPendingLabsBadge ? ' · ' . $clinicPendingLabsBadge : '' ?></a>
                         <a href="<?= h(url('diagnostics', ['cat' => 'laboratory', 'view' => 'results'])) ?>">Lab Results</a>
                         <a href="<?= h(url('diagnostics', ['cat' => 'laboratory', 'view' => 'interpretation'])) ?>">Interpretation</a>
                     </div>
@@ -435,6 +435,9 @@ $statusStage = !$shell && !$heroStage;
             <button type="button" class="mdock-item<?= $mobRecordsActive ? ' is-active' : '' ?>" data-mobile-sheet-open="records" aria-expanded="false" aria-controls="mobile-sheet-records">
                 <?php ui_icon('flask', 'mdock-icon'); ?>
                 <span>Records</span>
+                <?php if ($clinicPendingLabsBadge): ?>
+                    <span class="mdock-badge" aria-label="<?= $clinicPendingLabsBadge ?> reports pending review"><?= $clinicPendingLabsBadge ?></span>
+                <?php endif; ?>
             </button>
             <a class="mdock-item<?= in_array($page, ['consults', 'consult'], true) ? ' is-active' : '' ?>" href="<?= h(url('consults')) ?>" <?= in_array($page, ['consults', 'consult'], true) ? 'aria-current="page"' : '' ?>>
                 <?php ui_icon('message', 'mdock-icon'); ?>
@@ -522,6 +525,35 @@ $statusStage = !$shell && !$heroStage;
 
 <?php if ($message && !$heroStage): ?>
     <p class="notice <?= h($message[1]) ?>" role="status"><?= h($message[0]) ?></p>
+<?php endif; ?>
+
+<?php if (!empty($labDrafts) && $page !== 'health'): ?>
+    <section class="card panel lab-inbox" aria-label="Unsent laboratory reports">
+        <h2>Lab drafts · <?= count($labDrafts) ?> unsent</h2>
+        <?php $shownDrafts = $page === 'reports' ? $labDrafts : array_slice($labDrafts, 0, 1); ?>
+        <?php foreach ($shownDrafts as $draft): ?>
+            <a href="<?= h(url('report', ['id' => $draft['id']])) ?>">
+                <span><?= h($draft['source_name'] ?: 'Report #' . $draft['id']) ?><small><?= h(date('M j, Y · g:i A', strtotime($draft['created_at']))) ?></small></span>
+                <strong>Review &amp; submit →</strong>
+            </a>
+        <?php endforeach; ?>
+        <?php if (count($shownDrafts) < count($labDrafts)): ?>
+            <a href="<?= h(url('reports')) ?>"><strong>View all drafts →</strong></a>
+        <?php endif; ?>
+    </section>
+<?php endif; ?>
+<?php if (!empty($labNotifications)): ?>
+    <section class="card panel lab-inbox" aria-label="Clinic notifications">
+        <h2>Latest lab submissions</h2>
+        <?php foreach ($labNotifications as $notification): ?>
+            <a href="<?= h(url('review', ['id' => $notification['id']])) ?>">
+                <span><?= h($notification['full_name']) ?> <?= $notification['event_name'] === 'employee_corrected' ? 'sent corrections' : 'submitted a lab report' ?>
+                    <small><?= h(date('M j, Y · g:i A', strtotime($notification['created_at']))) ?> · Report #<?= (int)$notification['id'] ?></small>
+                </span>
+                <strong>Review →</strong>
+            </a>
+        <?php endforeach; ?>
+    </section>
 <?php endif; ?>
 
 <?php

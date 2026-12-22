@@ -563,9 +563,10 @@ function deliver_avatar(array $config, string $key): never
 // --- 5. Review Form Submitted Result Row Parser ---
 
 /** Parse submitted lab result array inputs from the clinic review form (capped at 40 rows). */
-function submitted_tests(): array
+function submitted_tests(?array $employeeOriginals = null): array
 {
     $tests = [];
+    $originals = $employeeOriginals === null ? null : array_column($employeeOriginals, null, 'row_order');
     $names = is_array($_POST['test_name'] ?? null) ? $_POST['test_name'] : [];
     foreach (array_slice($names, 0, 40, true) as $key => $name) {
         $test = [];
@@ -573,12 +574,38 @@ function submitted_tests(): array
             $part = is_array($_POST[$field] ?? null) ? ($_POST[$field][$key] ?? '') : '';
             $test[$field] = is_string($part) ? trim($part) : '';
         }
-        $reasonsRaw = is_array($_POST['review_reasons'] ?? null) ? ($_POST['review_reasons'][$key] ?? '') : '';
-        $decodedReasons = is_string($reasonsRaw) && $reasonsRaw !== '' ? json_decode($reasonsRaw, true) : [];
-        $test['review_reasons'] = is_array($decodedReasons) ? array_values(array_filter($decodedReasons, 'is_string')) : [];
         if (implode('', array_intersect_key($test, array_flip(['test_name', 'result_value', 'unit', 'panel', 'reference_range', 'remark']))) !== '') {
+            if ($originals !== null) {
+                // Employees cannot supply or clear clinic verification flags.
+                $order = (int)($_POST['original_row'][$key] ?? 0);
+                $source = $originals[$order] ?? [];
+                $reasons = $source['review_reasons'] ?? [];
+                if (!$source || array_diff_assoc($test, $source)) {
+                    $reasons[] = 'Employee entry';
+                }
+                $test['review_reasons'] = array_values(array_unique($reasons));
+                $test['row_order'] = $order;
+            } else {
+                $reasonsRaw = is_array($_POST['review_reasons'] ?? null) ? ($_POST['review_reasons'][$key] ?? '') : '';
+                $decodedReasons = is_string($reasonsRaw) && $reasonsRaw !== '' ? json_decode($reasonsRaw, true) : [];
+                $test['review_reasons'] = is_array($decodedReasons) ? array_values(array_filter($decodedReasons, 'is_string')) : [];
+            }
             $tests[] = $test;
         }
     }
     return $tests;
+}
+
+function validate_report_tests(array $tests, bool $isEcg): void
+{
+    foreach ($tests as $test) {
+        $panelAllowed = $test['panel'] === '' || in_array($test['panel'], LAB_PANELS, true)
+            || ($isEcg && $test['panel'] === 'ECG');
+        if ($test['test_name'] === '' || mb_strlen($test['test_name']) > 120
+            || mb_strlen($test['result_value']) > 200 || mb_strlen($test['unit']) > 40
+            || mb_strlen($test['reference_range']) > 200 || mb_strlen($test['remark']) > 200
+            || !$panelAllowed) {
+            throw new DomainException('Check the test name, panel, and printed details in each row.');
+        }
+    }
 }

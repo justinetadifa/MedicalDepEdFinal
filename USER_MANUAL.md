@@ -90,7 +90,8 @@ Your home screen summarizes:
    - **Capture with camera** *(uses your phone rear camera or webcam with a full-page preview and Retake option before submitting)*, or
    - **Choose files** *(select one or more PDF, JPG, or PNG files up to 8 MB each)*.
 4. Click **Upload**. The portal validates the file, checks for duplicates (identical files already uploaded are linked automatically without creating duplicates), encrypts the scan on the server, and extracts readings automatically when OCR is available.
-5. Uploaded reports remain **Pending** until a clinic nurse or doctor compares them against the original scan and approves them.
+5. For laboratory reports, open **View original scan** and check the extracted values, units and reference ranges. Leave unclear values blank. Choose **Save draft** to finish later under **Records**, or **Submit to clinic** to send the report and original scan. Submit each file separately. ECG and X-ray uploads go directly to the clinic.
+6. **Submitted to clinic** means a nurse or doctor can now review the report. To correct a pending lab report, choose **Edit readings** and **Submit corrections**. After the clinic updates the report, contact them about further corrections. Only the clinic can approve results.
 
 > **Tips for clear camera scans:** Place the report flat on a well-lit surface, capture the entire page including test names, values, units, and reference ranges, and retake if the preview looks blurry or cut off.
 
@@ -120,7 +121,7 @@ The **Doctor** and **2 Nurses** share the exact same **Clinic Workspace** and ca
 ### 4.2 Reviewing & Approving Lab, ECG, and X-Ray Reports
 > **Strict Workspace Separation:** Employees upload their own Lab, ECG, and X-Ray scans inside **My Health**. The Clinic Workspace focuses strictly on reviewing, approving, interpreting, and tracking submitted results. When a Doctor or Nurse needs to upload their *own* personal lab result, click **My Health** in the top bar to switch to their personal Employee Workspace (another clinic teammate will review and approve it).
 
-1. Go to **Laboratory results → Division Review Queue** (or open **ECG / X-Ray results**). Reports are organized by DepEd RO I Division and Office, with pending items prioritized at the top.
+1. Open **Overview** or **Laboratory results → Division Review Queue**. **Latest lab submissions** shows the three most recent pending submissions or corrections on page load. Choose **Review** beside an employee’s name. The full queue groups pending reports by division and office. Unsent employee drafts are private.
 2. Click **Review** on any `Pending` report to open the side-by-side workspace:
    - **Left side:** Zoomable original scan or PDF preview (decrypted transparently from encrypted storage).
    - **Right side:** Editable report metadata (date, lab name, report number, panel) and extracted test rows.
@@ -250,5 +251,5 @@ Open **Account & settings** (click your profile photo/name in the top-right corn
 | **Uploaded scan says OCR unavailable or opens blank rows** | Your scan is still safely saved and encrypted. Clinic staff can transcribe values side-by-side right away or click **Retry OCR** once the local OCR service is online. |
 | **"This file was already uploaded earlier"** | Duplicate detection matched an identical SHA-256 file already in your record and linked directly to the existing report instead of creating a duplicate. |
 | **Blurry scan rejected (`Try again`)** | Retake the photo in bright, even lighting with the full page flat and in focus, or upload the original digital PDF from the laboratory. |
-| **Employee cannot see an uploaded lab report in Trends or Print** | Newly uploaded reports stay **Pending** until a clinic nurse or doctor reviews and clicks **Approve report**. |
+| **Employee cannot see an uploaded lab report in Trends or Print** | Check **Records** for unsent drafts. After **Submit to clinic**, the report stays **Pending** until a nurse or doctor selects **Approve report**. |
 | **Profile photo rejected for size** | Confirm the photo is JPG, PNG, or WebP and **10 MB or smaller**. |

@@ -275,7 +275,7 @@ function ape_list(PDO $db, int $year, string $search): array
         FROM employees e LEFT JOIN ape_profiles p ON p.employee_id = e.id AND p.ape_year = ?
         LEFT JOIN (SELECT employee_id, COUNT(*) AS received,
                    SUM(CASE WHEN review_status = 'reviewed' THEN 1 ELSE 0 END) AS approved
-                   FROM reports WHERE ape_year = ? AND document_type = 'laboratory' GROUP BY employee_id) l ON l.employee_id = e.id
+                   FROM reports WHERE ape_year = ? AND document_type = 'laboratory' AND review_status <> 'employee_draft' GROUP BY employee_id) l ON l.employee_id = e.id
         WHERE e.active = 1 AND (e.full_name LIKE ? OR e.office LIKE ? OR e.employee_no LIKE ?)
         ORDER BY e.office, e.full_name, e.id", [$year, $year, $pattern, $pattern, $pattern]);
 }
