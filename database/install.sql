@@ -93,7 +93,7 @@ CREATE TABLE IF NOT EXISTS reports (
   laboratory VARCHAR(120) NOT NULL DEFAULT '',
   document_type VARCHAR(16) NOT NULL DEFAULT 'laboratory',
   document_check VARCHAR(20) NOT NULL DEFAULT 'manual_review',
-  review_status ENUM('needs_review','reviewed','employee_draft') NOT NULL DEFAULT 'needs_review',
+  review_status ENUM('needs_review','reviewed','employee_draft','returned') NOT NULL DEFAULT 'needs_review',
   storage_key VARCHAR(60) NULL,
   source_mime VARCHAR(32) NULL,
   source_name VARCHAR(140) NULL,
@@ -262,7 +262,16 @@ CREATE TABLE IF NOT EXISTS record_events (
   record_id INT UNSIGNED NOT NULL,
   event_name VARCHAR(32) NOT NULL,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX record_activity (record_kind, record_id, id),
   FOREIGN KEY (account_id) REFERENCES accounts (id)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS lab_notification_reads (
+  account_id INT UNSIGNED NOT NULL,
+  workspace ENUM('employee','clinic') NOT NULL,
+  last_event_id INT UNSIGNED NOT NULL,
+  PRIMARY KEY (account_id, workspace),
+  FOREIGN KEY (account_id) REFERENCES accounts (id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
 -- Clinic-only Daily BP Rounds scan batches (strictly restricted to nurse/doctor accounts).

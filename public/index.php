@@ -48,8 +48,12 @@ if (is_file($app . '/config.local.php')) {
 date_default_timezone_set($config['timezone']);
 
 $user = null;
+$labPoll = query('page') === 'lab_notifications';
+$backgroundRequest = $labPoll || (query('page') === 'avatar' && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET');
 $message = $_SESSION['flash'] ?? null;
-unset($_SESSION['flash']);
+if (!$backgroundRequest) {
+    unset($_SESSION['flash']);
+}
 try {
     $db = Database::getInstance($config);
     // Verify that the core schema has been imported before serving requests.
@@ -100,9 +104,37 @@ if (isset($_SESSION['account_id'])) {
             if (!isset($_SESSION['signed_in_at'])) {
                 $_SESSION['signed_in_at'] = time();
             }
-            $_SESSION['last_activity'] = time();
+            if (!$backgroundRequest) {
+                $_SESSION['last_activity'] = time();
+            }
         }
     }
+}
+
+// Background polls must not extend idle sessions, consume form state or cross workspace switches.
+if ($labPoll) {
+    header('Content-Type: application/json; charset=utf-8');
+    if (!$user) {
+        http_response_code(401);
+        exit('{}');
+    }
+    $scope = active_workspace($user) === 'employee' ? 'employee' : (is_clinic($user) ? 'clinic' : '');
+    $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+    if (!$scope || ($scope === 'employee' && empty($user['employee_id']))
+        || query('scope') !== $scope || query('account') !== (string)$user['id']
+        || !in_array($method, ['GET', 'POST'], true)) {
+        http_response_code(403);
+        exit('{}');
+    }
+    $seen = 0;
+    if ($method === 'POST') {
+        check_csrf();
+        $seen = max(0, (int)post('seen'));
+    }
+    session_write_close();
+    $before = $method === 'GET' ? max(0, (int)query('before')) : 0;
+    echo json_encode(lab_notification_feed($db, $user, $scope, $seen, $before, query('category')), JSON_INVALID_UTF8_SUBSTITUTE);
+    exit;
 }
 
 $action = ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' ? post('action') : '';
@@ -128,7 +160,9 @@ $id = max(0, (int)query('id'));
 $year = view_year();
 $search = substr(query('q'), 0, 100);
 $old = $_SESSION['form_input'] ?? null;
-unset($_SESSION['form_input']);
+if (!$backgroundRequest) {
+    unset($_SESSION['form_input']);
+}
 if ($action !== '') {
     require $app . '/actions.php';
 }
@@ -168,6 +202,7 @@ if ($page === 'avatar') {
     if (!$allowed) {
         problem(403, 'You do not have access to that profile photo.');
     }
+    session_write_close();
     deliver_avatar($config, (string)$targetAcc['avatar_key']);
 }
 
@@ -201,7 +236,10 @@ if (in_array($page, ['report', 'review', 'source', 'print_result'], true)) {
         $report = array_replace($report, $old['data']);
     }
     $canEditLab = $page === 'report' && $ownId !== null && can_edit_employee_lab($report, $ownId, (int)$user['id']);
-    $editingLab = $canEditLab && ($report['review_status'] === 'employee_draft' || query('edit') === '1');
+    $editingLab = $canEditLab && (in_array($report['review_status'], ['employee_draft', 'returned'], true) || query('edit') === '1');
+    if ($report['document_type'] === 'laboratory' && in_array($page, ['review', 'report'], true)) {
+        $labProgress = lab_progress($db, $report);
+    }
     if ($editingLab && ($old['form'] ?? '') === 'employee_lab' && $old['id'] === $id
         && $old['revision'] === (int)$report['edit_version']) {
         $report = array_replace($report, $old['data']);
@@ -212,6 +250,8 @@ if ($ownId && (in_array($page, ['health', 'reports', 'intake'], true)
     || ($page === 'diagnostics' && query('cat', 'laboratory') === 'laboratory')
     || ($page === 'report' && !$editingLab))) {
     $labDrafts = employee_lab_drafts($db, $ownId, (int)$user['id']);
+    $returnedLabs = rows($db, "SELECT id, source_name FROM reports WHERE employee_id = ? AND submitted_by = ?
+        AND review_status = 'returned' ORDER BY id DESC", [$ownId, $user['id']]);
 }
 if ($clinic && in_array($page, ['clinic', 'reports'], true)) {
     $labNotifications = clinic_lab_notifications($db, (int)$user['id']);
@@ -510,13 +550,13 @@ if ($page === 'visit_new' && $clinic) {
 }
 if (in_array($page, ['reports', 'clinic'], true)) {
     $rawStatus = $page === 'clinic' ? 'needs_review' : query('status', 'all');
-    $status = in_array($rawStatus, ['all', 'needs_review', 'reviewed'], true) ? $rawStatus : 'all';
+    $status = in_array($rawStatus, ['all', 'needs_review', 'reviewed', 'returned'], true) ? $rawStatus : 'all';
     $selectedDivision = '';
     $selectedOffice = '';
     $reportDivisionPills = [];
     $visibleDivisionGroups = [];
     $officeSelectorGroups = [];
-    $reportKpis = ['total' => 0, 'pending' => 0, 'reviewed' => 0, 'paper_in' => 0, 'paper_tracked' => 0, 'divisions' => 0];
+    $reportKpis = ['total' => 0, 'pending' => 0, 'returned' => 0, 'reviewed' => 0, 'paper_in' => 0, 'paper_tracked' => 0, 'divisions' => 0];
 
     if ($page === 'reports' && $clinic) {
         $qDiv = query('division');
@@ -552,6 +592,8 @@ if (in_array($page, ['reports', 'clinic'], true)) {
             $reportKpis['total']++;
             if ($r['review_status'] === 'needs_review') {
                 $reportKpis['pending']++;
+            } elseif ($r['review_status'] === 'returned') {
+                $reportKpis['returned']++;
             } else {
                 $reportKpis['reviewed']++;
             }
@@ -1187,7 +1229,7 @@ if (($page === 'export_diagnostics' || $page === 'print_diagnostics') && $clinic
                     (string)$r['office'],
                     strtoupper($diagCat),
                     (string)($r['laboratory'] ?? ''),
-                    $r['review_status'] === 'reviewed' ? 'Approved' : 'Pending review',
+                    $r['review_status'] === 'reviewed' ? 'Approved' : ($r['review_status'] === 'returned' ? 'Returned' : 'Pending review'),
                     (string)($r['clinic_notes'] ?? ''),
                 ];
             }

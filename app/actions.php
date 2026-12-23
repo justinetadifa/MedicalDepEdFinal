@@ -36,7 +36,7 @@ if ($workspaceMode === 'employee') {
 } elseif ($user['role'] === 'ict') {
     $permitted = ['ict_provision_account', 'ict_update_employment', 'ict_archive_personnel', 'ict_restore_personnel', 'ict_reset_general_password', 'ict_unlock_login', 'assign_access', 'toggle_account_status', 'link_account_employee', 'change_password', 'revoke_other_sessions', 'accept_privacy_consent', 'upload_avatar', 'remove_avatar'];
 } else {
-    $permitted = ['save_report', 'save_interpretation', 'retry_ocr', 'receive_paper', 'save_profile',
+    $permitted = ['start_review', 'return_lab', 'save_report', 'save_interpretation', 'retry_ocr', 'receive_paper', 'save_profile',
         'assess_ape', 'save_visit', 'consult_action', 'change_password', 'revoke_other_sessions', 'accept_privacy_consent', 'upload_avatar', 'remove_avatar',
         'bp_scan_upload', 'bp_manual_create', 'bp_save_draft', 'bp_toggle_review', 'bp_add_division', 'bp_save_reviewed'];
 }
@@ -419,6 +419,7 @@ if ($action === 'employee_lab') {
         flash(match ($intent) {
             'save' => 'Draft saved. You can return to it in Records.',
             'correct' => 'Corrections sent to the clinic with your original scan.',
+            'resubmit' => 'Report resubmitted. The clinic can review your corrections now.',
             'submit' => 'Your report is now in the clinic review queue.',
         });
     } catch (DomainException|PDOException $error) {
@@ -433,6 +434,20 @@ if ($action === 'employee_lab') {
 }
 
 // --- 3. Clinic OCR Retry, Draft Save, Approval & Paper Receipt ---
+if ($action === 'start_review' || $action === 'return_lab') {
+    $id = (int)post('report_id');
+    $revision = filter_var(post('edit_version'), FILTER_VALIDATE_INT);
+    try {
+        change_lab_review($db, $id, $revision === false ? -1 : $revision, $user, $action, post('instructions'));
+        flash($action === 'return_lab' ? 'Returned to the employee for correction.' : 'Review started. The employee can track your progress.');
+        redirect($action === 'return_lab' ? 'report' : 'review', ['id' => $id]);
+    } catch (LogicException $error) {
+        flash($error->getMessage(), 'error');
+    } catch (PDOException) {
+        flash('The report could not be updated. Please try again.', 'error');
+    }
+    redirect('review', ['id' => $id]);
+}
 
 // Re-run OCR on an existing Pending draft when extraction previously fell back to manual review.
 if ($action === 'retry_ocr') {
@@ -603,7 +618,7 @@ if ($action === 'receive_paper') {
 if ($action === 'save_interpretation') {
     $id = (int)post('report_id');
     $report = report_by_id($db, $id);
-    if (!$report) {
+    if (!$report || $report['review_status'] === 'returned') {
         problem(404, 'That clinical report could not be found.');
     }
     $returnPage = post('return_page') === 'diagnostics' ? 'diagnostics' : 'report';

@@ -96,6 +96,7 @@ if ($page === 'reports'): ?>
                     $statusTabs = [
                         'all' => ['All reports', (int)$reportKpis['total']],
                         'needs_review' => ['Pending', (int)$reportKpis['pending']],
+                        'returned' => ['Returned', (int)$reportKpis['returned']],
                         'reviewed' => ['Approved', (int)$reportKpis['reviewed']],
                     ];
                     foreach ($statusTabs as $sKey => [$sLabel, $sCount]): ?>
@@ -286,7 +287,7 @@ if ($page === 'reports'): ?>
             <div class="report-tools">
                 <?php filter_field('reports', $search, ['status' => $status], 'Search your reports'); ?>
                 <nav class="filters" aria-label="Digital report status">
-                    <?php foreach (['all' => 'All reports', 'needs_review' => 'Pending', 'reviewed' => 'Approved'] as $key => $name): ?>
+                    <?php foreach (['all' => 'All reports', 'needs_review' => 'Pending', 'returned' => 'Returned', 'reviewed' => 'Approved'] as $key => $name): ?>
                         <a class="filter <?= $status === $key ? 'selected' : '' ?>" href="<?= h(url('reports', ['status' => $key, 'q' => $search])) ?>"><?= h($name) ?></a>
                     <?php endforeach; ?>
                 </nav>
@@ -538,9 +539,7 @@ if ($page === 'reports'): ?>
     $attachment = $report['document_type'] !== 'laboratory';
     $isEcg = $report['document_type'] === 'ecg';
     $isXray = $report['document_type'] === 'xray';
-    $unitlessTests = ['specific gravity', 'sp. gravity', 'sp gravity', 'spgravity', 'ph',
-        'hematocrit', 'segmenters', 'neutrophil', 'neutrophils', 'lymphocyte', 'lymphocytes',
-        'monocyte', 'monocytes', 'eosinophil', 'eosinophils', 'basophil', 'basophils'];
+    $canReturn = can_return_lab($report, $user);
     ?>
     <a class="text-link back-pill-link" href="<?= h(url('reports')) ?>">← Reports</a>
     <div class="page-heading">
@@ -549,6 +548,16 @@ if ($page === 'reports'): ?>
             button('chart', 'Employee chart', ['id' => $report['employee_id']]);
             button('report', 'Open details', ['id' => $report['id']]); ?></div>
     </div>
+    <?php if (!$attachment): ?>
+        <?php lab_tracker($labProgress); ?>
+        <?php if ($canReturn && $labProgress['stage'] === 'submitted'): ?>
+            <form method="post" class="lab-start" data-once-form>
+                <?php form_action('start_review', ['report_id' => $report['id'], 'edit_version' => $report['edit_version']]); ?>
+                <span>Start review to notify the employee and pause their edits.</span>
+                <button type="submit" class="button primary">Start review</button>
+            </form>
+        <?php endif; ?>
+    <?php endif; ?>
     <div class="review-layout">
         <section class="card original review-original-sticky is-studio-frame">
             <div class="panel-title review-studio-head">
@@ -603,8 +612,8 @@ if ($page === 'reports'): ?>
                     <span class="status neutral"><?= h($attachment ? 'Attachment review' : ($report['document_check'] === 'manual_review' ? 'Manual review' : $methodLabel)) ?></span>
                 </div>
             </div>
-            <?php if (in_array($report['last_report_event'], ['employee_submitted', 'employee_corrected'], true)): ?>
-                <p class="notice warn">The employee <?= $report['last_report_event'] === 'employee_corrected' ? 'sent corrections to' : 'submitted' ?> this report. Verify all entries against the original scan before approval.</p>
+            <?php if (in_array($report['last_report_event'], ['employee_submitted', 'employee_corrected', 'employee_resubmitted'], true)): ?>
+                <p class="notice warn">The employee <?= $report['last_report_event'] === 'employee_submitted' ? 'submitted' : 'sent corrections to' ?> this report. Verify all entries against the original scan before approval.</p>
             <?php endif; ?>
             <?php if ($identityMismatch): ?>
                 <p class="notice error">The name or ID read from the source (<?= h($report['source_identity']) ?>) does not match <?= h($report['full_name']) ?> (<?= h($report['employee_no']) ?>). Verify the employee before approving.</p>
@@ -623,7 +632,7 @@ if ($page === 'reports'): ?>
                     </ul>
                 </div>
             <?php endif; ?>
-            <form method="post" class="review-form" data-once-form>
+            <form method="post" class="review-form" data-once-form data-guard-unsaved>
                 <?= form_action('save_report', ['report_id' => $report['id'], 'edit_version' => $report['edit_version']]) ?>
 
                 <!-- Compact report metadata bar (2 tidy rows instead of tall scattered inputs) -->
@@ -704,20 +713,21 @@ if ($page === 'reports'): ?>
                     </div>
                     <div class="review-rows" data-test-rows>
                     <?php
-                    $testRow = static function (array $test, bool $highlightUnit = false) use ($unitlessTests): void {
+                    $testRow = static function (array $test): void {
                         $name = (string)($test['test_name'] ?? '');
                         $val = (string)($test['result_value'] ?? '');
                         $unit = (string)($test['unit'] ?? '');
                         $ref = (string)($test['reference_range'] ?? '');
                         $remark = (string)($test['remark'] ?? '');
                         $reasons = is_array($test['review_reasons'] ?? null) ? $test['review_reasons'] : [];
-                        $baseName = strtolower(trim((string)preg_replace('/\s*\([^)]*\)$/', '', $name)));
-                        $unitMissing = $highlightUnit && $val !== '' && preg_match('/\d/', $val) && $unit === '' && !in_array($baseName, $unitlessTests, true);
+                        $checks = lab_scan_checks($test);
+                        $displayReasons = array_unique(array_merge($reasons, array_values($checks)));
+                        $unitMissing = isset($checks['unit']);
                         $hasExtras = $remark !== '';
-                        $hasNameFlag = in_array('Test name matched approximately', $reasons, true);
-                        $hasValFlag = in_array('Uncertain characters', $reasons, true) || in_array('Column association unclear', $reasons, true);
+                        $hasNameFlag = isset($checks['name']);
+                        $hasValFlag = isset($checks['value']);
                         ?>
-                        <div class="result-row review-row <?= $reasons ? 'has-ocr-flags' : '' ?>">
+                        <div class="result-row review-row <?= $displayReasons ? 'has-ocr-flags' : '' ?>">
                             <input type="hidden" name="review_reasons[]" value="<?= h($reasons ? json_encode($reasons) : '') ?>">
                             <div class="review-row-main">
                                 <input type="text" name="test_name[]" value="<?= h($name) ?>" maxlength="120"
@@ -731,7 +741,7 @@ if ($page === 'reports'): ?>
                                        class="review-unit-input <?= $unitMissing ? 'needs-check' : '' ?>">
                                 <input type="text" name="reference_range[]" value="<?= h($ref) ?>" maxlength="200"
                                        placeholder="—" aria-label="Printed reference range"
-                                       class="review-ref-input">
+                                       class="review-ref-input <?= isset($checks['reference']) ? 'needs-check' : '' ?>">
                                 <div class="review-row-actions">
                                     <button type="button" class="review-more-btn <?= $hasExtras ? 'has-note' : '' ?>"
                                             data-toggle-extras aria-expanded="<?= $hasExtras ? 'true' : 'false' ?>"
@@ -739,9 +749,9 @@ if ($page === 'reports'): ?>
                                     <button type="button" class="remove" aria-label="Remove test result" title="Remove row" data-remove-row>×</button>
                                 </div>
                             </div>
-                            <?php if ($reasons): ?>
+                            <?php if ($displayReasons): ?>
                                 <div class="review-ocr-reasons" role="note" aria-label="OCR review reasons">
-                                    <?php foreach ($reasons as $reason): ?>
+                                    <?php foreach ($displayReasons as $reason): ?>
                                         <span class="ocr-reason-chip"><?= h($reason) ?></span>
                                     <?php endforeach; ?>
                                 </div>
@@ -760,7 +770,7 @@ if ($page === 'reports'): ?>
                         </div>
                         <?php
                     };
-                    foreach ($report['results'] ?: [[]] as $test) $testRow($test, $flagMissing);
+                    foreach ($report['results'] ?: [[]] as $test) $testRow($test);
                     ?>
                     </div>
                     <template id="result-row-template"><?php $testRow([]); ?></template>
@@ -799,6 +809,19 @@ if ($page === 'reports'): ?>
                     <button type="submit" class="button secondary">Save draft</button>
                 </div>
             </form>
+            <?php if ($canReturn): ?>
+                <details class="lab-return">
+                    <summary>Return for correction</summary>
+                    <form method="post" data-once-form>
+                        <?php form_action('return_lab', ['report_id' => $report['id'], 'edit_version' => $report['edit_version']]); ?>
+                        <label>What should the employee correct?
+                            <textarea rows="3" name="instructions" maxlength="600" required placeholder="Identify the test and the field to check against the original."></textarea>
+                        </label>
+                        <p>The employee will receive your instructions and the last saved version. Save any edits above first.</p>
+                        <button type="submit" class="button secondary">Return to employee</button>
+                    </form>
+                </details>
+            <?php endif; ?>
         </section>
     </div>
 <?php elseif ($editingLab): ?>
@@ -857,12 +880,16 @@ if ($page === 'reports'): ?>
                 retry_ocr_button($report);
             } ?>
             <?php if ($approved && !$attachment) button('print_result', 'Print / Save PDF', ['id' => $report['id']], true);
-            elseif ($clinic && !$approved) button('review', $isEcg ? 'Review ECG' : ($isXray ? 'Review X-Ray' : ($attachment ? 'Review attachment' : 'Review report')), ['id' => $report['id']], true); ?>
+            elseif ($clinic && $report['review_status'] === 'needs_review') button('review', $isEcg ? 'Review ECG' : ($isXray ? 'Review X-Ray' : ($attachment ? 'Review attachment' : 'Review report')), ['id' => $report['id']], true); ?>
         </div>
     </div>
+    <?php if ($isLab) lab_tracker($labProgress); ?>
+    <?php if ($clinic && $report['review_status'] === 'returned'): ?>
+        <p class="notice warn">Waiting for the employee to make corrections and resubmit this report.</p>
+    <?php endif; ?>
     <?php if (!$clinic && $isLab && !$approved && (int)$report['submitted_by'] === (int)$user['id']): ?>
         <section class="card panel lab-handoff">
-            <div><h2>Submitted to clinic</h2>
+            <div><h2><?= $labProgress['stage'] === 'review' ? 'Under clinic review' : 'Submitted to clinic' ?></h2>
                 <p>These readings are pending verification by a nurse or doctor.</p>
             </div>
             <?php if ($canEditLab): ?>
@@ -976,7 +1003,7 @@ if ($page === 'reports'): ?>
             <?php if (!$approved && $report['review_message']): ?>
                 <div class="panel guidance"><strong>Message from the clinic</strong><p><?= nl2br(h($report['review_message'])) ?></p></div>
             <?php endif; ?>
-            <?php if (!empty($report['interpretation']) || $clinic): ?>
+            <?php if ($clinic || ($approved && !empty($report['interpretation']))): ?>
                 <?php $isSignedInterp = !empty($report['interpreter_name']) || $approved; ?>
                 <div class="panel report-interp-panel">
                     <div class="diag-interp-box-head">
@@ -994,7 +1021,7 @@ if ($page === 'reports'): ?>
                     <?php else: ?>
                         <p class="diag-interp-empty">No clinical interpretation recorded yet.</p>
                     <?php endif; ?>
-                    <?php if ($clinic): ?>
+                    <?php if ($clinic && $report['review_status'] !== 'returned'): ?>
                         <form method="post" class="diag-interp-form" data-once-form data-interp-group>
                             <?= form_action('save_interpretation', ['report_id' => $report['id'], 'return_page' => 'report']) ?>
                             <label>

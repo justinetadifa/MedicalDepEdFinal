@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 
+require_once __DIR__ . '/lab_workflow.php';
+
 /**
  * Database query helpers, DepEd RO I division grouping, laboratory panel inference,
  * report review/approval transactions, and longitudinal trend builders.
@@ -118,7 +120,7 @@ function group_reports_by_division(array $reports): array
         if ($isPending) {
             $groups[$dKey]['pending']++;
             $groups[$dKey]['offices'][$oKey]['pending']++;
-        } else {
+        } elseif ($report['review_status'] === 'reviewed') {
             $groups[$dKey]['reviewed']++;
             $groups[$dKey]['offices'][$oKey]['reviewed']++;
         }
@@ -291,7 +293,7 @@ function report_list(PDO $db, string $search = '', string $status = 'all', ?int 
         $where[] = 'e.office = ?';
         $params[] = $office;
     }
-    if (in_array($status, ['needs_review', 'reviewed'], true)) {
+    if (in_array($status, ['needs_review', 'reviewed', 'returned'], true)) {
         $where[] = 'r.review_status = ?';
         $params[] = $status;
     }
@@ -317,10 +319,12 @@ function report_by_id(PDO $db, int $id, ?int $draftOwner = null): ?array
     $record = row($db, 'SELECT r.*, e.full_name, e.employee_no, e.office,
         (SELECT ev.event_name FROM record_events ev WHERE ev.record_kind = \'report\' AND ev.record_id = r.id
             ORDER BY ev.id DESC LIMIT 1) AS last_report_event,
+        a.employee_id AS uploader_employee_id,
         COALESCE(u.display_name, r.legacy_reviewer) AS reviewer, p.display_name AS receiver,
         ib.display_name AS interpreter_name, ib.role AS interpreter_role
         FROM reports r JOIN employees e ON e.id = r.employee_id
         LEFT JOIN accounts u ON u.id = r.reviewed_by LEFT JOIN accounts p ON p.id = r.received_by
+        LEFT JOIN accounts a ON a.id = r.submitted_by AND a.enabled = 1
         LEFT JOIN accounts ib ON ib.id = r.interpretation_by
         WHERE r.id = ? AND (r.review_status <> \'employee_draft\' OR r.submitted_by = ?)', [$id, $draftOwner]);
     if ($record) {
@@ -343,19 +347,9 @@ function employee_lab_drafts(PDO $db, int $employeeId, int $actor): array
 }
 
 /** Show one notification per pending report, including corrections to earlier submissions. */
-function clinic_lab_notifications(PDO $db, int $actor): array
+function clinic_lab_notifications(PDO $db, int $actor, int $limit = 3): array
 {
-    // The original upload was the submission for scans created before the draft workflow.
-    return rows($db, "SELECT r.id, e.full_name, ev.created_at, ev.event_name
-        FROM reports r JOIN employees e ON e.id = r.employee_id
-        JOIN accounts a ON a.id = r.submitted_by AND a.employee_id = r.employee_id
-        JOIN (SELECT record_id, MAX(id) AS latest FROM record_events WHERE record_kind = 'report'
-              AND event_name IN ('created', 'employee_submitted', 'employee_corrected') GROUP BY record_id) n
-            ON n.record_id = r.id
-        JOIN record_events ev ON ev.id = n.latest
-        WHERE r.review_status = 'needs_review' AND r.document_type = 'laboratory'
-          AND r.storage_key IS NOT NULL AND r.submitted_by <> ?
-        ORDER BY ev.id DESC LIMIT 3", [$actor]);
+    return lab_notification_rows($db, $actor, null, $limit);
 }
 
 /** An employee may correct their own scan until a clinician makes changes. */
@@ -363,34 +357,45 @@ function can_edit_employee_lab(array $report, int $employeeId, int $actor): bool
 {
     if ($employeeId < 1 || $actor < 1 || (int)$report['employee_id'] !== $employeeId
         || (int)$report['submitted_by'] !== $actor || $report['document_type'] !== 'laboratory'
-        || empty($report['storage_key']) || !empty($report['interpretation_by']) || !empty($report['paper_received_at'])) {
+        || empty($report['storage_key'])) {
+        return false;
+    }
+    if ($report['review_status'] === 'returned') {
+        return true;
+    }
+    if (!empty($report['interpretation_by']) || !empty($report['paper_received_at'])) {
         return false;
     }
     $lastEvent = $report['last_report_event'] ?? null;
     $untouched = (int)$report['edit_version'] === 0 && ($lastEvent === 'created' || $lastEvent === null);
     return $report['review_status'] === 'employee_draft'
         || ($report['review_status'] === 'needs_review' && ($untouched
-            || in_array($lastEvent, ['employee_submitted', 'employee_corrected'], true)));
+            || in_array($lastEvent, ['employee_submitted', 'employee_corrected', 'employee_resubmitted'], true)));
 }
 
 /** Only transcribed fields change here. The original file and clinical decisions stay intact. */
 function save_employee_lab(PDO $db, array $report, int $employeeId, int $actor, int $revision, string $intent, array $details, array $tests): void
 {
-    $draft = $report['review_status'] === 'employee_draft';
+    $allowed = match ($report['review_status']) {
+        'employee_draft' => ['save', 'submit'], 'returned' => ['resubmit'], 'needs_review' => ['correct'], default => [],
+    };
     if (!can_edit_employee_lab($report, $employeeId, $actor) || $revision !== (int)$report['edit_version']
-        || !in_array($intent, $draft ? ['save', 'submit'] : ['correct'], true)) {
+        || !in_array($intent, $allowed, true)) {
         throw new LogicException('This report has changed or is no longer editable. Check the latest version.');
     }
     $event = match ($intent) {
         'save' => 'employee_draft_saved', 'submit' => 'employee_submitted', 'correct' => 'employee_corrected',
+        'resubmit' => 'employee_resubmitted',
     };
     $id = (int)$report['id'];
     $db->beginTransaction();
     try {
         $changed = execute($db, "UPDATE reports SET ape_year = ?, report_no = ?, report_date = ?, laboratory = ?,
+            review_message = CASE WHEN review_status = 'returned' THEN '' ELSE review_message END,
             review_status = ?, edit_version = edit_version + 1
             WHERE id = ? AND employee_id = ? AND submitted_by = ? AND edit_version = ? AND review_status = ?
-              AND document_type = 'laboratory' AND interpretation_by IS NULL AND paper_received_at IS NULL", [
+              AND document_type = 'laboratory'
+              AND (review_status = 'returned' OR (interpretation_by IS NULL AND paper_received_at IS NULL))", [
             $details['ape_year'], $details['report_no'] === '' ? null : $details['report_no'],
             $details['report_date'], $details['laboratory'], $intent === 'save' ? 'employee_draft' : 'needs_review',
             $id, $employeeId, $actor, $revision, $report['review_status'],
@@ -580,14 +585,17 @@ function save_report_interpretation(PDO $db, int $reportId, string $interpretati
     $clean = trim($interpretation);
     $db->beginTransaction();
     try {
-        execute($db, 'UPDATE reports
-            SET interpretation = ?, interpretation_by = ?, interpretation_at = ?
-            WHERE id = ? AND review_status <> \'employee_draft\'', [
+        $changed = execute($db, 'UPDATE reports
+            SET interpretation = ?, interpretation_by = ?, interpretation_at = ?, edit_version = edit_version + 1
+            WHERE id = ? AND review_status IN (\'needs_review\', \'reviewed\')', [
             $clean !== '' ? $clean : null,
             $clean !== '' ? $actor : null,
             $clean !== '' ? date('Y-m-d H:i:s') : null,
             $reportId,
         ]);
+        if (!$changed->rowCount()) {
+            throw new DomainException('This report is unavailable for interpretation.');
+        }
         record_event($db, $actor, 'report', $reportId, 'interpretation_saved');
         $db->commit();
     } catch (Throwable $error) {
@@ -653,7 +661,7 @@ function diagnostic_reports_by_type(PDO $db, string $docType, ?int $employeeId, 
         $where[] = 'r.employee_id = ?';
         $params[] = $employeeId;
     }
-    if (in_array($status, ['needs_review', 'reviewed'], true)) {
+    if (in_array($status, ['needs_review', 'reviewed', 'returned'], true)) {
         $where[] = 'r.review_status = ?';
         $params[] = $status;
     }

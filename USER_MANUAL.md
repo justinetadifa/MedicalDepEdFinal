@@ -78,10 +78,10 @@ Your home screen summarizes:
 
 ### 3.2 Completing & Printing Your APE Health Profile
 1. Open **APE Profile** (from the dashboard card or **Medical history**).
-2. Select the target **APE year** at the top right.
-3. Fill in or update your contact details, date of birth, sex, baseline measurements (BP, pulse, weight, height, blood type), allergies, medical conditions, medications, family history, and lifestyle notes.
-4. Click **Save health profile**.
-5. To download or print a copy for filing, click **Print / Save PDF** at the top right of the profile page and select **Save as PDF** in your browser's print dialog.
+2. Select the **APE year** near the top of the page.
+3. Review **Personal details**, **Measurements** and **Medical history**. Enter weight in kilograms. For height, select **cm** for whole centimeters or **m** for meters with up to two decimal places. Switching units converts the current value automatically. For example, 162 cm is 1.62 m.
+4. Choose **Save health profile**. On a phone, the button stays above the navigation bar after an edit. Dismiss the keyboard to see it.
+5. Choose **Print / Save PDF** at the top right, labelled **PDF** on smaller screens. Select **Save as PDF** in your browser’s print dialog to save a copy.
 
 ### 3.3 Uploading Laboratory, ECG, or X-Ray Reports
 1. Open **Upload results** (bottom dock on mobile, top navigation on desktop).
@@ -91,7 +91,9 @@ Your home screen summarizes:
    - **Choose files** *(select one or more PDF, JPG, or PNG files up to 8 MB each)*.
 4. Click **Upload**. The portal validates the file, checks for duplicates (identical files already uploaded are linked automatically without creating duplicates), encrypts the scan on the server, and extracts readings automatically when OCR is available.
 5. For laboratory reports, open **View original scan** and check the extracted values, units and reference ranges. Leave unclear values blank. Choose **Save draft** to finish later under **Records**, or **Submit to clinic** to send the report and original scan. Submit each file separately. ECG and X-ray uploads go directly to the clinic.
-6. **Submitted to clinic** means a nurse or doctor can now review the report. To correct a pending lab report, choose **Edit readings** and **Submit corrections**. After the clinic updates the report, contact them about further corrections. Only the clinic can approve results.
+6. Check highlighted fields against the original. A highlight may indicate an unclear digit, a missing decimal point or a unit that differs from the printed range. The portal leaves the value unchanged.
+7. Follow **Draft → Submitted → Under review → Approved** on the report. While **Edit readings** is available, use it to fix a submitted reading and choose **Submit corrections**. Starting clinic review pauses employee edits.
+8. Open the bell in **My Health** for review, correction and approval updates. If the clinic requests a correction, open the alert or find the report under **Records**. Read **Message from the clinic**, compare your entries with **View original scan**, then choose **Resubmit to clinic**. The same report and scan go back to the clinic.
 
 > **Tips for clear camera scans:** Place the report flat on a well-lit surface, capture the entire page including test names, values, units, and reference ranges, and retake if the preview looks blurry or cut off.
 
@@ -121,13 +123,13 @@ The **Doctor** and **2 Nurses** share the exact same **Clinic Workspace** and ca
 ### 4.2 Reviewing & Approving Lab, ECG, and X-Ray Reports
 > **Strict Workspace Separation:** Employees upload their own Lab, ECG, and X-Ray scans inside **My Health**. The Clinic Workspace focuses strictly on reviewing, approving, interpreting, and tracking submitted results. When a Doctor or Nurse needs to upload their *own* personal lab result, click **My Health** in the top bar to switch to their personal Employee Workspace (another clinic teammate will review and approve it).
 
-1. Open **Overview** or **Laboratory results → Division Review Queue**. **Latest lab submissions** shows the three most recent pending submissions or corrections on page load. Choose **Review** beside an employee’s name. The full queue groups pending reports by division and office. Unsent employee drafts are private.
+1. Open **Overview** or **Laboratory results → Division Review Queue**. **Latest lab submissions** shows the three most recent submissions or corrections. The bell shows the employee’s photo or initials and division. With four or more updates, use **All**, **Unread**, **Submitted** or **Corrections**. Corrections includes resubmissions. Choose **Show more** for older updates. **Mark all read** applies to all pages in your own workspace and leaves the review queue unchanged. Unsent employee drafts are private.
 2. Click **Review** on any `Pending` report to open the side-by-side workspace:
    - **Left side:** Zoomable original scan or PDF preview (decrypted transparently from encrypted storage).
    - **Right side:** Editable report metadata (date, lab name, report number, panel) and extracted test rows.
-3. Rows flagged by OCR for uncertainty are highlighted. Compare every value, unit, and printed reference range against the scan on the left and correct any discrepancies.
+3. For an employee lab scan, choose **Start review** to notify the employee and pause their edits. Opening the report alone leaves it unchanged. Compare every value, unit and printed reference range with the scan, including highlighted fields.
 4. If the Python OCR service was offline during upload, click **Retry OCR** while the report is still pending.
-5. Click **Save draft** to preserve work in progress, or check the confirmation box and click **Approve report** to release the verified results to the employee's portal.
+5. Click **Save draft** to preserve work in progress. If the employee needs to correct the report, expand **Return for correction**, describe what to check and choose **Return to employee**. Track it under **Returned** until the employee resubmits. When verification is complete, check the confirmation box and click **Approve report** to release the results.
 6. **Paper Original Tracking:** Once the employee submits the hard-copy lab result to the clinic, open the report and click **Mark paper original received** (tracked independently of digital approval).
 7. **Interpretations:** Use **Laboratory / ECG / X-Ray → Interpretation** to record and update clinical impressions per report.
 

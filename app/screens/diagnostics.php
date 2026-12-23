@@ -83,14 +83,17 @@ $hasFilters = $search !== '' || $diagFrom !== '' || $diagTo !== '' || $diagPanel
 // Compute category KPI metrics
 $diagPendingCount = 0;
 $diagReviewedCount = 0;
+$diagReturnedCount = 0;
 $diagInterpretedCount = 0;
 foreach ($diagReports as $rItem) {
     if (($rItem['review_status'] ?? '') === 'needs_review') {
         $diagPendingCount++;
+    } elseif ($rItem['review_status'] === 'returned') {
+        $diagReturnedCount++;
     } else {
         $diagReviewedCount++;
     }
-    if (trim((string)($rItem['interpretation'] ?? '')) !== '') {
+    if (($clinic || $rItem['review_status'] === 'reviewed') && trim((string)($rItem['interpretation'] ?? '')) !== '') {
         $diagInterpretedCount++;
     }
 }
@@ -526,7 +529,7 @@ $panelLabelMap = [
             <div class="panel-title">
                 <div>
                     <h2>Uploaded Laboratory Files</h2>
-                    <small><?= count($diagReports) ?> uploaded <?= count($diagReports) === 1 ? 'file' : 'files' ?> (<?= $diagPendingCount ?> pending · <?= $diagReviewedCount ?> approved)</small>
+                    <small><?= count($diagReports) ?> uploaded <?= count($diagReports) === 1 ? 'file' : 'files' ?> (<?= $diagPendingCount ?> pending · <?= $diagReturnedCount ?> returned · <?= $diagReviewedCount ?> approved)</small>
                 </div>
                 <?php if ($clinic): ?>
                     <a class="text-link" href="<?= h(url('reports')) ?>">Open division review queue →</a>
@@ -769,7 +772,8 @@ $panelLabelMap = [
                     $showSrc = $canSeeSource($rep);
                     $hasThumb = $showSrc && ($rep['source_mime'] !== 'application/pdf' || is_file(scan_path($config, $rep['storage_key']) . '.preview.png'));
                     $repLabel = $rep['report_no'] ?: ($rep['source_name'] ?: ucfirst($diagCat) . ' #' . $rep['id']);
-                    $interpText = trim((string)($rep['interpretation'] ?? ''));
+                    $canSeeFindings = $clinic || $rep['review_status'] === 'reviewed';
+                    $interpText = $canSeeFindings ? trim((string)($rep['interpretation'] ?? '')) : '';
                     $repResults = $diagReportResultsById[(int)$rep['id']] ?? [];
                 ?>
                     <article class="card diag-interp-card" id="interp-<?= (int)$rep['id'] ?>">
@@ -807,7 +811,7 @@ $panelLabelMap = [
                                         <img src="<?= h(url('source', ['id' => $rep['id'], 'preview' => '1'])) ?>" alt="Preview of <?= h($repLabel) ?>" loading="lazy">
                                     </button>
                                 <?php endif; ?>
-                                <?php if ($diagCat === 'xray' && $interpText !== '' && ($clinic || !$isPending)):
+                                <?php if ($diagCat === 'xray' && $interpText !== ''):
                                     $xParsed = xray_parse_report($interpText);
                                     $xAnat = array_filter(xray_anatomy_checks($xParsed['findings'], $xParsed['impression']), static fn(array $c): bool => $c['state'] !== 'empty');
                                 ?>
@@ -822,7 +826,7 @@ $panelLabelMap = [
                                         </div>
                                     <?php endif; ?>
                                 <?php endif; ?>
-                                <?php if (($diagCat === 'laboratory' || $diagCat === 'ecg') && $repResults && ($clinic || !$isPending)): ?>
+                                <?php if (($diagCat === 'laboratory' || $diagCat === 'ecg') && $repResults && $canSeeFindings): ?>
                                     <div class="diag-interp-chips">
                                         <?php foreach (array_slice($repResults, 0, 8) as $rr): ?>
                                             <span class="diag-mini-reading">
@@ -856,14 +860,15 @@ $panelLabelMap = [
                                     <div class="diag-interp-box">
                                         <h4>Clinician Interpretation</h4>
                                         <p class="diag-interp-empty">
-                                            <?= $clinic
-                                                ? 'No clinical interpretation entered yet. Add the physician or nurse impression below.'
-                                                : 'Awaiting clinician interpretation from the DepEd Regional Office I Medical Unit.' ?>
+                                            <?= $rep['review_status'] === 'returned'
+                                                ? 'Awaiting corrections and resubmission.'
+                                                : ($clinic ? 'No clinical interpretation entered yet. Add the physician or nurse impression below.'
+                                                : 'Awaiting clinician interpretation from the DepEd Regional Office I Medical Unit.') ?>
                                         </p>
                                     </div>
                                 <?php endif; ?>
 
-                                <?php if ($clinic): ?>
+                                <?php if ($clinic && $rep['review_status'] !== 'returned'): ?>
                                     <form method="post" class="diag-interp-form" data-once-form data-interp-group>
                                         <?= form_action('save_interpretation', [
                                             'report_id' => $rep['id'],

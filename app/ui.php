@@ -41,6 +41,7 @@ function asset_url(string $relativePath): string
 function ui_icon(string $name, string $class = 'icon'): void
 {
     $shape = match ($name) {
+        'bell' => '<path d="M18 8a6 6 0 1 0-12 0c0 6-2.5 6-2.5 8a1 1 0 0 0 1 1h15a1 1 0 0 0 1-1c0-2-2.5-2-2.5-8M10 20a2.2 2.2 0 0 0 4 0"/>',
         'overview' => '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
         'health' => '<path d="M20.8 8.7a4.6 4.6 0 0 0-8.8-1.9 4.6 4.6 0 0 0-8.8 1.9c0 4.4 8.8 10.3 8.8 10.3s8.8-5.9 8.8-10.3Z"/><path d="M7 11h2l1-2 2 4 1-2h4"/>',
         'calendar' => '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18m-12 5 2 2 4-4"/>',
@@ -277,8 +278,66 @@ function date_label(?string $date): string
 
 function status_badge(string $status): void
 {
-    $approved = $status === 'reviewed';
-    ?><span class="status <?= $approved ? 'reviewed' : 'needs_review' ?>"><?= $approved ? 'Approved' : 'Pending' ?></span><?php
+    $label = match ($status) {
+        'reviewed' => 'Approved', 'returned' => 'Returned', 'employee_draft' => 'Draft', default => 'Pending',
+    };
+    ?><span class="status <?= $status === 'reviewed' ? 'reviewed' : 'needs_review' ?>"><?= h($label) ?></span><?php
+}
+
+function lab_bell(): void
+{
+    ?><button type="button" class="lab-bell" data-lab-bell aria-label="Lab notifications" aria-haspopup="dialog" aria-controls="lab-notifications" aria-expanded="false">
+        <?php ui_icon('bell'); ?><span hidden></span>
+    </button><?php
+}
+
+/** One row for the server-rendered clinic summary and the live bell's template. */
+function lab_event_row(?array $item = null): void
+{
+    ?>
+    <a class="lab-event" <?php if ($item): ?>data-type="<?= h($item['type']) ?>" href="<?= h(url('review', ['id' => $item['id']])) ?>"<?php endif; ?>>
+        <span class="lab-portrait" aria-hidden="true"><?= h($item['initials'] ?? '') ?>
+            <?php if (!empty($item['avatar'])): ?><img alt="" src="<?= h($item['avatar']) ?>"><?php endif; ?>
+        </span>
+        <span class="lab-event-copy">
+            <span class="lab-event-heading">
+                <b><?= h($item['name'] ?? '') ?></b>
+                <time datetime="<?= h($item['date'] ?? '') ?>"><?= h($item['time'] ?? '') ?></time>
+            </span>
+            <span class="lab-event-division"><?= h($item['division'] ?? '') ?></span>
+            <span class="lab-event-meta">
+                <span class="lab-event-type"><?= h($item['badge'] ?? '') ?></span>
+                <span class="lab-event-id">Report #<?= (int)($item['id'] ?? 0) ?></span>
+            </span>
+        </span>
+        <?php ui_icon('chevron-right', 'lab-event-arrow'); ?>
+    </a>
+    <?php
+}
+
+function lab_tracker(array $progress): void
+{
+    $steps = ['draft' => 'Draft', 'submitted' => 'Submitted', 'review' => 'Under review', 'approved' => 'Approved'];
+    $current = $progress['stage'];
+    if ($current === 'returned') {
+        $steps['returned'] = 'Correction needed';
+        unset($steps['approved']);
+    }
+    $passed = true;
+    ?>
+    <ol class="lab-track" aria-label="Lab report progress">
+        <?php foreach ($steps as $key => $label):
+            $active = $key === $current;
+            if ($active) $passed = false;
+            $date = $progress['dates'][$key] ?? null;
+        ?>
+            <li class="<?= $passed || $current === 'approved' ? 'is-complete' : ($active ? 'is-current' : '') ?><?= $key === 'returned' ? ' is-returned' : '' ?>" <?= $active ? 'aria-current="step"' : '' ?>>
+                <span><?= h($label) ?></span>
+                <?php if ($date): ?><time datetime="<?= h(date('c', strtotime($date))) ?>"><?= h(date('M j', strtotime($date))) ?></time><?php endif; ?>
+            </li>
+        <?php endforeach; ?>
+    </ol>
+    <?php
 }
 
 function checkpoint(bool $done, string $positive, string $waiting): void

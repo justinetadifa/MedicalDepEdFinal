@@ -405,8 +405,8 @@ if (!function_exists('hrd_render_lollipop')) {
                 <div class="hrd-sub-split">
                     <a class="hrd-sub-kpi" href="<?= h(url('reports', ['status' => 'needs_review'])) ?>">
                         <div class="hrd-sub-kpi-top">
-                            <strong class="numeric"><?= number_format($pendingCount) ?></strong>
-                            <span class="hrd-micro-tag <?= $pendingCount > 0 ? 'is-gold' : 'is-mint' ?>"><?= $pendingCount > 0 ? 'Queue' : 'Clear' ?></span>
+                            <strong data-pending-total class="numeric"><?= number_format($pendingCount) ?></strong>
+                            <span data-pending-label="Queue" class="hrd-micro-tag <?= $pendingCount > 0 ? 'is-gold' : 'is-mint' ?>"><?= $pendingCount > 0 ? 'Queue' : 'Clear' ?></span>
                         </div>
                         <small>Pending labs</small>
                     </a>
@@ -429,7 +429,7 @@ if (!function_exists('hrd_render_lollipop')) {
                             <div class="hrd-akpi">
                                 <span class="hrd-akpi-lbl">Total Labs</span>
                                 <strong class="numeric"><?= number_format($totalReportsClinic) ?></strong>
-                                <span class="hrd-pill-delta <?= $pendingCount > 0 ? 'is-gold' : 'is-mint' ?>"><?= $pendingCount > 0 ? $pendingCount . ' pending' : 'All reviewed' ?></span>
+                                <span data-pending-label="pending" class="hrd-pill-delta <?= $pendingCount > 0 ? 'is-gold' : 'is-mint' ?>"><?= $pendingCount > 0 ? $pendingCount . ' pending' : 'Clear' ?></span>
                             </div>
                             <div class="hrd-akpi">
                                 <span class="hrd-akpi-lbl">APE Active</span>
@@ -522,7 +522,7 @@ if (!function_exists('hrd_render_lollipop')) {
                         <a href="<?= h(url('reports', ['status' => 'needs_review'])) ?>" class="hrd-check-row <?= $pendingCount > 0 ? 'is-focus' : 'is-done' ?>">
                             <span class="hrd-check-circle <?= $pendingCount === 0 ? 'is-checked' : '' ?>"><?= $pendingCount === 0 ? '✓' : '' ?></span>
                             <span class="hrd-check-label">Review pending labs</span>
-                            <span class="hrd-check-meta <?= $pendingCount > 0 ? 'is-gold' : 'is-mint' ?>"><?= $pendingCount > 0 ? $pendingCount . ' queued' : 'Clear' ?></span>
+                            <span data-pending-label="queued" class="hrd-check-meta <?= $pendingCount > 0 ? 'is-gold' : 'is-mint' ?>"><?= $pendingCount > 0 ? $pendingCount . ' queued' : 'Clear' ?></span>
                         </a>
                     </li>
                     <li>
@@ -1247,7 +1247,7 @@ if (!function_exists('hrd_render_lollipop')) {
     foreach ($reports as $rep) {
         if ($rep['review_status'] === 'reviewed') {
             $approvedReports++;
-        } else {
+        } elseif ($rep['review_status'] === 'needs_review') {
             $pendingReports++;
         }
     }
@@ -1385,6 +1385,16 @@ if (!function_exists('hrd_render_lollipop')) {
                 ]),
             'italic' => false,
         ];
+    } elseif (!empty($returnedLabs)) {
+        $nextStep = [
+            'kicker' => 'Clinic request',
+            'tone' => 'action',
+            'title' => 'Check your lab report',
+            'sub' => 'Read the clinic’s instructions, check your scan and resubmit the corrected report.',
+            'cta' => 'Review corrections',
+            'href' => url('report', ['id' => $returnedLabs[0]['id']]),
+            'italic' => false,
+        ];
     } elseif (!empty($labDrafts)) {
         $nextStep = [
             'kicker' => 'Lab results · ' . count($labDrafts) . ' unsent',
@@ -1493,6 +1503,7 @@ if (!function_exists('hrd_render_lollipop')) {
                     </span>
                 </a>
                 <div class="emob-nav-acts">
+                    <?php if ($labScope) lab_bell(); ?>
                     <a class="emob-orb-btn<?= !empty($employeeConsultBadge) ? ' has-reply' : '' ?>" href="<?= h(url('consults')) ?>" aria-label="My consultations" title="My consultations">
                         <?php ui_icon('message', 'emob-orb-ic'); ?>
                         <?php if (!empty($employeeConsultBadge)): ?>
@@ -1949,7 +1960,7 @@ if (!function_exists('hrd_render_lollipop')) {
                                             <small><?= h(implode(' · ', $repMeta)) ?></small>
                                         </span>
                                         <span class="emp-report-end">
-                                            <span class="emp-rstat <?= $repReviewed ? 'is-done' : 'is-pending' ?>"><?= $repReviewed ? 'Reviewed' : 'Pending' ?></span>
+                                            <span class="emp-rstat <?= $repReviewed ? 'is-done' : 'is-pending' ?>"><?= $repReviewed ? 'Approved' : ($rep['review_status'] === 'returned' ? 'Returned' : 'Pending') ?></span>
                                             <span class="emp-chev" aria-hidden="true">›</span>
                                         </span>
                                     </a>

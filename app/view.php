@@ -18,6 +18,7 @@ $clinic = false;
 if ($shell) {
     $workspaceMode = active_workspace($user);
     $clinic = $workspaceMode === 'staff' && is_clinic($user);
+    $labScope = $clinic ? 'clinic' : ($workspaceMode === 'employee' && !empty($user['employee_id']) ? 'employee' : '');
     $workspace = $workspaceMode === 'employee'
         ? 'Employee health workspace'
         : ($user['role'] === 'ict' ? 'ICT workspace' : 'Clinic workspace');
@@ -157,6 +158,14 @@ $metaThemeColor = $uiPrefs['theme'] === 'dark'
     <link rel="stylesheet" href="<?= h(asset_url('assets/font.css')) ?>">
     <link rel="stylesheet" href="<?= h(asset_url('assets/app.css')) ?>">
     <link rel="stylesheet" href="<?= h(asset_url('assets/liquid-glass.css')) ?>">
+    <?php if ($page === 'profile'): ?>
+        <link rel="stylesheet" href="<?= h(asset_url('assets/ape-profile.css')) ?>">
+        <script src="<?= h(asset_url('assets/ape-profile.js')) ?>" defer></script>
+    <?php endif; ?>
+    <?php if (!empty($labScope)): ?>
+        <link rel="stylesheet" href="<?= h(asset_url('assets/lab-workflow.css')) ?>">
+        <script src="<?= h(asset_url('assets/lab-notifications.js')) ?>" defer></script>
+    <?php endif; ?>
     <?php if (!$shell): ?>
         <link rel="stylesheet" href="<?= h(asset_url('assets/auth.css')) ?>">
     <?php elseif ($page === 'clinic'): ?>
@@ -194,7 +203,9 @@ $statusStage = !$shell && !$heroStage;
                                 <?= $isActive ? 'aria-current="page"' : '' ?>>
                             <?php ui_icon($item['icon'], 'topbar-pill-icon'); ?>
                             <span><?= h($item['short']) ?></span>
-                            <?php if ($badgeCount > 0): ?>
+                            <?php if ($link === 'lab_menu'): ?>
+                                <span class="nav-count-badge" data-lab-pending <?= $badgeCount ? '' : 'hidden' ?>><?= $badgeCount ?></span>
+                            <?php elseif ($badgeCount > 0): ?>
                                 <span class="nav-count-badge <?= h($badgeCls) ?>"><?= $badgeCount ?></span>
                             <?php endif; ?>
                             <?php ui_icon('chevron-down', 'nav-dd-caret'); ?>
@@ -209,7 +220,9 @@ $statusStage = !$shell && !$heroStage;
                                             <strong><?= h($sub['label']) ?></strong>
                                             <?php if (!empty($sub['sub'])): ?><small><?= h($sub['sub']) ?></small><?php endif; ?>
                                         </span>
-                                        <?php if (!empty($sub['badge'])): ?>
+                                        <?php if ($link === 'lab_menu' && isset($sub['badge'])): ?>
+                                            <span class="nav-count-badge" data-lab-pending <?= $sub['badge'] ? '' : 'hidden' ?>><?= (int)$sub['badge'] ?></span>
+                                        <?php elseif (!empty($sub['badge'])): ?>
                                             <span class="nav-count-badge"><?= (int)$sub['badge'] ?></span>
                                         <?php endif; ?>
                                     </a>
@@ -236,6 +249,7 @@ $statusStage = !$shell && !$heroStage;
             <?php endforeach; ?>
         </nav>
         <div class="topbar-tools">
+            <?php if ($labScope) lab_bell(); ?>
             <button type="button"
                     class="qj-trigger-btn"
                     data-qj-open
@@ -253,7 +267,7 @@ $statusStage = !$shell && !$heroStage;
                 ?>
                 <form method="post" class="workspace-switch-form">
                     <?= form_action('switch_workspace', ['mode' => $wsNextMode]) ?>
-                    <button type="submit" class="workspace-switch-btn<?= $workspaceMode === 'employee' ? ' is-return' : '' ?>" title="<?= h($workspaceMode === 'staff' ? 'Switch to your personal Employee Health workspace' : 'Return to ' . $wsStaffLabel) ?>">
+                    <button type="submit" class="workspace-switch-btn<?= $workspaceMode === 'employee' ? ' is-return' : '' ?>" aria-label="<?= h($workspaceMode === 'employee' ? 'Return to ' . $wsStaffLabel : 'Switch to My Health') ?>" title="<?= h($workspaceMode === 'staff' ? 'Switch to your personal Employee Health workspace' : 'Return to ' . $wsStaffLabel) ?>">
                         <?php ui_icon($wsBtnIcon, 'ws-switch-ic'); ?>
                         <span class="ws-lbl-full"><?= h($workspaceMode === 'staff' ? 'My Health' : $wsStaffLabel) ?></span>
                         <span class="ws-lbl-short"><?= h($workspaceMode === 'staff' ? 'My Health' : $wsStaffShort) ?></span>
@@ -289,6 +303,51 @@ $statusStage = !$shell && !$heroStage;
             </form>
         </div>
     </header>
+    <?php if ($labScope): ?>
+        <dialog id="lab-notifications" class="lab-dialog" aria-labelledby="lab-notifications-title"
+                data-scope="<?= h($labScope) ?>" data-csrf="<?= h(csrf_token()) ?>"
+                data-endpoint="<?= h(url('lab_notifications', ['scope' => $labScope, 'account' => $user['id']])) ?>">
+            <header class="lab-dialog-head">
+                <div class="lab-dialog-brand">
+                    <img src="<?= h(asset_url('assets/browser-icon.png')) ?>" width="44" height="44" alt="">
+                    <div>
+                        <small>DepEd · Regional Office I</small>
+                        <h2 id="lab-notifications-title">Lab notifications</h2>
+                    </div>
+                    <button type="button" data-lab-close aria-label="Close notifications" autofocus><?php ui_icon('x'); ?></button>
+                </div>
+                <div class="lab-dialog-sub">
+                    <span data-lab-summary role="status">Checking for updates…</span>
+                    <button type="button" data-lab-update hidden>Show latest ↑</button>
+                    <button type="button" data-lab-read hidden><?php ui_icon('check'); ?> Mark all read</button>
+                </div>
+                <div class="lab-filters" role="group" aria-label="Filter lab notifications" hidden>
+                    <?php
+                    $labFilters = ['all' => 'All', 'unread' => 'Unread'] + ($clinic
+                        ? ['submitted' => 'Submitted', 'corrections' => 'Corrections']
+                        : ['review' => 'In review', 'returned' => 'Returned', 'approved' => 'Approved']);
+                    foreach ($labFilters as $key => $label): ?>
+                        <button type="button" data-lab-filter="<?= h($key) ?>" aria-pressed="<?= $key === 'all' ? 'true' : 'false' ?>"
+                                aria-controls="lab-event-list"><?= h($label) ?></button>
+                    <?php endforeach; ?>
+                </div>
+            </header>
+            <div class="lab-event-scroll">
+                <div class="lab-events" id="lab-event-list" data-lab-events></div>
+                <div class="lab-empty" data-lab-empty hidden>
+                    <?php ui_icon('bell'); ?><span></span>
+                </div>
+                <button type="button" class="lab-more" data-lab-more hidden>Show more</button>
+            </div>
+            <footer class="lab-dialog-foot">
+                <a class="lab-dialog-all" href="<?= h(url('reports')) ?>">
+                    <?= $clinic ? 'Open review queue' : 'Open my reports' ?><?php ui_icon('arrow-right'); ?>
+                </a>
+            </footer>
+        </dialog>
+        <template id="lab-event-template"><?php lab_event_row(); ?></template>
+        <span class="sr-only" role="status" data-lab-announce></span>
+    <?php endif; ?>
 
     <!-- Purpose-built Non-Scrolling Mobile Bottom Dock (<= 900px) + Upward Glass Diagnostics Sheet -->
     <?php
@@ -364,7 +423,7 @@ $statusStage = !$shell && !$heroStage;
                         <span><strong>Laboratory</strong><small>Results &amp; queue</small></span>
                     </a>
                     <div class="ms-sublinks">
-                        <a class="is-dark" href="<?= h(url('reports')) ?>">Division Queue<?= $clinicPendingLabsBadge ? ' · ' . $clinicPendingLabsBadge : '' ?></a>
+                        <a class="is-dark" href="<?= h(url('reports')) ?>">Division Queue <span data-lab-pending <?= $clinicPendingLabsBadge ? '' : 'hidden' ?>><?= $clinicPendingLabsBadge ?></span></a>
                         <a href="<?= h(url('diagnostics', ['cat' => 'laboratory', 'view' => 'results'])) ?>">Lab Results</a>
                         <a href="<?= h(url('diagnostics', ['cat' => 'laboratory', 'view' => 'interpretation'])) ?>">Interpretation</a>
                     </div>
@@ -435,9 +494,7 @@ $statusStage = !$shell && !$heroStage;
             <button type="button" class="mdock-item<?= $mobRecordsActive ? ' is-active' : '' ?>" data-mobile-sheet-open="records" aria-expanded="false" aria-controls="mobile-sheet-records">
                 <?php ui_icon('flask', 'mdock-icon'); ?>
                 <span>Records</span>
-                <?php if ($clinicPendingLabsBadge): ?>
-                    <span class="mdock-badge" aria-label="<?= $clinicPendingLabsBadge ?> reports pending review"><?= $clinicPendingLabsBadge ?></span>
-                <?php endif; ?>
+                <span class="mdock-badge" data-lab-pending <?= $clinicPendingLabsBadge ? '' : 'hidden' ?>><?= $clinicPendingLabsBadge ?></span>
             </button>
             <a class="mdock-item<?= in_array($page, ['consults', 'consult'], true) ? ' is-active' : '' ?>" href="<?= h(url('consults')) ?>" <?= in_array($page, ['consults', 'consult'], true) ? 'aria-current="page"' : '' ?>>
                 <?php ui_icon('message', 'mdock-icon'); ?>
@@ -527,6 +584,16 @@ $statusStage = !$shell && !$heroStage;
     <p class="notice <?= h($message[1]) ?>" role="status"><?= h($message[0]) ?></p>
 <?php endif; ?>
 
+<?php if (!empty($returnedLabs) && $page !== 'health'): ?>
+    <section class="card panel lab-inbox" aria-label="Corrections requested">
+        <h2>Corrections requested</h2>
+        <?php foreach ($returnedLabs as $item): ?>
+            <a href="<?= h(url('report', ['id' => $item['id']])) ?>">
+                <span><?= h($item['source_name'] ?: 'Report #' . $item['id']) ?></span><strong>Fix &amp; resubmit →</strong>
+            </a>
+        <?php endforeach; ?>
+    </section>
+<?php endif; ?>
 <?php if (!empty($labDrafts) && $page !== 'health'): ?>
     <section class="card panel lab-inbox" aria-label="Unsent laboratory reports">
         <h2>Lab drafts · <?= count($labDrafts) ?> unsent</h2>
@@ -542,17 +609,12 @@ $statusStage = !$shell && !$heroStage;
         <?php endif; ?>
     </section>
 <?php endif; ?>
-<?php if (!empty($labNotifications)): ?>
-    <section class="card panel lab-inbox" aria-label="Clinic notifications">
+<?php if (isset($labNotifications)): ?>
+    <section class="card panel lab-inbox" aria-label="Clinic notifications" data-lab-latest <?= $labNotifications ? '' : 'hidden' ?>>
         <h2>Latest lab submissions</h2>
-        <?php foreach ($labNotifications as $notification): ?>
-            <a href="<?= h(url('review', ['id' => $notification['id']])) ?>">
-                <span><?= h($notification['full_name']) ?> <?= $notification['event_name'] === 'employee_corrected' ? 'sent corrections' : 'submitted a lab report' ?>
-                    <small><?= h(date('M j, Y · g:i A', strtotime($notification['created_at']))) ?> · Report #<?= (int)$notification['id'] ?></small>
-                </span>
-                <strong>Review →</strong>
-            </a>
-        <?php endforeach; ?>
+        <?php foreach ($labNotifications as $notification) {
+            lab_event_row(lab_notification_item($notification));
+        } ?>
     </section>
 <?php endif; ?>
 
